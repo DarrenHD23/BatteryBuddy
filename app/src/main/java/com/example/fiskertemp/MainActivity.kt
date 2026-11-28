@@ -1836,7 +1836,7 @@ class MainActivity : Activity() {
     private fun fillMid(l2: Boolean) {
         for (v in listOf<View>(dashReady, dashSlot, dashLightDist, dashBrake, tripSpacer, tripPanel, chargeBar, l2Mid, carView, dashLight, mediaBtn, climateBtn, l2FlyBtn)) (v.parent as? ViewGroup)?.removeView(v)
         for (v in listOf<View>(dashSlot, dashLight, dashLightDist, carView)) { v.translationX = 0f; v.translationY = 0f }
-        (dashSignSrc.layoutParams as FrameLayout.LayoutParams).apply { gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL; topMargin = 0 }
+        (dashSignSrc.layoutParams as FrameLayout.LayoutParams).apply { width = FrameLayout.LayoutParams.WRAP_CONTENT; gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL; topMargin = 0 }
         (dashSign.layoutParams as FrameLayout.LayoutParams).gravity = Gravity.CENTER
         if (l2 || !l1cApplied) l2Mid.addView(carView, 0, LinearLayout.LayoutParams(-1, 0, 0.38f))
         if (!l1cApplied && !l2) dashSlot.addView(dashLight, 0, FrameLayout.LayoutParams(dp(42), dp(88), Gravity.CENTER))
@@ -4868,7 +4868,7 @@ class MainActivity : Activity() {
             (dashSlot.layoutParams as FrameLayout.LayoutParams).apply { width = dp(signSz); height = dp(signSz + 18 + (if (l2) 35 else 0)); gravity = Gravity.TOP or Gravity.START; setMargins(0, 0, 0, 0) }      // tall enough to hold the source label under the sign, so it is not cut off
             (dashSign.layoutParams as FrameLayout.LayoutParams).gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL       // the sign stays at the top of the taller slot
             dashSlot.clipChildren = false; dashSlot.clipToPadding = false
-            (dashSignSrc.layoutParams as FrameLayout.LayoutParams).apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; topMargin = dp(signSz + if (l2) 35 else 0) }     // "Camera + Map" sits just below the sign (Layout 2: 35 dp lower)
+            (dashSignSrc.layoutParams as FrameLayout.LayoutParams).apply { width = dp(140); gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; topMargin = dp(signSz + if (l2) 35 else 0) }     // "Camera + Map" sits just below the sign (Layout 2: 35 dp lower)
             (dashLight.layoutParams as FrameLayout.LayoutParams).apply { width = dp(34); height = dp(72); gravity = Gravity.TOP or Gravity.START; setMargins(0, 0, 0, 0) }
             (dashLightDist.layoutParams as FrameLayout.LayoutParams).apply { width = -2; gravity = Gravity.TOP or Gravity.START; setMargins(0, 0, 0, 0) }
             dashSlot.requestLayout(); dashLight.requestLayout(); dashLightDist.requestLayout()
