@@ -1837,6 +1837,7 @@ class MainActivity : Activity() {
         for (v in listOf<View>(dashReady, dashSlot, dashLightDist, dashBrake, tripSpacer, tripPanel, chargeBar, l2Mid, carView, dashLight, mediaBtn, climateBtn, l2FlyBtn)) (v.parent as? ViewGroup)?.removeView(v)
         for (v in listOf<View>(dashSlot, dashLight, dashLightDist, carView)) { v.translationX = 0f; v.translationY = 0f }
         (dashSignSrc.layoutParams as FrameLayout.LayoutParams).apply { gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL; topMargin = 0 }
+        (dashSign.layoutParams as FrameLayout.LayoutParams).gravity = Gravity.CENTER
         if (l2 || !l1cApplied) l2Mid.addView(carView, 0, LinearLayout.LayoutParams(-1, 0, 0.38f))
         if (!l1cApplied && !l2) dashSlot.addView(dashLight, 0, FrameLayout.LayoutParams(dp(42), dp(88), Gravity.CENTER))
         if (l2) {
@@ -3395,7 +3396,7 @@ class MainActivity : Activity() {
         // left of it when the speed gauge is on the right. Same in Layout 1 and 2, with gauges swapped or in right-hand drive.
         val inward = if (gcx < root.width / 2f) 1f else -1f
         dashSlot.translationX = gcx + inward * 0.30f * diam - dashSlot.width / 2f - inward * dp(16)       // 16 dp toward the reading
-        dashSlot.translationY = gcy - 0.02f * diam - dashSlot.height / 2f + dp(8)
+        dashSlot.translationY = gcy - 0.02f * diam - (if (dashSign.height > 0) dashSign.height else dashSlot.height) / 2f + dp(8)
         // ADAS view with the gauges hidden: the speed-limit sign sits on the inner side of the compact Speed number, level with the number
         // (the number is on the side its gauge was on, so this follows the gauge swap and right-hand drive)
         if (adasMode && prefs().getBoolean("adasHideGauges", false) && ::adasSpdNum.isInitialized && adasSpdNum.width > 0 && adasSpdBox.width > 0) {
@@ -3406,7 +3407,7 @@ class MainActivity : Activity() {
             val onRight = (sl + sr) / 2f > root.width / 2f
             val sx = if (onRight) sl - dp(14) - signW / 2f else sr + dp(14) + signW / 2f
             dashSlot.translationX = sx - dashSlot.width / 2f
-            dashSlot.translationY = (na[1] - r[1]) + adasSpdNum.height / 2f - dashSlot.height / 2f
+            dashSlot.translationY = (na[1] - r[1]) + adasSpdNum.height / 2f - (if (dashSign.height > 0) dashSign.height else dashSlot.height) / 2f
         }
         val u = carView.height * carView.scaleY / 162f
         val cxc = ca[0] - r[0] + carView.width * carView.scaleX / 2f
@@ -4864,7 +4865,8 @@ class MainActivity : Activity() {
             // the speed sign is overlaid on the speed gauge, left of its reading, and the traffic light is overlaid above the car on the road;
             // both are positioned from the real gauge / car bounds in placeL1Overlays (translation only, so nothing else moves)
             val signSz = (wDp * 0.07f).toInt()
-            (dashSlot.layoutParams as FrameLayout.LayoutParams).apply { width = dp(signSz); height = dp(signSz); gravity = Gravity.TOP or Gravity.START; setMargins(0, 0, 0, 0) }
+            (dashSlot.layoutParams as FrameLayout.LayoutParams).apply { width = dp(signSz); height = dp(signSz + 18 + (if (l2) 35 else 0)); gravity = Gravity.TOP or Gravity.START; setMargins(0, 0, 0, 0) }      // tall enough to hold the source label under the sign, so it is not cut off
+            (dashSign.layoutParams as FrameLayout.LayoutParams).gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL       // the sign stays at the top of the taller slot
             dashSlot.clipChildren = false; dashSlot.clipToPadding = false
             (dashSignSrc.layoutParams as FrameLayout.LayoutParams).apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; topMargin = dp(signSz + if (l2) 35 else 0) }     // "Camera + Map" sits just below the sign (Layout 2: 35 dp lower)
             (dashLight.layoutParams as FrameLayout.LayoutParams).apply { width = dp(34); height = dp(72); gravity = Gravity.TOP or Gravity.START; setMargins(0, 0, 0, 0) }
