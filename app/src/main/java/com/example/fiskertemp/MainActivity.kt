@@ -798,6 +798,7 @@ class MainActivity : Activity() {
                 val msg = climCmd() ?: pulse?.sendClimatePower(turnOn) ?: "CAN reader is not running"
                 toast(msg)
             }
+            onSkipRestore = { skipClimateRestore() }
             onTempTap = { toast("This control is off: tick the test box in Settings and restart") }
             onTemp = { driver, dir ->
                 val sn = climateView.snap
@@ -1999,6 +2000,13 @@ class MainActivity : Activity() {
         }
         return null
     }
+    private fun climSkipOffered(): Boolean = !climRestoreDone && !climRestoring && prefs().getBoolean("climRestoreOn", false) && (prevClimate?.optInt("fan", 0) ?: 0) > 0
+    private fun skipClimateRestore() {
+        if (climRestoreDone || climRestoring) return
+        ui.removeCallbacks(climRestoreRun); climRestoreDone = true
+        EventLog.add("climate restore: skipped for this drive (button)")
+        climateView.skipOffer = false; climateView.skipped(); climateView.invalidate()
+    }
     private fun climWakeTick() {
         val pl = pulse
         val now = System.currentTimeMillis()
@@ -2014,7 +2022,10 @@ class MainActivity : Activity() {
             if (!climRestoreDone) { climRestoreDone = true; EventLog.add("climate restore: the A/C unit did not wake, nothing restored") }
         }
         val msg = when { climAwake -> null; climGaveUp -> "A/C unit is not responding"; pl == null -> null; else -> climWakeText() }
-        if (::climateView.isInitialized && climateView.wakeMsg != msg) { climateView.wakeMsg = msg; climateView.invalidate() }
+        if (::climateView.isInitialized) {
+            val offer = climSkipOffered()
+            if (climateView.wakeMsg != msg || climateView.skipOffer != offer) { climateView.wakeMsg = msg; climateView.skipOffer = offer; climateView.invalidate() }
+        }
         if (climAwake && !climRestoreDone && !climRestoring && now >= maxOf(climRestoreAt, climWakeAt + 5000L)) startClimateRestore()
     }
 
@@ -8593,6 +8604,10 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
 
     /** A short message that stays 3 s, then fades out. */
     private fun showNotice(t: String) { noticeText = t; noticeAt = System.currentTimeMillis(); invalidate() }
+    var skipOffer = false                          // a climate restore is pending: show the "Skip restore this drive" pill
+    var onSkipRestore: (() -> Unit)? = null
+    fun skipped() = showNotice("Restore skipped for this drive")
+    private val skipRect = RectF()
     private fun drawNotice(cx: Float, cy: Float, maxW: Float) {
         if (noticeText.isEmpty()) return
         val age = System.currentTimeMillis() - noticeAt
@@ -9637,13 +9652,29 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         if (s.climSeen) parts.add("A/C unit: $state")
         if (s.climRemote == 1) parts.add("remote A/C running")
         if (advice.isNotEmpty()) parts.add(advice)
-        val fy = h - bp - xs / 2
+        val fy0 = h - bp - xs / 2
         val footW = if (l2) w - 2 * (m + cw + dp(16f)) else closeRect2.left - closeRect.right - dp(16f)
         val wm = wakeMsg
+        skipRect.setEmpty()
+        var fy = fy0
+        if (skipOffer) {
+            // a pill under the status line: the touch area is 44 dp tall, the pill itself a little less
+            val ph = dp(if (small) 30f else 34f)
+            val lab = "Skip restore this drive"
+            p.textSize = dp(if (small) 12f else 13f); p.typeface = Typeface.DEFAULT_BOLD
+            val pw = minOf(p.measureText(lab) + dp(36f), footW.coerceAtLeast(dp(120f)))
+            val pcy = h - bp - ph / 2
+            val pr = RectF(w / 2 - pw / 2, pcy - ph / 2, w / 2 + pw / 2, pcy + ph / 2)
+            p.style = Paint.Style.FILL; p.color = Color.argb(34, 255, 255, 255); c.drawRoundRect(pr, ph / 2, ph / 2, p)
+            stroke(Color.argb(120, 255, 255, 255), 1.4f); c.drawRoundRect(pr, ph / 2, ph / 2, p)
+            fitText(lab, pr.centerX(), pr.centerY(), if (small) 12f else 13f, ink(), true, pw - dp(20f))
+            skipRect.set(pr.left, pcy - dp(22f), pr.right, pcy + dp(22f))
+            fy = pr.top - dp(12f)
+        }
         if (wm != null) fitText(wm, w / 2, fy, if (small) 11f else 12f, warm, false, footW)
         else if (!s.climSeen) fitText("Waiting for the A/C unit (no 0x373 frames yet)", w / 2, fy, if (small) 11f else 12f, warm, false, footW)
         else fitText(parts.joinToString("  ·  "), w / 2, fy - (if (s.climFault || s.climLimited || s.wheelHeat == null) dp(9f) else 0f), if (small) 11f else 12f, Color.argb(190, 255, 255, 255), false, footW)
-        if (s.climSeen && wm == null) {
+        if (s.climSeen && wm == null && !skipOffer) {
             if (s.climFault) text("Thermal system fault", w / 2, fy + dp(10f), 11f, Color.parseColor("#FF5A5A"), true)
             else if (s.climLimited) text("Thermal functions limited", w / 2, fy + dp(10f), 11f, warm, true)
             else if (s.wheelHeat == null) text("Heated wheel status not received", w / 2, fy + dp(10f), 10f, Color.argb(120, 255, 255, 255))
@@ -9656,7 +9687,7 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
 
     /** The short version for Layout 2: driver and passenger temperatures with - / +, then one row of function tiles. */
     private fun drawCompact(w: Float, h: Float, s: CanSnapshot) {
-        closeRect.set(-1e4f, -1e4f, -1e4f + 1f, -1e4f + 1f); closeRect2.set(1e4f, 1e4f, 1e4f + 1f, 1e4f + 1f)
+        closeRect.set(-1e4f, -1e4f, -1e4f + 1f, -1e4f + 1f); closeRect2.set(1e4f, 1e4f, 1e4f + 1f, 1e4f + 1f); skipRect.setEmpty()
         powerRect.setEmpty(); fanRect.setEmpty(); fanMinus.setEmpty(); fanPlus.setEmpty(); carRect.setEmpty(); wheelRect.setEmpty(); btnRects.clear(); carZones.clear()
         tempBtns.clear(); tempBtnInfo.clear(); modeRects.clear(); seatRects.clear(); seatWho.clear()
         val m = dp(10f); val gap = dp(6f); val pad = dp(6f)
@@ -9774,6 +9805,7 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         }
         if (!seatBtn.isEmpty && seatBtn.contains(e.x, e.y)) { seatPanelOpen = true; invalidate(); return true }
         val slop = dp(10f)
+        if (!skipRect.isEmpty && skipOffer && skipRect.contains(e.x, e.y)) { onSkipRestore?.invoke(); return true }
         if (l2) {
             if (e.y > closeRect.top - slop && e.x > closeRect.left - slop && e.x < closeRect.right + slop) { onClose?.invoke(); return true }
         } else if (e.y > closeRect.top - slop && (e.x < closeRect.right + slop || e.x > closeRect2.left - slop)) { onClose?.invoke(); return true }
