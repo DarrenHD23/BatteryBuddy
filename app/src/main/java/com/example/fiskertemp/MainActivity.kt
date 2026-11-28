@@ -2025,8 +2025,8 @@ class MainActivity : Activity() {
         if (p == null) { EventLog.add("climate restore: nothing was saved yet"); climRestoreDone = true; return }
         val pl = pulse
         if (pl == null || !canSnap.climSeen) {
-            // the A/C unit has not been heard yet: try again for about two minutes
-            if (++climRestoreTries <= 24) { ui.postDelayed(climRestoreRun, 5000); return }
+            // the A/C unit has not been heard yet: try again for about two and a half minutes (30 tries, 5 s apart)
+            if (++climRestoreTries <= 30) { ui.postDelayed(climRestoreRun, 5000); return }
             EventLog.add("climate restore: the A/C unit was not seen, nothing restored"); climRestoreDone = true; return
         }
         if (!prefs().getBoolean("climateTx", true)) { EventLog.add("climate restore: climate control is off in Settings"); climRestoreDone = true; return }
