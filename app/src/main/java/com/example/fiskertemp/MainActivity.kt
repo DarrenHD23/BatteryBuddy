@@ -2027,7 +2027,7 @@ class MainActivity : Activity() {
         if (isFinishing || isDestroyed || !::edgeBox.isInitialized) return
         val offer = climSkipOffered()
         if (offer && !skipPillShown) {
-            val tv = skipPill ?: TextView(this).apply {
+            val tv = skipPill ?: TextView(this@MainActivity).apply {
                 text = "Skip climate settings restore this drive"
                 textSize = 15f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER; setPadding(dp(22), dp(10), dp(22), dp(10)); setSingleLine(true)
                 background = android.graphics.drawable.GradientDrawable().apply { setColor(Color.argb(235, 24, 34, 52)); cornerRadius = dp(24).toFloat(); setStroke(dp(1), Color.argb(150, 120, 190, 255)) }
