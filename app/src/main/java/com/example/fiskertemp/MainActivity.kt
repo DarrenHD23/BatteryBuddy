@@ -2445,6 +2445,7 @@ class MainActivity : Activity() {
     private lateinit var dashSign: SpeedSignView
     private lateinit var dashSignSrc: TextView
     private var lastTsrMode = -1
+    private var limRawPrev = -1; private var limSince = 0L; private var limDistKm = 0.0; private var limLastT = 0L
     private var signShown = false
     private var readyBeside = false          // 1/3 split: READY sits in the sign slot; centred when no sign or light is showing
     private var signSeenAt = 0L
@@ -5893,6 +5894,19 @@ class MainActivity : Activity() {
         fun t(c: Double?) = if (c == null) "--" else fmt(c, "\u00B0C", 0)
         val nowMs = System.currentTimeMillis()
         // speed limit sign: shown in the dashboard's own speed unit; fades in and out with the car's knowledge of the limit
+        // diagnosis: log every change of the car's speed-limit byte and of the limit-source value, with how long and how far the old limit was held
+        run {
+            val dt = if (limLastT == 0L) 0L else (nowMs - limLastT).coerceIn(0L, 2000L); limLastT = nowMs
+            limDistKm += (s.speedKmh ?: 0.0) * dt / 3.6e6
+            val lr = s.limitRaw
+            if (lr != null && lr != limRawPrev) {
+                if (limRawPrev >= 0) EventLog.add("speed limit raw $limRawPrev -> $lr after ${(nowMs - limSince) / 1000} s / ${"%.2f".format(limDistKm)} km")
+                else EventLog.add("speed limit raw first value $lr")
+                limRawPrev = lr; limSince = nowMs; limDistKm = 0.0
+            }
+            val tr = s.tsrRaw ?: -1
+            if (tr != lastTsrMode) { lastTsrMode = tr; EventLog.add("speed limit source raw " + (if (tr < 0) "none received" else tr.toString())) }
+        }
         val lim = if (signTest) 50 else if (prefs().getBoolean("hideSign", false)) null else s.limit
         if (lim != null) {
             val mphWanted = speedMph()
@@ -5908,7 +5922,7 @@ class MainActivity : Activity() {
             dashSign.euro = prefs().getString("signStyle", "us") == "eu"
             dashSign.invalidate()
             val tm = if (signTest) 2 else (s.tsrMode ?: 0)
-            dashSignSrc.text = when (tm) { 2 -> "Camera + Map"; 3 -> "Camera"; 4 -> "Map"; 5 -> "sign data error"; else -> "" }
+            dashSignSrc.text = when (tm) { 2 -> "Camera + Map"; 3 -> "Camera"; 4 -> "Map"; 5 -> "sign data error"; else -> if (s.tsrRaw == null) "no source frame (0x313)" else "source ?${s.tsrRaw}" }
             dashSignSrc.setTextColor(if (dashDay) Color.argb(200, 20, 32, 46) else Color.argb(200, 255, 255, 255))
         }
         // over the posted limit: the speed number goes from its normal colour to a strong red, fully red at 13 mph (21 km/h) over; a 1 km/h (1 mph) margin first
