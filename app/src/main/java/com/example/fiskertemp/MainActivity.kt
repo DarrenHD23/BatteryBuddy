@@ -2028,7 +2028,7 @@ class MainActivity : Activity() {
         val offer = climSkipOffered()
         if (offer && !skipPillShown) {
             val tv = skipPill ?: TextView(this@MainActivity).apply {
-                text = "Skip climate settings restore this drive"
+                text = "Cancel restoring climate settings this drive"
                 textSize = 15f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER; setPadding(dp(22), dp(10), dp(22), dp(10)); setSingleLine(true)
                 background = android.graphics.drawable.GradientDrawable().apply { setColor(Color.argb(235, 24, 34, 52)); cornerRadius = dp(24).toFloat(); setStroke(dp(1), Color.argb(150, 120, 190, 255)) }
                 translationZ = dp(300).toFloat(); outlineProvider = null; isClickable = true
