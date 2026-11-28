@@ -5954,12 +5954,14 @@ class MainActivity : Activity() {
             dashLightDist.animate().alpha(to).setDuration(if (seen) 200L else 700L).start()
         }
         // the speed sign gives way to the traffic light (same spot), and fades back in once the light has gone
-        val wantSign = (lim != null || nowMs - signSeenAt < 1500) && (!seen || signTest)
+        // where the light has its own place (the car-in-the-middle layout and Layout 2) the sign stays up independently; in the plain Layout 1 they share one spot, so the light still takes it
+        val separateSpots = l1cApplied || l2Applied
+        val wantSign = (lim != null || nowMs - signSeenAt < 1500) && (!seen || signTest || separateSpots)
         if (wantSign != signShown) {
             signShown = wantSign
             dashSignSrc.animate().alpha(if (wantSign) 1f else 0f).setDuration(if (wantSign) 300L else 250L).start()
             dashSign.animate().alpha(if (wantSign) 1f else 0f)
-                .setStartDelay(if (wantSign && lightEnded) 700L else 0L)
+                .setStartDelay(if (wantSign && lightEnded && !separateSpots) 700L else 0L)
                 .setDuration(if (wantSign) 300L else 250L).start()
         }
         if (readyBeside && !l2Applied) {
