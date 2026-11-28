@@ -41,8 +41,6 @@ data class CanSnapshot(
     val packVolts: Double? = null,     // V (0xE9 on IBUS2, bytes 6-7)  needs the chip filters opened
     val packAmps: Double? = null,      // A (0xE9 on IBUS2, bytes 4-5, signed)
     val limit: Int? = null,            // road speed limit the car knows, in limitMph units (0x311 on IBUS2, byte 6); null = none
-    val tsrRaw: Int? = null,           // the raw 3-bit source value of 0x313 (byte 6 bits 5-3), unfiltered, for diagnosis
-    val limitRaw: Int? = null,         // the raw byte 6 of 0x311, unfiltered, for diagnosis
     val tsrMode: Int? = null,          // where the car gets the limit: 2 camera + map, 3 camera, 4 map, 1 off, 5 error (0x313 ADAS_TSRSts, byte 6 bits 5-3)
     val bsdLeft: Int = 0,              // blind spot, left: 0 none, 1 threat, 2 threat + indicator on, 3 critical (0x315 ADAS_BSD_CID_LeDispReq, byte 5 bits 2-0)
     val bsdRight: Int = 0,             // the same on the right (byte 5 bits 5-3)
@@ -889,7 +887,7 @@ class PulseCan(
         // 0x311 ADAS_0x311 (IBUS2, 20 ms): ADAS_TSRSpeedLimit (byte 6; 0 and 255 mean none) and ADAS_SpeedLimitUnit (0 km/h, 1 mph)
         if (bus == 2 && id == 0x311) {
             val lim = b[6]
-            return s.copy(limitRaw = lim, limit = if (lim in 1..254) lim else null, limitMph = ((b[3] shr 6) and 1) == 1)
+            return s.copy(limit = if (lim in 1..254) lim else null, limitMph = ((b[3] shr 6) and 1) == 1)
         }
         // 0x315 ADAS_0x315 (IBUS2, 50 ms): blind spot and door-open warning display requests, left and right (read only)
         if (bus == 2 && id == 0x315 && b.size >= 6) {
@@ -957,7 +955,7 @@ class PulseCan(
         if (id == 0x512 && b.isNotEmpty()) return s.copy(seatPass = seatLvl((b[0] shr 2) and 7))
         // 0x313 ADAS_0x313: ADAS_TSRSts, where the speed limit comes from (camera, navigation map or both)
         if (id == 0x313 && b.size >= 7) {
-            return s.copy(tsrRaw = (b[6] shr 3) and 7, tsrMode = ((b[6] shr 3) and 7).takeIf { it in 1..5 })
+            return s.copy(tsrMode = ((b[6] shr 3) and 7).takeIf { it in 1..5 })
         }
         // 0x6DD BMS_PVIU_ActualPower (IBUS1, 1 s): solar roof power in W, 10 bits starting at byte 0
         if (bus == 1 && id == 0x6DD) {
@@ -1132,7 +1130,7 @@ object CanDiag {
     }
 
     /** The full report: interface state and error counters, the chip filters in force, the Pulse's processes. Needs root. */
-    fun full(frames: Long): String {
+    fun full(frames: Long, source: String): String {
         val (a, b) = PulseCan.interfaces()
         val p = "/sys/module/mcp251x/parameters"
         val cmd = "for i in $a $b; do echo \"== \$i\"; ip -details -statistics link show \$i 2>&1; done; " +
@@ -1140,7 +1138,7 @@ object CanDiag {
             "echo; echo '== Pulse processes'; ps -A | grep -i -E 'pulse|oceanlink|ocean' | grep -v grep; " +
             "echo; echo '== CAN totals'; cat /proc/net/can/stats 2>&1 | head -25"
         val r = Root.exec(cmd, 20)
-        return "This app has received $frames frames.\nCounters: ${quick()}\n\n" + (if (r.ok) r.out else "no root: ${r.out}")
+        return "Source: $source\nThis app has received $frames frames.\nCounters: ${quick()}\n\n" + (if (r.ok) r.out else "no root: ${r.out}")
     }
 }
 

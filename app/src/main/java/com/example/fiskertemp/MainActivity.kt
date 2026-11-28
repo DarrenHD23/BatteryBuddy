@@ -418,6 +418,7 @@ class MainActivity : Activity() {
         if (reopenDash || getSharedPreferences("prefs", MODE_PRIVATE).getBoolean("dashDefault", false)) showDashboard(true)
         registerPresetAutoSave()
         initClimateRestore()
+        ui.postDelayed({ checkDongleHint() }, 20000)
         // optionally go into split screen right after a fresh start (not when the screen is only being rebuilt)
         val startSplit = prefs().getString("startSplit", "")
         if (savedInstanceState == null && !splitOnStartDone && (startSplit == "spotify" || startSplit == "maps" || (startSplit == "custom" && !prefs().getString("startSplitPkg", "").isNullOrEmpty()))) {
@@ -1572,7 +1573,7 @@ class MainActivity : Activity() {
             setOnClickListener {
                 toast("Reading the CAN state\u2026")
                 Thread {
-                    val report = CanDiag.full(pulse?.frames ?: 0L)
+                    val report = CanDiag.full(pulse?.frames ?: 0L, if (useCan) "Pulse CAN bus" else "vLinker dongle (Bluetooth), CAN frames are not read in this mode")
                     EventLog.add("CAN diagnostics:\n" + report)
                     ui.post {
                         val tv = TextView(this@MainActivity).apply { text = report; textSize = 11f; setTextColor(Color.parseColor("#F0F3F8")); typeface = Typeface.MONOSPACE; setPadding(dp(12), dp(8), dp(12), dp(8)) }
@@ -2021,6 +2022,23 @@ class MainActivity : Activity() {
         if (j != prefs().getString("climLast", null)) prefs().edit().putString("climLast", j).apply()
     }
     private fun climSkipOffered(): Boolean = !climRestoreDone && !climRestoring && prefs().getBoolean("climRestoreOn", false) && (prevClimate?.optInt("fan", 0) ?: 0) > 0
+    /** Once, 20 s after start: the app is set to the dongle but none is connected. Often the source is simply set wrong (Settings: Pulse CAN bus). */
+    private var dongleHintDone = false
+    private fun checkDongleHint() {
+        if (dongleHintDone || isFinishing || isDestroyed || !::edgeBox.isInitialized || useCan || connected) return
+        dongleHintDone = true
+        val tv = TextView(this).apply {
+            text = "No dongle connected. Is the source set correctly?\n(Settings: vLinker dongle or Pulse CAN bus)"
+            textSize = 14f; setTextColor(Color.WHITE); gravity = Gravity.CENTER; setPadding(dp(22), dp(12), dp(22), dp(12))
+            background = android.graphics.drawable.GradientDrawable().apply { setColor(Color.argb(235, 24, 34, 52)); cornerRadius = dp(18).toFloat(); setStroke(dp(1), Color.argb(150, 255, 170, 90)) }
+            translationZ = dp(300).toFloat(); outlineProvider = null; alpha = 0f; isClickable = true
+        }
+        fun hide() { tv.animate().cancel(); tv.animate().alpha(0f).setDuration(500).withEndAction { try { edgeBox.removeView(tv) } catch (e: Exception) { } }.start() }
+        tv.setOnClickListener { hide() }
+        edgeBox.addView(tv, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(64); leftMargin = dp(16); rightMargin = dp(16) })
+        tv.animate().alpha(1f).setDuration(300).start()
+        tv.postDelayed({ hide() }, 10000)
+    }
     private var skipPill: TextView? = null
     private var skipPillShown = false
     private val climSkipRun = object : Runnable { override fun run() {
@@ -2467,7 +2485,6 @@ class MainActivity : Activity() {
     private lateinit var dashSign: SpeedSignView
     private lateinit var dashSignSrc: TextView
     private var lastTsrMode = -1
-    private var limRawPrev = -1; private var limSince = 0L; private var limDistKm = 0.0; private var limLastT = 0L
     private var signShown = false
     private var readyBeside = false          // 1/3 split: READY sits in the sign slot; centred when no sign or light is showing
     private var signSeenAt = 0L
@@ -5917,19 +5934,6 @@ class MainActivity : Activity() {
         fun t(c: Double?) = if (c == null) "--" else fmt(c, "\u00B0C", 0)
         val nowMs = System.currentTimeMillis()
         // speed limit sign: shown in the dashboard's own speed unit; fades in and out with the car's knowledge of the limit
-        // diagnosis: log every change of the car's speed-limit byte and of the limit-source value, with how long and how far the old limit was held
-        run {
-            val dt = if (limLastT == 0L) 0L else (nowMs - limLastT).coerceIn(0L, 2000L); limLastT = nowMs
-            limDistKm += (s.speedKmh ?: 0.0) * dt / 3.6e6
-            val lr = s.limitRaw
-            if (lr != null && lr != limRawPrev) {
-                if (limRawPrev >= 0) EventLog.add("speed limit raw $limRawPrev -> $lr after ${(nowMs - limSince) / 1000} s / ${"%.2f".format(limDistKm)} km")
-                else EventLog.add("speed limit raw first value $lr")
-                limRawPrev = lr; limSince = nowMs; limDistKm = 0.0
-            }
-            val tr = s.tsrRaw ?: -1
-            if (tr != lastTsrMode) { lastTsrMode = tr; EventLog.add("speed limit source raw " + (if (tr < 0) "none received" else tr.toString())) }
-        }
         val lim = if (signTest) 50 else if (prefs().getBoolean("hideSign", false)) null else s.limit
         if (lim != null) {
             val mphWanted = speedMph()
@@ -5945,7 +5949,7 @@ class MainActivity : Activity() {
             dashSign.euro = prefs().getString("signStyle", "us") == "eu"
             dashSign.invalidate()
             val tm = if (signTest) 2 else (s.tsrMode ?: 0)
-            dashSignSrc.text = when (tm) { 2 -> "Camera + Map"; 3 -> "Camera"; 4 -> "Map"; 5 -> "sign data error"; else -> if (s.tsrRaw == null) "no source frame (0x313)" else "source ?${s.tsrRaw}" }
+            dashSignSrc.text = when (tm) { 2 -> "Camera + Map"; 3 -> "Camera"; 4 -> "Map"; 5 -> "sign data error"; else -> "" }
             dashSignSrc.setTextColor(if (dashDay) Color.argb(200, 20, 32, 46) else Color.argb(200, 255, 255, 255))
         }
         // over the posted limit: the speed number goes from its normal colour to a strong red, fully red at 13 mph (21 km/h) over; a 1 km/h (1 mph) margin first
