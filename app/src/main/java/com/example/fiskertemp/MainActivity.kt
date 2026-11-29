@@ -6302,6 +6302,7 @@ class MainActivity : Activity() {
         if (nowMs - chgWinAt < 500L) return
         chgWinAt = nowMs
         if (isFinishing || isDestroyed || !::edgeBox.isInitialized) return
+        chgSnap = s
         val c = s.chg
         val fresh = c.at > 0L && nowMs - c.at < 5000L
         val plugged = fresh && ((c.gunAc ?: 1) in 2..4 || (c.gunDc ?: 1) == 2 || (c.sts ?: 0) in 1..5 || (c.mode ?: 0) in intArrayOf(1, 4, 5))
@@ -6316,6 +6317,7 @@ class MainActivity : Activity() {
             edgeBox.addView(v, FrameLayout.LayoutParams(dp(520), dp(330), Gravity.CENTER))
             v.translationX = prefs().getFloat("chgTx", 0f); v.translationY = prefs().getFloat("chgTy", dp(-60).toFloat())
             val sc = prefs().getFloat("chgScale", 0.8f).coerceIn(0.4f, 3f); v.scaleX = sc; v.scaleY = sc
+            v.onSend = { soc -> val r = pulse?.sendChargeTarget(soc, chgSnap?.speedKmh) ?: "CAN reader not running"; EventLog.add("charge target $soc %: $r"); r }
             v.onMoved = { prefs().edit().putFloat("chgTx", v.translationX).putFloat("chgTy", v.translationY).putFloat("chgScale", v.scaleX).apply() }
             chgWin = v
         }
@@ -6337,9 +6339,11 @@ class MainActivity : Activity() {
             "time left: AC ${n(c.acMin) { "$it min" }}   DC ${n(c.dcMin) { "$it min" }}",
             "OBC cmd  : ${c.obcV?.let { "%.1f V".format(it) } ?: "-"}  ${c.obcA?.let { "%.1f A".format(it) } ?: "-"}"
         )
+        if (v.pick == 0) { val cur = c.nowSoc ?: c.setSoc; if (cur != null && cur in 1..100) v.pick = (Math.round(cur / 5f) * 5).coerceIn(50, 100) }
         v.visibility = View.VISIBLE
         v.invalidate()
     }
+    private var chgSnap: CanSnapshot? = null
 
     private var stallWatch: Thread? = null
     @Volatile private var stallPong = 0L
@@ -10639,8 +10643,48 @@ class CruiseTestView(ctx: Context) : DragView(ctx) {
 /** TEMPORARY charging test window: what the car says about charging, in plain lines. */
 class ChargeTestView(ctx: Context) : DragView(ctx) {
     var lines: List<String> = emptyList()
+    var pick = 0                       // the level chosen with the - and + buttons (0 = not chosen yet)
+    var msg = ""
+    var onSend: ((Int) -> String)? = null
+    private var armedAt = 0L
+    private var hit = 0
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rect = RectF()
+    // button rows, as fractions of the window: minus, plus, set
+    private fun box(i: Int): RectF {
+        val w = width.toFloat(); val h = height.toFloat()
+        val (a, b) = when (i) { 1 -> 0.03f to 0.15f; 2 -> 0.43f to 0.55f; else -> 0.58f to 0.76f }
+        return RectF(a * w, 0.83f * h, b * w, 0.97f * h)
+    }
+    private fun hitTest(x: Float, y: Float): Int { for (i in 1..3) if (box(i).contains(x, y)) return i; return 0 }
+
+    override fun onTouchEvent(e: android.view.MotionEvent): Boolean {
+        when (e.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> { hit = hitTest(e.x, e.y); if (hit != 0) { parent?.requestDisallowInterceptTouchEvent(true); return true } }
+            android.view.MotionEvent.ACTION_UP -> if (hit != 0) {
+                val same = hitTest(e.x, e.y) == hit; val which = hit; hit = 0
+                if (same) press(which)
+                return true
+            }
+            android.view.MotionEvent.ACTION_CANCEL -> if (hit != 0) { hit = 0; return true }
+            else -> if (hit != 0) return true
+        }
+        return super.onTouchEvent(e)
+    }
+
+    private fun press(which: Int) {
+        when (which) {
+            1 -> { pick = if (pick == 0) 80 else (pick - 5).coerceAtLeast(50); armedAt = 0L; msg = "" }
+            2 -> { pick = if (pick == 0) 80 else (pick + 5).coerceAtMost(100); armedAt = 0L; msg = "" }
+            else -> {
+                if (pick == 0) { msg = "Choose a level first" }
+                else if (android.os.SystemClock.uptimeMillis() - armedAt < 3000L) { armedAt = 0L; msg = onSend?.invoke(pick) ?: "not ready" }
+                else { armedAt = android.os.SystemClock.uptimeMillis(); msg = "Press SET again within 3 s to send $pick %"; postDelayed({ armedAt = 0L; invalidate() }, 3100) }
+            }
+        }
+        invalidate()
+    }
+
     override fun onDraw(c: Canvas) {
         val w = width.toFloat(); val h = height.toFloat()
         p.style = Paint.Style.FILL; p.color = Color.argb(240, 14, 30, 46)
@@ -10651,13 +10695,29 @@ class ChargeTestView(ctx: Context) : DragView(ctx) {
         c.drawLine(w - h * 0.06f, h - h * 0.02f, w - h * 0.02f, h - h * 0.06f, p); c.drawLine(w - h * 0.035f, h - h * 0.02f, w - h * 0.02f, h - h * 0.035f, p)
         p.style = Paint.Style.FILL; p.typeface = Typeface.MONOSPACE; p.textAlign = Paint.Align.LEFT
         val n = lines.size.coerceAtLeast(1)
-        val lh = h * 0.92f / (n + 0.5f)
+        val lh = h * 0.72f / (n + 0.5f)
         var size = lh * 0.78f
         p.textSize = size
         val longest = lines.maxOfOrNull { p.measureText(it) } ?: 1f
         val maxW = w - h * 0.08f
         if (longest > maxW) { size *= maxW / longest; p.textSize = size }
-        var y = h * 0.04f + lh
-        for ((i, l) in lines.withIndex()) { p.color = if (i == 0) Color.parseColor("#6EC6FF") else Color.WHITE; if (i == 0) p.typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD) else p.typeface = Typeface.MONOSPACE; c.drawText(l, h * 0.04f, y, p); y += lh }
+        var y = h * 0.03f + lh
+        for ((i, l) in lines.withIndex()) { p.color = if (i == 0) Color.parseColor("#6EC6FF") else Color.WHITE; p.typeface = if (i == 0) Typeface.create(Typeface.MONOSPACE, Typeface.BOLD) else Typeface.MONOSPACE; c.drawText(l, h * 0.04f, y, p); y += lh }
+        // message line, then the cut-off level chooser
+        p.typeface = Typeface.MONOSPACE; p.color = Color.parseColor("#FFB020"); p.textSize = size * 0.9f
+        val mt = if (msg.length > 0) msg else "cut-off level for the car (50-100 %)"
+        if (p.measureText(mt) > maxW) p.textSize = p.textSize * maxW / p.measureText(mt)
+        c.drawText(mt, h * 0.04f, h * 0.80f, p)
+        val armed = android.os.SystemClock.uptimeMillis() - armedAt < 3000L
+        p.textAlign = Paint.Align.CENTER
+        for (i in 1..3) {
+            val r = box(i)
+            p.style = Paint.Style.FILL; p.color = if (i == 3 && armed) Color.parseColor("#FFB020") else Color.argb(255, 30, 56, 80)
+            c.drawRoundRect(r, r.height() * 0.3f, r.height() * 0.3f, p)
+            p.color = if (i == 3 && armed) Color.BLACK else Color.WHITE; p.typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD); p.textSize = r.height() * 0.55f
+            c.drawText(when (i) { 1 -> "-5"; 2 -> "+5"; else -> if (armed) "SURE?" else "SET" }, r.centerX(), r.centerY() + p.textSize * 0.35f, p)
+        }
+        p.color = Color.WHITE; p.textSize = box(1).height() * 0.7f
+        c.drawText(if (pick == 0) "--" else "$pick %", w * 0.29f, box(1).centerY() + p.textSize * 0.35f, p)
     }
 }
