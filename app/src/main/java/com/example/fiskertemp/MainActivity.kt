@@ -6259,7 +6259,7 @@ class MainActivity : Activity() {
         if (show && nowMs - cruisePlacedAt > 250L) { cruisePlacedAt = nowMs; placeCruiseSymbol() }
     }
 
-    /** Centred over the speed sign, its bottom a little above the sign's top edge (the sign is where the car puts it in each layout). */
+    /** Beside the speed sign, on the side away from the speed reading (toward the middle of the screen), level with the sign; mirrors with the gauge swap and right-hand drive. */
     private fun placeCruiseSymbol() {
         if (!::dashRoot.isInitialized || dashRoot.width <= 0 || dashSign.width <= 0) return
         val r = IntArray(2); val q = IntArray(2)
@@ -6267,8 +6267,18 @@ class MainActivity : Activity() {
         val sz = maxOf(dp(28), (dashSign.width * 0.62f).toInt()); val h = (sz * 1.55f).toInt()
         val lp = dashCruise.layoutParams as FrameLayout.LayoutParams
         if (lp.width != sz || lp.height != h) { lp.width = sz; lp.height = h; dashCruise.layoutParams = lp }
-        dashCruise.translationX = q[0] - r[0] + dashSign.width / 2f - sz / 2f
-        dashCruise.translationY = q[1] - r[1] - h + dp(8).toFloat()
+        // where the speed reading is: the speed gauge, or the compact Speed box in the ADAS view with the gauges hidden
+        var readX = dashRoot.width / 2f
+        if (adasMode && prefs().getBoolean("adasHideGauges", false) && ::adasSpdBox.isInitialized && adasSpdBox.width > 0) {
+            val sa = IntArray(2); adasSpdBox.getLocationInWindow(sa); readX = sa[0] - r[0] + adasSpdBox.width / 2f
+        } else if (::dashSpeedGauge.isInitialized && dashSpeedGauge.width > 0) {
+            val ga = IntArray(2); dashSpeedGauge.getLocationInWindow(ga); readX = ga[0] - r[0] + dashSpeedGauge.width * dashSpeedGauge.scaleX / 2f
+        }
+        val inward = if (readX < dashRoot.width / 2f) 1f else -1f          // the sign sits on this side of the reading, so the symbol goes further out the same way
+        val signCx = q[0] - r[0] + dashSign.width / 2f
+        val cx = signCx + inward * (dashSign.width / 2f + dp(8) + sz / 2f)
+        dashCruise.translationX = cx - sz / 2f
+        dashCruise.translationY = q[1] - r[1] + (dashSign.height - h) / 2f
     }
 
     // TEMPORARY charging test window (movable, resizable): shows what the car says about charging while plugged in or charging
