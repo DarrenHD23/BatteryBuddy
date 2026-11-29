@@ -6276,9 +6276,9 @@ class MainActivity : Activity() {
         }
         val inward = if (readX < dashRoot.width / 2f) 1f else -1f          // the sign sits on this side of the reading, so the symbol goes further out the same way
         val signCx = q[0] - r[0] + dashSign.width / 2f
-        val cx = signCx + inward * (dashSign.width / 2f + dp(8) + sz / 2f)
+        val cx = signCx + inward * (dashSign.width / 2f + dp(8) + sz / 2f - 0.33f * dashSign.width)        // a third of the sign view toward the speed reading
         dashCruise.translationX = cx - sz / 2f
-        dashCruise.translationY = q[1] - r[1] + (dashSign.height - h) / 2f - dp(12)
+        dashCruise.translationY = q[1] - r[1] + (dashSign.height - h) / 2f - dp(12) - 0.68f * dashSign.width       // and up by two thirds of it
     }
 
     // TEMPORARY charging test window (movable, resizable): shows what the car says about charging while plugged in or charging
