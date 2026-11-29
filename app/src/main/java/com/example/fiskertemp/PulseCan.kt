@@ -45,6 +45,7 @@ data class CanSnapshot(
     val accAt: Long = 0L,              // when 0x313 last arrived (the status is only trusted while it keeps arriving)
     val accSet: Int? = null,           // cruise set speed as the car shows it (0x31C byte 2; 255 = none), in accMph units
     val accMph: Boolean = false,       // true if that set speed is in mph (0x31C byte 3 bit 0)
+    val accOver: Boolean = false,      // the set speed is above the posted limit (0x31C byte 3 bit 1)
     val accGap: Int = 0,               // time gap setting 1-4 (0x31C byte 3 bits 4-2)
     val accFunc: Int = 0,              // 1 basic cruise, 2 adaptive cruise, 3 speed limiter, 4 fault (0x31C byte 6 bits 6-4)
     val tsrMode: Int? = null,          // where the car gets the limit: 2 camera + map, 3 camera, 4 map, 1 off, 5 error (0x313 ADAS_TSRSts, byte 6 bits 5-3)
@@ -845,7 +846,7 @@ class PulseCan(
         if (bus == 2 && id == 0x31C) {
             adasAccId = b[4]; adasAccAt = System.currentTimeMillis()
             // ADAS_AccTrgSpdDisp (byte 2, 255 = none), ADAS_DispSpdUnit_ACC (byte 3 bit 0), ADAS_TiGapSet_ACC (byte 3 bits 4-2), ADAS_ACCFuncTyp (byte 6 bits 6-4)
-            return s.copy(accSet = b[2].takeIf { it in 1..254 }, accMph = (b[3] and 1) == 1, accGap = (b[3] shr 2) and 7, accFunc = (b[6] shr 4) and 7)
+            return s.copy(accSet = b[2].takeIf { it in 1..254 }, accMph = (b[3] and 1) == 1, accOver = ((b[3] shr 1) and 1) == 1, accGap = (b[3] shr 2) and 7, accFunc = (b[6] shr 4) and 7)
         }
         // 0x340 (IBUS2): byte 5 = ADAS_LaneCrvt, the radius of our lane in 50 m steps, raw 63 = straight (0), 127 = not shown (3200)
         if (bus == 2 && id == 0x340) return null      // 0x340 never moved off 'straight' on the car: the lane curve comes from 0x339 below

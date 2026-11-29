@@ -3453,8 +3453,9 @@ class MainActivity : Activity() {
             val sx = if (onRight) sl - dp(14) - signW / 2f else sr + dp(14) + signW / 2f
             dashSlot.translationX = sx - dashSlot.width / 2f
             dashSlot.translationY = (na[1] - r[1]) + adasSpdNum.height / 2f - (if (dashSign.height > 0) dashSign.height else dashSlot.height) / 2f
-            dashCruise.translationX = (if (onRight) sr + dp(14) + signW / 2f else sl - dp(14) - signW / 2f) - dashCruise.width / 2f
-            dashCruise.translationY = dashSlot.translationY
+            // no room on the outer side here (the number is 16 dp from the screen edge): the badge sits directly below the Speed readout, centred
+            dashCruise.translationX = (sl + sr) / 2f - dashCruise.width / 2f
+            dashCruise.translationY = (sa[1] - r[1]) + adasSpdBox.height + dp(6)
         }
         val u = carView.height * carView.scaleY / 162f
         val cxc = ca[0] - r[0] + carView.width * carView.scaleX / 2f
@@ -6010,6 +6011,7 @@ class MainActivity : Activity() {
                 dashCruise.label = if (s.accFunc == 1) "CC" else "ACC"
                 dashCruise.speedText = shown?.toString() ?: "--"
                 dashCruise.gap = if (s.accFunc == 1) 0 else s.accGap.coerceIn(0, 4)
+                dashCruise.over = !signTest && s.accOver
                 dashCruise.invalidate()
             }
             val target = if (!engaged) 0f else if (st == 4) 0.55f else 1f
@@ -10434,9 +10436,12 @@ class CruiseBadgeView(ctx: Context) : View(ctx) {
     var label = "ACC"
     var speedText = "--"
     var gap = 0
+    var over = false        // the set speed is above the posted limit: amber instead of light blue
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rect = RectF()
-    private val blue = Color.parseColor("#6EC6FF")
+    private val lightBlue = Color.parseColor("#6EC6FF")
+    private val amber = Color.parseColor("#FFB020")
+    private val blue get() = if (over) amber else lightBlue
     override fun onDraw(c: Canvas) {
         val h = height.toFloat(); val bw = minOf(width.toFloat(), h * 0.92f); val x0 = (width - bw) / 2f
         val r = bw * 0.2f
