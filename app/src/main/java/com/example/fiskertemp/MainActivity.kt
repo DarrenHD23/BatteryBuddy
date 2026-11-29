@@ -425,6 +425,7 @@ class MainActivity : Activity() {
         // the auto-save listener is not needed in the first seconds (it ignores changes while the app starts up), so it is put in place after the first screen is up
         ui.postDelayed({ if (!isFinishing && !isDestroyed) registerPresetAutoSave() }, 3000)
         initClimateRestore()
+        ui.postDelayed({ showCruiseCard("CRUISE TEST CARD", "drag me, drag my corner", "shown at every event; this one stays 12 s", 1, 12000L) }, 4000)
         EventLog.add("startup on the main thread: before the screen ${tUi0 - tStart} ms, screen ${tUi1 - tUi0} ms, source ${tSrc - tUi1} ms, dashboard ${tDash - tSrc} ms, total ${android.os.SystemClock.uptimeMillis() - tStart} ms")
         ui.postDelayed({ checkDongleHint() }, 20000)
         // optionally go into split screen right after a fresh start (not when the screen is only being rebuilt)
@@ -6230,7 +6231,7 @@ class MainActivity : Activity() {
     private var ccTest: CruiseTestView? = null
     private var ccPrevSts = -1
     private var ccPrevSet = -1
-    private val ccHide = Runnable { ccTest?.animate()?.alpha(0f)?.setDuration(400)?.start() }
+    private val ccHide = Runnable { ccTest?.let { v -> v.animate().alpha(0f).setDuration(400).withEndAction { v.visibility = View.INVISIBLE }.start() } }
     private fun cruiseTestEvents(s: CanSnapshot, nowMs: Long) {
         val st = if (nowMs - s.ccAt < 3000L) (s.ccSts ?: -1) else -1
         val sp = if (st >= 0) (s.ccSet ?: 0) else -1
@@ -6260,18 +6261,28 @@ class MainActivity : Activity() {
         }
         if (title == null) return
         EventLog.add("cruise test: $title, $setTxt ($raw)")
+        showCruiseCard(title, setTxt, raw, tone, 3500L)
+    }
+
+    /** The test card: drag it to move it, drag its bottom right corner to resize it (both are remembered); it stays while a finger is on it. */
+    private fun showCruiseCard(title: String, sub: String, raw: String, tone: Int, ms: Long) {
         if (isFinishing || isDestroyed || !::edgeBox.isInitialized) return
         var v = ccTest
         if (v == null || v.parent !== edgeBox) {
             v = CruiseTestView(this@MainActivity)
-            v.alpha = 0f; v.elevation = dp(40).toFloat(); v.isClickable = false
+            v.alpha = 0f; v.visibility = View.INVISIBLE; v.elevation = dp(40).toFloat()
             edgeBox.addView(v, FrameLayout.LayoutParams(dp(420), dp(150), Gravity.CENTER))
+            v.translationX = prefs().getFloat("ccTx", 0f); v.translationY = prefs().getFloat("ccTy", 0f)
+            val sc = prefs().getFloat("ccScale", 1f).coerceIn(0.4f, 3f); v.scaleX = sc; v.scaleY = sc
+            v.onTouching = { down -> ui.removeCallbacks(ccHide); if (!down) ui.postDelayed(ccHide, 3500L) }
+            v.onMoved = { prefs().edit().putFloat("ccTx", v.translationX).putFloat("ccTy", v.translationY).putFloat("ccScale", v.scaleX).apply() }
             ccTest = v
         }
-        v.title = title; v.sub = setTxt; v.raw = raw; v.tone = tone; v.invalidate()
+        v.title = title; v.sub = sub; v.raw = raw; v.tone = tone; v.invalidate()
         ui.removeCallbacks(ccHide)
+        v.visibility = View.VISIBLE
         v.animate().alpha(1f).setDuration(150).start()
-        ui.postDelayed(ccHide, 3500)
+        ui.postDelayed(ccHide, ms)
     }
 
     private var stallWatch: Thread? = null
@@ -10504,8 +10515,37 @@ class CruiseTestView(ctx: Context) : View(ctx) {
     var sub = ""
     var raw = ""
     var tone = 0            // 0 grey (off / ready), 1 light blue (engaged / set speed), 2 amber (override, off by brake, fault)
+    var onTouching: ((Boolean) -> Unit)? = null
+    var onMoved: (() -> Unit)? = null
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rect = RectF()
+    private var downX = 0f; private var downY = 0f; private var startTx = 0f; private var startTy = 0f; private var startScale = 1f
+    private var resizing = false
+
+    override fun onTouchEvent(e: android.view.MotionEvent): Boolean {
+        when (e.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> {
+                downX = e.rawX; downY = e.rawY; startTx = translationX; startTy = translationY; startScale = scaleX
+                resizing = e.x > width * 0.78f && e.y > height * 0.55f
+                onTouching?.invoke(true); parent?.requestDisallowInterceptTouchEvent(true)
+            }
+            android.view.MotionEvent.ACTION_MOVE -> {
+                val dx = e.rawX - downX; val dy = e.rawY - downY
+                if (resizing) { val sc = (startScale + dx / width).coerceIn(0.4f, 3f); scaleX = sc; scaleY = sc }
+                else { translationX = startTx + dx; translationY = startTy + dy }
+            }
+            android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> { onMoved?.invoke(); onTouching?.invoke(false) }
+        }
+        return true
+    }
+
+    /** Draws the text in the size given, or smaller if it would not fit in maxW. */
+    private fun fit(text: String, size: Float, maxW: Float) {
+        p.textSize = size
+        val tw = p.measureText(text)
+        if (tw > maxW) p.textSize = size * maxW / tw
+    }
+
     override fun onDraw(c: Canvas) {
         val w = width.toFloat(); val h = height.toFloat()
         val col = when (tone) { 1 -> Color.parseColor("#6EC6FF"); 2 -> Color.parseColor("#FFB020"); else -> Color.parseColor("#B8C2CC") }
@@ -10513,7 +10553,7 @@ class CruiseTestView(ctx: Context) : View(ctx) {
         rect.set(0f, 0f, w, h); c.drawRoundRect(rect, h * 0.16f, h * 0.16f, p)
         p.style = Paint.Style.STROKE; p.color = col; p.strokeWidth = h * 0.025f
         rect.set(h * 0.012f, h * 0.012f, w - h * 0.012f, h - h * 0.012f); c.drawRoundRect(rect, h * 0.16f, h * 0.16f, p)
-        // speedometer glyph: an arc with ticks and a needle
+        // speedometer glyph: an arc with a needle
         val cx = h * 0.55f; val cy = h * 0.52f; val r = h * 0.30f
         p.strokeWidth = h * 0.06f; p.strokeCap = Paint.Cap.ROUND
         rect.set(cx - r, cy - r, cx + r, cy + r); c.drawArc(rect, 150f, 240f, false, p)
@@ -10522,12 +10562,16 @@ class CruiseTestView(ctx: Context) : View(ctx) {
         c.drawLine(cx, cy, cx + (r * 0.8f * Math.cos(ang)).toFloat(), cy + (r * 0.8f * Math.sin(ang)).toFloat(), p)
         p.style = Paint.Style.FILL; c.drawCircle(cx, cy, h * 0.05f, p)
         if (tone == 0) { p.style = Paint.Style.STROKE; p.strokeWidth = h * 0.05f; c.drawLine(cx - r * 0.7f, cy + r * 1.05f, cx + r * 0.7f, cy - r * 0.55f, p); p.style = Paint.Style.FILL }
-        p.strokeCap = Paint.Cap.BUTT
-        val tx = h * 1.05f
+        // the resize handle: two short diagonal strokes in the bottom right corner
+        p.style = Paint.Style.STROKE; p.strokeWidth = h * 0.02f; p.color = Color.argb(150, 255, 255, 255)
+        c.drawLine(w - h * 0.14f, h - h * 0.05f, w - h * 0.05f, h - h * 0.14f, p); c.drawLine(w - h * 0.09f, h - h * 0.05f, w - h * 0.05f, h - h * 0.09f, p)
+        p.style = Paint.Style.FILL; p.strokeCap = Paint.Cap.BUTT
+        val tx = h * 1.05f; val maxW = w - tx - h * 0.1f
         p.textAlign = Paint.Align.LEFT; p.color = col; p.typeface = Typeface.create("sans-serif", Typeface.BOLD)
-        p.textSize = h * 0.17f; c.drawText(title, tx, h * 0.38f, p)
-        p.color = Color.WHITE; p.textSize = h * 0.2f; c.drawText(sub, tx, h * 0.64f, p)
-        p.color = Color.argb(170, 255, 255, 255); p.typeface = Typeface.create("sans-serif", Typeface.NORMAL); p.textSize = h * 0.085f
-        c.drawText(raw, tx, h * 0.84f, p)
+        fit(title, h * 0.17f, maxW); c.drawText(title, tx, h * 0.38f, p)
+        p.color = Color.WHITE; p.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+        fit(sub, h * 0.2f, maxW); c.drawText(sub, tx, h * 0.64f, p)
+        p.color = Color.argb(170, 255, 255, 255)
+        fit(raw, h * 0.085f, maxW); c.drawText(raw, tx, h * 0.84f, p)
     }
 }
