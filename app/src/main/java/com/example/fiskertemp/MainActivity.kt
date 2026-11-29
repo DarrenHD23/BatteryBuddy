@@ -6280,10 +6280,10 @@ class MainActivity : Activity() {
         val g = dashSpeedGauge; val ga = IntArray(2); g.getLocationInWindow(ga)
         val diam = minOf(g.width, g.height) * g.scaleX
         val gcx = ga[0] - r[0] + g.width * g.scaleX / 2f; val gcy = ga[1] - r[1] + g.height * g.scaleY / 2f
-        val sz = (diam * 0.19f).toInt().coerceIn(dp(28), dp(130))
+        val sz = (diam * 0.152f).toInt().coerceIn(dp(24), dp(104))
         size(sz)
         val inward = if (gcx < dashRoot.width / 2f) 1f else -1f             // the sign is on this side of the number; the symbol is on the other
-        val cx = gcx - inward * 0.255f * diam
+        val cx = gcx - inward * 0.24f * diam
         val cy = gcy - 0.01f * diam                                          // the middle of the dial, level with the number
         dashCruise.translationX = cx - sz / 2f
         dashCruise.translationY = cy - 0.64f * sz                            // the dial's centre is 0.64 of the width down in the view
