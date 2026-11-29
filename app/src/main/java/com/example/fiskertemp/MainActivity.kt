@@ -425,7 +425,6 @@ class MainActivity : Activity() {
         // the auto-save listener is not needed in the first seconds (it ignores changes while the app starts up), so it is put in place after the first screen is up
         ui.postDelayed({ if (!isFinishing && !isDestroyed) registerPresetAutoSave() }, 3000)
         initClimateRestore()
-        ui.postDelayed({ showCruiseCard("CRUISE TEST CARD", "drag me, drag my corner", "shown at every event; this one stays 12 s", 1, 12000L) }, 4000)
         EventLog.add("startup on the main thread: before the screen ${tUi0 - tStart} ms, screen ${tUi1 - tUi0} ms, source ${tSrc - tUi1} ms, dashboard ${tDash - tSrc} ms, total ${android.os.SystemClock.uptimeMillis() - tStart} ms")
         ui.postDelayed({ checkDongleHint() }, 20000)
         // optionally go into split screen right after a fresh start (not when the screen is only being rebuilt)
@@ -1850,7 +1849,7 @@ class MainActivity : Activity() {
 
     /** Layout 2 takes the middle column and the corners over; Original puts everything back where it was. */
     private fun fillMid(l2: Boolean) {
-        for (v in listOf<View>(dashReady, dashSlot, dashLightDist, dashBrake, tripSpacer, tripPanel, chargeBar, l2Mid, carView, dashLight, mediaBtn, climateBtn, l2FlyBtn)) (v.parent as? ViewGroup)?.removeView(v)
+        for (v in listOf<View>(dashReady, dashSlot, dashCruise, dashLightDist, dashBrake, tripSpacer, tripPanel, chargeBar, l2Mid, carView, dashLight, mediaBtn, climateBtn, l2FlyBtn)) (v.parent as? ViewGroup)?.removeView(v)
         for (v in listOf<View>(dashSlot, dashLight, dashLightDist, carView)) { v.translationX = 0f; v.translationY = 0f }
         (dashSignSrc.layoutParams as FrameLayout.LayoutParams).apply { width = FrameLayout.LayoutParams.WRAP_CONTENT; gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL; topMargin = 0 }
         (dashSign.layoutParams as FrameLayout.LayoutParams).gravity = Gravity.CENTER
@@ -1889,6 +1888,8 @@ class MainActivity : Activity() {
             dashMid.addView(tripPanel, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(4); bottomMargin = dp(3) })
             dashMid.addView(chargeBar, LinearLayout.LayoutParams(-1, dp(30)).apply { bottomMargin = dp(2) })
         }
+        dashRoot.addView(dashCruise, FrameLayout.LayoutParams(dp(40), dp(62), Gravity.TOP or Gravity.START))      // last, so it is over everything
+        dashCruise.translationX = 0f; dashCruise.translationY = 0f; cruisePlacedAt = 0L
         dashMid.requestLayout(); dashRoot.requestLayout()
     }
 
@@ -3876,6 +3877,7 @@ class MainActivity : Activity() {
         }
         val light = Typeface.create("sans-serif-light", Typeface.NORMAL)
         dashSign = SpeedSignView(this).apply { alpha = 0f }
+        dashCruise = CruiseSymbolView(this).apply { alpha = 0f; elevation = dp(30).toFloat() }
         dashLight = TrafficLightView(this).apply { alpha = 0f }
         dashLightDist = TextView(this).apply {
             textSize = 15f; setTextColor(Color.argb(200, 255, 255, 255)); typeface = light; gravity = Gravity.CENTER; alpha = 0f
@@ -6006,7 +6008,7 @@ class MainActivity : Activity() {
                 .setStartDelay(if (wantSign && lightEnded && !separateSpots) 700L else 0L)
                 .setDuration(if (wantSign) 300L else 250L).start()
         }
-        cruiseTestEvents(s, nowMs)
+        cruiseSymbolUpdate(s, nowMs)
         chargeTestUpdate(s, nowMs)
         if (readyBeside && !l2Applied) {
             val rlp = dashReady.layoutParams as? FrameLayout.LayoutParams
@@ -6236,65 +6238,41 @@ class MainActivity : Activity() {
         }.also { it.isDaemon = true; it.start() }
     }
 
-    // TEMPORARY cruise control test: a card in the middle of the screen, on top of everything, when cruise (0x358) is engaged, switched off or its set speed changes
-    private var ccTest: CruiseTestView? = null
-    private var ccPrevSts = -1
-    private var ccPrevSet = -1
-    private val ccHide = Runnable { ccTest?.let { v -> v.animate().alpha(0f).setDuration(400).withEndAction { v.visibility = View.INVISIBLE }.start() } }
-    private fun cruiseTestEvents(s: CanSnapshot, nowMs: Long) {
-        val st = if (nowMs - s.ccAt < 3000L) (s.ccSts ?: -1) else -1
-        val sp = if (st >= 0) (s.ccSet ?: 0) else -1
-        if (st == ccPrevSts && sp == ccPrevSet) return
-        val firstLook = ccPrevSts == -1 && ccPrevSet == -1
-        val oldSts = ccPrevSts; val oldSet = ccPrevSet
-        ccPrevSts = st; ccPrevSet = sp
-        if (st < 0 || firstLook || oldSts < 0) return          // the first reading is only the starting point
-        val unit = if (s.ccMph) "mph" else "km/h"
-        val setTxt = if (sp > 0) "set $sp $unit" else "no set speed"
-        val raw = "status $st  set ${s.ccSet ?: "-"}  unit $unit  icon ${s.ccIcon}"
-        var title: String? = null; var tone = 0
-        if (st != oldSts) {
-            when (st) {
-                3 -> { title = "CRUISE ENGAGED"; tone = 1 }
-                4 -> { title = "OVERRIDE (pedal)"; tone = 2 }
-                2 -> { title = "CRUISE READY"; tone = 0 }
-                0 -> { title = "CRUISE OFF"; tone = 0 }
-                7 -> { title = "CRUISE OFF: BRAKE"; tone = 2 }
-                8 -> { title = "CRUISE OFF: OTHER"; tone = 2 }
-                9, 10 -> { title = "CRUISE FAULT"; tone = 2 }
-                1 -> { title = null }
-                else -> { title = "CRUISE STATUS $st"; tone = 0 }
-            }
-        } else if (sp != oldSet && sp > 0 && (st == 2 || st == 3 || st == 4)) {
-            title = "SET SPEED CHANGED"; tone = 1
-        }
-        if (title == null) return
-        EventLog.add("cruise test: $title, $setTxt ($raw)")
-        showCruiseCard(title, setTxt, raw, tone, 3500L)
+    // Cruise control symbol over the speed sign (all layouts, drawn over everything so nothing moves): light blue when cruise is on, light grey when it is off
+    private var cruiseKey = ""
+    private var cruiseTarget = 0f
+    private var cruisePlacedAt = 0L
+    private fun cruiseSymbolUpdate(s: CanSnapshot, nowMs: Long) {
+        if (!::dashCruise.isInitialized) return
+        val st = if (nowMs - s.ccAt < 2000L) s.ccSts else null
+        val inGear = (s.gear ?: 4) != 1                                   // not in Park (an unknown gear counts as driving)
+        val show = signTest || (st != null && inGear)
+        val on = signTest || st == 3 || st == 4                            // engaged (4 = the driver is pressing the accelerator, cruise stays on)
+        val mphW = speedMph()
+        val raw = if (signTest) 100 else s.ccSet
+        val shown = raw?.let { if (signTest || s.ccMph == mphW) it else if (mphW) Math.round(it * 0.621371).toInt() else Math.round(it * 1.609344).toInt() }
+        val txt = if (on) (shown?.toString() ?: "--") else ""
+        val key = "$on/$txt"
+        if (key != cruiseKey) { cruiseKey = key; dashCruise.on = on; dashCruise.speedText = txt; dashCruise.invalidate() }
+        val target = if (show) 1f else 0f
+        if (target != cruiseTarget) { cruiseTarget = target; dashCruise.animate().alpha(target).setDuration(250L).start() }
+        if (show && nowMs - cruisePlacedAt > 250L) { cruisePlacedAt = nowMs; placeCruiseSymbol() }
     }
 
-    /** The test card: drag it to move it, drag its bottom right corner to resize it (both are remembered); it stays while a finger is on it. */
-    private fun showCruiseCard(title: String, sub: String, raw: String, tone: Int, ms: Long) {
-        if (isFinishing || isDestroyed || !::edgeBox.isInitialized) return
-        var v = ccTest
-        if (v == null || v.parent !== edgeBox) {
-            v = CruiseTestView(this@MainActivity)
-            v.alpha = 0f; v.visibility = View.INVISIBLE; v.elevation = dp(40).toFloat()
-            edgeBox.addView(v, FrameLayout.LayoutParams(dp(420), dp(150), Gravity.CENTER))
-            v.translationX = prefs().getFloat("ccTx", 0f); v.translationY = prefs().getFloat("ccTy", 0f)
-            val sc = prefs().getFloat("ccScale", 1f).coerceIn(0.4f, 3f); v.scaleX = sc; v.scaleY = sc
-            v.onTouching = { down -> ui.removeCallbacks(ccHide); if (!down) ui.postDelayed(ccHide, 3500L) }
-            v.onMoved = { prefs().edit().putFloat("ccTx", v.translationX).putFloat("ccTy", v.translationY).putFloat("ccScale", v.scaleX).apply() }
-            ccTest = v
-        }
-        v.title = title; v.sub = sub; v.raw = raw; v.tone = tone; v.invalidate()
-        ui.removeCallbacks(ccHide)
-        v.visibility = View.VISIBLE
-        v.animate().alpha(1f).setDuration(150).start()
-        ui.postDelayed(ccHide, ms)
+    /** Centred over the speed sign, its bottom a little above the sign's top edge (the sign is where the car puts it in each layout). */
+    private fun placeCruiseSymbol() {
+        if (!::dashRoot.isInitialized || dashRoot.width <= 0 || dashSign.width <= 0) return
+        val r = IntArray(2); val q = IntArray(2)
+        dashRoot.getLocationInWindow(r); dashSign.getLocationInWindow(q)
+        val sz = maxOf(dp(34), (dashSign.width * 0.8f).toInt()); val h = (sz * 1.55f).toInt()
+        val lp = dashCruise.layoutParams as FrameLayout.LayoutParams
+        if (lp.width != sz || lp.height != h) { lp.width = sz; lp.height = h; dashCruise.layoutParams = lp }
+        dashCruise.translationX = q[0] - r[0] + dashSign.width / 2f - sz / 2f
+        dashCruise.translationY = q[1] - r[1] - h + dp(2).toFloat()
     }
 
     // TEMPORARY charging test window (movable, resizable): shows what the car says about charging while plugged in or charging
+    private lateinit var dashCruise: CruiseSymbolView
     private var chgWin: ChargeTestView? = null
     private var chgWinAt = 0L
     private val chgWinStart = android.os.SystemClock.uptimeMillis()
@@ -10595,48 +10573,36 @@ open class DragView(ctx: Context) : View(ctx) {
     }
 }
 
-class CruiseTestView(ctx: Context) : DragView(ctx) {
-    var title = ""
-    var sub = ""
-    var raw = ""
-    var tone = 0            // 0 grey (off / ready), 1 light blue (engaged / set speed), 2 amber (override, off by brake, fault)
+class CruiseSymbolView(ctx: Context) : View(ctx) {
+    var on = false
+    var speedText = ""
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rect = RectF()
-
-    /** Draws the text in the size given, or smaller if it would not fit in maxW. */
-    private fun fit(text: String, size: Float, maxW: Float) {
-        p.textSize = size
-        val tw = p.measureText(text)
-        if (tw > maxW) p.textSize = size * maxW / tw
-    }
-
     override fun onDraw(c: Canvas) {
-        val w = width.toFloat(); val h = height.toFloat()
-        val col = when (tone) { 1 -> Color.parseColor("#6EC6FF"); 2 -> Color.parseColor("#FFB020"); else -> Color.parseColor("#B8C2CC") }
-        p.style = Paint.Style.FILL; p.color = Color.argb(240, 14, 30, 46)
-        rect.set(0f, 0f, w, h); c.drawRoundRect(rect, h * 0.16f, h * 0.16f, p)
-        p.style = Paint.Style.STROKE; p.color = col; p.strokeWidth = h * 0.025f
-        rect.set(h * 0.012f, h * 0.012f, w - h * 0.012f, h - h * 0.012f); c.drawRoundRect(rect, h * 0.16f, h * 0.16f, p)
-        // speedometer glyph: an arc with a needle
-        val cx = h * 0.55f; val cy = h * 0.52f; val r = h * 0.30f
-        p.strokeWidth = h * 0.06f; p.strokeCap = Paint.Cap.ROUND
-        rect.set(cx - r, cy - r, cx + r, cy + r); c.drawArc(rect, 150f, 240f, false, p)
-        p.strokeWidth = h * 0.035f
-        val ang = Math.toRadians(if (tone == 1) 300.0 else if (tone == 2) 250.0 else 160.0)
-        c.drawLine(cx, cy, cx + (r * 0.8f * Math.cos(ang)).toFloat(), cy + (r * 0.8f * Math.sin(ang)).toFloat(), p)
-        p.style = Paint.Style.FILL; c.drawCircle(cx, cy, h * 0.05f, p)
-        if (tone == 0) { p.style = Paint.Style.STROKE; p.strokeWidth = h * 0.05f; c.drawLine(cx - r * 0.7f, cy + r * 1.05f, cx + r * 0.7f, cy - r * 0.55f, p); p.style = Paint.Style.FILL }
-        // the resize handle: two short diagonal strokes in the bottom right corner
-        p.style = Paint.Style.STROKE; p.strokeWidth = h * 0.02f; p.color = Color.argb(150, 255, 255, 255)
-        c.drawLine(w - h * 0.14f, h - h * 0.05f, w - h * 0.05f, h - h * 0.14f, p); c.drawLine(w - h * 0.09f, h - h * 0.05f, w - h * 0.05f, h - h * 0.09f, p)
-        p.style = Paint.Style.FILL; p.strokeCap = Paint.Cap.BUTT
-        val tx = h * 1.05f; val maxW = w - tx - h * 0.1f
-        p.textAlign = Paint.Align.LEFT; p.color = col; p.typeface = Typeface.create("sans-serif", Typeface.BOLD)
-        fit(title, h * 0.17f, maxW); c.drawText(title, tx, h * 0.38f, p)
-        p.color = Color.WHITE; p.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
-        fit(sub, h * 0.2f, maxW); c.drawText(sub, tx, h * 0.64f, p)
-        p.color = Color.argb(170, 255, 255, 255)
-        fit(raw, h * 0.085f, maxW); c.drawText(raw, tx, h * 0.84f, p)
+        val w = width.toFloat()
+        val col = if (on) Color.parseColor("#6EC6FF") else Color.parseColor("#E3E8ED")
+        val cx = w / 2f; val cy = w * 0.55f; val r = w * 0.40f
+        // a dark edge under the glyph so it reads on any background
+        for (pass in 0..1) {
+            p.style = Paint.Style.STROKE; p.strokeCap = Paint.Cap.ROUND
+            p.color = if (pass == 0) Color.argb(150, 6, 14, 24) else col
+            val extra = if (pass == 0) w * 0.07f else 0f
+            p.strokeWidth = w * 0.085f + extra
+            rect.set(cx - r, cy - r, cx + r, cy + r); c.drawArc(rect, 150f, 240f, false, p)
+            p.strokeWidth = w * 0.065f + extra
+            val ang = Math.toRadians(if (on) 305.0 else 165.0)
+            c.drawLine(cx, cy, cx + (r * 0.82f * Math.cos(ang)).toFloat(), cy + (r * 0.82f * Math.sin(ang)).toFloat(), p)
+            p.style = Paint.Style.FILL; c.drawCircle(cx, cy, w * 0.07f + extra / 2f, p)
+        }
+        if (speedText.isNotEmpty()) {
+            p.style = Paint.Style.FILL; p.color = col; p.textAlign = Paint.Align.CENTER; p.typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            p.textSize = w * 0.50f
+            val tw = p.measureText(speedText)
+            if (tw > w * 1.1f) p.textSize *= w * 1.1f / tw
+            p.setShadowLayer(w * 0.05f, 0f, 0f, Color.argb(200, 6, 14, 24))
+            c.drawText(speedText, cx, w * 1.38f, p)
+            p.clearShadowLayer()
+        }
     }
 }
 
