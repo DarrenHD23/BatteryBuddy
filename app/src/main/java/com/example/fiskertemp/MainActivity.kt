@@ -2487,6 +2487,7 @@ class MainActivity : Activity() {
     private lateinit var dashSign: SpeedSignView
     private lateinit var dashCruise: CruiseBadgeView
     private var cruiseTarget = 0f
+    private var lastAccSts = -2; private var lastAccKey = ""
     private lateinit var dashSignSrc: TextView
     private var lastTsrMode = -1
     private var signShown = false
@@ -6003,6 +6004,10 @@ class MainActivity : Activity() {
         // cruise control: a light blue badge with the set speed while cruise is engaged, nothing at all otherwise (Layouts with the sign on the gauge)
         run {
             val st = s.accSts ?: -1
+            // diagnosis (temporary): the raw cruise values whenever they change
+            if (st != lastAccSts) { lastAccSts = st; EventLog.add("cruise status raw " + (if (st < 0) "none received" else st.toString())) }
+            val ak = "set=${s.accSet} mph=${s.accMph} func=${s.accFunc} gap=${s.accGap} over=${s.accOver}"
+            if (ak != lastAccKey) { lastAccKey = ak; EventLog.add("cruise 0x31C $ak") }
             val engaged = signTest || (nowMs - s.accAt < 2000L && (st == 3 || st == 4 || st == 5 || st == 6 || st == 11))
             if (engaged) {
                 val mphW = speedMph()
