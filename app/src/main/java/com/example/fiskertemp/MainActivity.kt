@@ -6224,14 +6224,13 @@ class MainActivity : Activity() {
         Thread {
             try {
                 EventLog.add("boot: Pulse up for " + uptimeSecs() + " s")
-                val r = Root.exec("getprop sys.boot.reason; getprop ro.boot.bootreason; echo '--pstore'; ls -l /sys/fs/pstore 2>&1 | head -n 8; echo '--dropbox'; ls -l /data/system/dropbox 2>&1 | tail -n 14; echo '--crash log'; logcat -b crash -d -t 25 2>&1 | cut -c1-200")
+                val r = Root.exec("getprop sys.boot.reason; getprop ro.boot.bootreason; echo '--pstore'; ls -l /sys/fs/pstore 2>&1 | head -n 8; echo '--crash log (this app)'; logcat -b crash -d -t 200 2>&1 | grep -A14 'Process: com.example.fiskertemp' | cut -c1-200 | head -n 30")
                 if (r.timedOut) EventLog.add("boot info: root shell timed out")
                 else EventLog.add("boot info:\n" + r.out.trim().take(3000))
-                // what the system itself wrote about the last restart: the newest dropbox reports, pstore text, saved logs
+                // what the system itself wrote about the last restart: the kernel's last lines and the saved logs
                 val r2 = Root.exec("getprop persist.sys.boot.reason; getprop sys.boot.reason.last; " +
-                    "echo '--pstore text'; for f in /sys/fs/pstore/console-ramoops* /sys/fs/pstore/dmesg-ramoops* /sys/fs/pstore/pmsg-ramoops*; do [ -f \"${'$'}f\" ] && { echo \"== ${'$'}f\"; tail -n 25 \"${'$'}f\" | cut -c1-200; }; done; " +
-                    "echo '--newest dropbox'; for f in ${'$'}(ls -t /data/system/dropbox 2>/dev/null | head -n 3); do echo \"== ${'$'}f\"; head -c 1300 \"/data/system/dropbox/${'$'}f\" | cut -c1-200; done; " +
-                    "echo '--saved logs'; ls -l /data/misc/logd 2>&1 | head -n 6; ls -l /data/misc/bootstat 2>&1 | head -n 6")
+                    "echo '--pstore text'; for f in /sys/fs/pstore/console-ramoops* /sys/fs/pstore/dmesg-ramoops*; do [ -f \"${'$'}f\" ] && { echo \"== ${'$'}f\"; tail -n 25 \"${'$'}f\" | cut -c1-200; }; done; " +
+                                        "echo '--saved logs'; ls -l /data/misc/logd 2>&1 | head -n 6; ls -l /data/misc/bootstat 2>&1 | head -n 6")
                 if (!r2.timedOut) EventLog.add("restart evidence:\n" + r2.out.trim().take(4500))
             } catch (e: Throwable) { EventLog.add("boot info failed: ${e.message}") }
         }.also { it.isDaemon = true }.start()
@@ -6240,10 +6239,21 @@ class MainActivity : Activity() {
     /** Why the app's previous runs ended, as Android recorded it (crash, ANR, low memory, killed...). */
     private fun logLastExits() {
         if (Build.VERSION.SDK_INT < 30) return
+        // off the main thread: the question goes to the system, which can be slow to answer right after the Pulse starts
+        Thread { logLastExitsNow() }.also { it.isDaemon = true }.start()
+    }
+
+    private fun logLastExitsNow() {
         try {
             val am = getSystemService(android.app.ActivityManager::class.java)
             val f = java.text.SimpleDateFormat("MM-dd HH:mm:ss", java.util.Locale.US)
-            for (x in am.getHistoricalProcessExitReasons(packageName, 0, 3)) {
+            val seen = prefs().getLong("exitLogged", 0L)
+            var newest = seen
+            // each end is written once (not again at every start), oldest first; Android's own "other / isolated not needed" clean-ups are left out
+            for (x in am.getHistoricalProcessExitReasons(packageName, 0, 6).sortedBy { it.timestamp }) {
+                if (x.timestamp <= seen) continue
+                newest = maxOf(newest, x.timestamp)
+                if (x.reason == 13 && (x.description ?: "").startsWith("isolated not needed")) continue
                 val why = when (x.reason) {
                     1 -> "exit by itself"; 2 -> "KILLED BY SIGNAL"; 3 -> "LOW MEMORY"; 4 -> "CRASH"; 5 -> "NATIVE CRASH"; 6 -> "ANR (not responding)"
                     7 -> "start failed"; 8 -> "permission change"; 9 -> "too many resources"; 10 -> "user requested"; 11 -> "user stopped"
@@ -6251,6 +6261,7 @@ class MainActivity : Activity() {
                 }
                 EventLog.add("previous run ended ${f.format(java.util.Date(x.timestamp))}: $why status=${x.status} ${x.description ?: ""} importance=${x.importance} rss=${x.rss / 1024}MB")
             }
+            if (newest != seen) prefs().edit().putLong("exitLogged", newest).apply()
         } catch (e: Throwable) { EventLog.add("could not read exit reasons: ${e.message}") }
     }
 
