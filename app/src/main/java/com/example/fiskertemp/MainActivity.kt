@@ -1573,6 +1573,14 @@ class MainActivity : Activity() {
             setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("pauseHidden", on).apply() }
         }, 0)
         box.add(TextView(this).apply { text = "TOOLS AND TESTS"; textSize = 15f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.parseColor("#6AA8FF")) }, 30)
+        box.add(CheckBox(this).apply {
+            text = "Charging test window: show it when the car is plugged in or charging (and for 15 s after the app starts)"; isChecked = prefs().getBoolean("chgWin", true)
+            setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("chgWin", on).apply() }
+        }, 8)
+        box.add(CheckBox(this).apply {
+            text = "Charging test window: always show it"; isChecked = prefs().getBoolean("chgAlways", false)
+            setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("chgAlways", on).apply() }
+        }, 0)
         box.add(Button(this).apply {
             text = "Pulse hardware health"; isAllCaps = false
             setOnClickListener { showHealth() }
@@ -5999,6 +6007,7 @@ class MainActivity : Activity() {
                 .setDuration(if (wantSign) 300L else 250L).start()
         }
         cruiseTestEvents(s, nowMs)
+        chargeTestUpdate(s, nowMs)
         if (readyBeside && !l2Applied) {
             val rlp = dashReady.layoutParams as? FrameLayout.LayoutParams
             val g = if (!wantSign && !seen) Gravity.CENTER else (Gravity.CENTER_VERTICAL or Gravity.START)
@@ -6283,6 +6292,53 @@ class MainActivity : Activity() {
         v.visibility = View.VISIBLE
         v.animate().alpha(1f).setDuration(150).start()
         ui.postDelayed(ccHide, ms)
+    }
+
+    // TEMPORARY charging test window (movable, resizable): shows what the car says about charging while plugged in or charging
+    private var chgWin: ChargeTestView? = null
+    private var chgWinAt = 0L
+    private val chgWinStart = android.os.SystemClock.uptimeMillis()
+    private fun chargeTestUpdate(s: CanSnapshot, nowMs: Long) {
+        if (nowMs - chgWinAt < 500L) return
+        chgWinAt = nowMs
+        if (isFinishing || isDestroyed || !::edgeBox.isInitialized) return
+        val c = s.chg
+        val fresh = c.at > 0L && nowMs - c.at < 5000L
+        val plugged = fresh && ((c.gunAc ?: 1) in 2..4 || (c.gunDc ?: 1) == 2 || (c.sts ?: 0) in 1..5 || (c.mode ?: 0) in intArrayOf(1, 4, 5))
+        val always = prefs().getBoolean("chgAlways", false)
+        val intro = android.os.SystemClock.uptimeMillis() - chgWinStart < 15000L
+        val want = prefs().getBoolean("chgWin", true) && (plugged || always || intro)
+        var v = chgWin
+        if (!want) { if (v != null && v.visibility == View.VISIBLE) v.visibility = View.INVISIBLE; return }
+        if (v == null || v.parent !== edgeBox) {
+            v = ChargeTestView(this@MainActivity)
+            v.elevation = dp(39).toFloat()
+            edgeBox.addView(v, FrameLayout.LayoutParams(dp(520), dp(330), Gravity.CENTER))
+            v.translationX = prefs().getFloat("chgTx", 0f); v.translationY = prefs().getFloat("chgTy", dp(-60).toFloat())
+            val sc = prefs().getFloat("chgScale", 0.8f).coerceIn(0.4f, 3f); v.scaleX = sc; v.scaleY = sc
+            v.onMoved = { prefs().edit().putFloat("chgTx", v.translationX).putFloat("chgTy", v.translationY).putFloat("chgScale", v.scaleX).apply() }
+            chgWin = v
+        }
+        fun n(x: Int?, f: (Int) -> String = { it.toString() }) = if (x == null) "-" else f(x)
+        val gun = mapOf(0 to "initial", 1 to "not connected", 2 to "connected", 3 to "V2V adapter", 4 to "V2L adapter", 7 to "invalid")
+        val st = mapOf(0 to "initial", 1 to "connected, not charging", 2 to "AC charging", 3 to "DC charging", 4 to "complete", 5 to "FAULT", 7 to "invalid")
+        val md = mapOf(0 to "initial", 1 to "DC charging", 2 to "V2L out", 3 to "V2V out", 4 to "AC charging", 5 to "V2L trunk", 7 to "invalid")
+        val lp = mapOf(0 to "off", 1 to "white", 2 to "green (connected)", 3 to "green breathing (charging)", 4 to "blue (complete)", 5 to "orange (fault)", 6 to "purple", 7 to "aqua")
+        val lvl = mapOf(0 to "invalid", 1 to "1 = 25 % (8 A of 32)", 2 to "2 = 50 % (16 A of 32)", 3 to "3 = 100 % (32 A)")
+        v.lines = listOf(
+            "CHARGING TEST (not checked on the car)",
+            "plug AC  : ${n(c.gunAc) { "$it ${gun[it] ?: ""}" }}",
+            "plug DC  : ${n(c.gunDc) { "$it ${gun[it] ?: ""}" }}",
+            "state    : ${n(c.sts) { "$it ${st[it] ?: ""}" }}",
+            "mode     : ${n(c.mode) { "$it ${md[it] ?: ""}" }}",
+            "port lamp: ${n(c.lamp) { "$it ${lp[it] ?: ""}" }}",
+            "amp level: ${n(c.setLvl) { lvl[it] ?: "$it" }}",
+            "target   : screen ${n(c.setSoc) { "$it %" }}  car ${n(c.nowSoc) { "$it %" }}  app ${n(c.tboxSoc) { "$it %" }}",
+            "time left: AC ${n(c.acMin) { "$it min" }}   DC ${n(c.dcMin) { "$it min" }}",
+            "OBC cmd  : ${c.obcV?.let { "%.1f V".format(it) } ?: "-"}  ${c.obcA?.let { "%.1f A".format(it) } ?: "-"}"
+        )
+        v.visibility = View.VISIBLE
+        v.invalidate()
     }
 
     private var stallWatch: Thread? = null
@@ -10510,15 +10566,10 @@ object StartupFlag { @Volatile var done = false }
 
 
 /** TEMPORARY test card for the cruise control: a speedometer glyph, the event, the set speed and the raw values the car sent. */
-class CruiseTestView(ctx: Context) : View(ctx) {
-    var title = ""
-    var sub = ""
-    var raw = ""
-    var tone = 0            // 0 grey (off / ready), 1 light blue (engaged / set speed), 2 amber (override, off by brake, fault)
+/** A view that is moved by dragging it and resized by dragging its bottom right corner (scaled around its centre). */
+open class DragView(ctx: Context) : View(ctx) {
     var onTouching: ((Boolean) -> Unit)? = null
     var onMoved: (() -> Unit)? = null
-    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val rect = RectF()
     private var downX = 0f; private var downY = 0f; private var startTx = 0f; private var startTy = 0f; private var startScale = 1f
     private var resizing = false
 
@@ -10538,6 +10589,15 @@ class CruiseTestView(ctx: Context) : View(ctx) {
         }
         return true
     }
+}
+
+class CruiseTestView(ctx: Context) : DragView(ctx) {
+    var title = ""
+    var sub = ""
+    var raw = ""
+    var tone = 0            // 0 grey (off / ready), 1 light blue (engaged / set speed), 2 amber (override, off by brake, fault)
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val rect = RectF()
 
     /** Draws the text in the size given, or smaller if it would not fit in maxW. */
     private fun fit(text: String, size: Float, maxW: Float) {
@@ -10573,5 +10633,31 @@ class CruiseTestView(ctx: Context) : View(ctx) {
         fit(sub, h * 0.2f, maxW); c.drawText(sub, tx, h * 0.64f, p)
         p.color = Color.argb(170, 255, 255, 255)
         fit(raw, h * 0.085f, maxW); c.drawText(raw, tx, h * 0.84f, p)
+    }
+}
+
+/** TEMPORARY charging test window: what the car says about charging, in plain lines. */
+class ChargeTestView(ctx: Context) : DragView(ctx) {
+    var lines: List<String> = emptyList()
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val rect = RectF()
+    override fun onDraw(c: Canvas) {
+        val w = width.toFloat(); val h = height.toFloat()
+        p.style = Paint.Style.FILL; p.color = Color.argb(240, 14, 30, 46)
+        rect.set(0f, 0f, w, h); c.drawRoundRect(rect, h * 0.05f, h * 0.05f, p)
+        p.style = Paint.Style.STROKE; p.strokeWidth = h * 0.008f; p.color = Color.parseColor("#6EC6FF")
+        rect.set(h * 0.005f, h * 0.005f, w - h * 0.005f, h - h * 0.005f); c.drawRoundRect(rect, h * 0.05f, h * 0.05f, p)
+        p.strokeWidth = h * 0.012f; p.color = Color.argb(150, 255, 255, 255)
+        c.drawLine(w - h * 0.06f, h - h * 0.02f, w - h * 0.02f, h - h * 0.06f, p); c.drawLine(w - h * 0.035f, h - h * 0.02f, w - h * 0.02f, h - h * 0.035f, p)
+        p.style = Paint.Style.FILL; p.typeface = Typeface.MONOSPACE; p.textAlign = Paint.Align.LEFT
+        val n = lines.size.coerceAtLeast(1)
+        val lh = h * 0.92f / (n + 0.5f)
+        var size = lh * 0.78f
+        p.textSize = size
+        val longest = lines.maxOfOrNull { p.measureText(it) } ?: 1f
+        val maxW = w - h * 0.08f
+        if (longest > maxW) { size *= maxW / longest; p.textSize = size }
+        var y = h * 0.04f + lh
+        for ((i, l) in lines.withIndex()) { p.color = if (i == 0) Color.parseColor("#6EC6FF") else Color.WHITE; if (i == 0) p.typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD) else p.typeface = Typeface.MONOSPACE; c.drawText(l, h * 0.04f, y, p); y += lh }
     }
 }
