@@ -367,6 +367,7 @@ class PulseCan(
     private val lkT = LongArray(40); private val lkV = FloatArray(40); private val lkTmp = FloatArray(40); private var lkI = 0
     private var adasLeadId = 0; private var adasLeadAt = 0L      // 0x353 ADAS_LdngVhclID
     private var lastCcLog = ""
+    @Volatile private var lampNow: Int? = null
     private var last610: IntArray? = null          // newest 0x610 seen from the car's own screen (IBUS1)
     private var last610At = 0L
     @Volatile private var lastTx610At = 0L
@@ -830,7 +831,7 @@ class PulseCan(
             return s.copy(doorBits = bits, doorAt = System.currentTimeMillis())
         }
         // charging, read-only test: every field is logged when it changes (the currents at most every 10 s)
-        if ((bus == 2 && (id == 0x236 || id == 0x269 || id == 0x511 || id == 0x630)) || (bus == 1 && (id == 0x554 || id == 0x610 || id == 0x4F8))) {
+        if ((bus == 2 && (id == 0x236 || id == 0x269 || id == 0x511 || id == 0x630)) || (bus == 1 && (id == 0x610 || id == 0x4F8))) {
             val c = s.chg; val now = System.currentTimeMillis()
             val n: ChgInfo; val key: String
             when (id) {
@@ -838,7 +839,6 @@ class PulseCan(
                 0x269 -> { n = c.copy(sts = (b[7] shr 5) and 7, mode = b[6] and 7, obcV = ((b[2] shl 8) or b[3]) * 0.02, obcA = ((b[4] shl 8) or b[5]) * 0.02); key = "sts=${n.sts} mode=${n.mode}" }
                 0x511 -> { n = c.copy(nowSoc = b[5] and 127); key = "nowSoc=${n.nowSoc}" }
                 0x630 -> { n = c.copy(acMin = ((b[6] shl 8) or b[7]).takeIf { it != 0xFFFF }); key = "acMin=${n.acMin}" }
-                0x554 -> { n = c.copy(lamp = (b[1] shr 5) and 7); key = "lamp=${n.lamp}" }
                 0x610 -> {
                     n = c.copy(setLvl = b[6] and 3, setSoc = b[7] and 127); key = "level=${n.setLvl} soc=${n.setSoc}"
                     if (now - lastTx610At > 700L && b.size == 8) { last610 = b.copyOf(); last610At = now }    // not our own frame coming back
@@ -847,7 +847,7 @@ class PulseCan(
             }
             if (lastChg[id] != key) { lastChg[id] = key; lastChgAt[id] = now; onStatus("charge 0x" + Integer.toHexString(id).uppercase() + ": $key (" + b.joinToString(" ") { String.format("%02X", it and 0xFF) } + ")") }
             else if (id == 0x269 && now - (lastChgAt[id] ?: 0L) > 10000L) { lastChgAt[id] = now; onStatus("charge 0x269: $key obc=${"%.1f".format(n.obcV)}V ${"%.1f".format(n.obcA)}A") }
-            return s.copy(chg = n.copy(at = now))
+            return s.copy(chg = n.copy(at = now, lamp = lampNow))
         }
         // 0x358 VCU_0x358 (IBUS1, 100 ms): the regular cruise control (the car has no adaptive one): VCU_CcTrgSpdDisp byte 3, VCU_Sts_CC_ICC byte 4 bits 3-0,
         // VCU_CCIconDisp byte 4 bits 6-4, VCU_DispSpdUnit_CC byte 4 bit 7
@@ -893,6 +893,9 @@ class PulseCan(
         // 0x554 VCU_0x554 (IBUS1, every 100 ms): VCU_HVBattActPwr, actual HV battery power, 14 bits (byte 4 low 6 bits, byte 5) x 0.1 kW - 600.
         // The Pulse's newer CAN filters no longer let 0xE9 through, so this is the power source when 0xE9 is silent.
         if (bus == 1 && id == 0x554) {
+            // the same message also carries the charge port lamp colour (byte 1 bits 7-5); it is only noted here (it must not stop the power reading below)
+            val lamp = (b[1] shr 5) and 7
+            if (lamp != lampNow) { lampNow = lamp; onStatus("charge 0x554: lamp=$lamp (" + b.joinToString(" ") { String.format("%02X", it and 0xFF) } + ")") }
             val raw = ((b[4] and 0x3F) shl 8) or b[5]
             // older Pulse builds (2821 and earlier) pass 0xE9, so the option keeps the original source
             if (context.getSharedPreferences("prefs", Context.MODE_PRIVATE).getBoolean("legacyCan", false)) return null
