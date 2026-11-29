@@ -391,7 +391,6 @@ class MainActivity : Activity() {
         startStallWatch()
         val tStart = android.os.SystemClock.uptimeMillis()
         EventLog.add("app start (" + (try { packageManager.getPackageInfo(packageName, 0).versionName } catch (e: Exception) { "?" }) + ")")
-        EventLog.reportPreviousSteps()
         // a preset ticked "Load on startup" is put in place before the screen is built, once per start of the app (not again when the screen is only rebuilt)
         if (savedInstanceState == null && !startupPresetDone) {
             startupPresetDone = true
