@@ -41,6 +41,11 @@ data class CanSnapshot(
     val packVolts: Double? = null,     // V (0xE9 on IBUS2, bytes 6-7)  needs the chip filters opened
     val packAmps: Double? = null,      // A (0xE9 on IBUS2, bytes 4-5, signed)
     val limit: Int? = null,            // road speed limit the car knows, in limitMph units (0x311 on IBUS2, byte 6); null = none
+    val ccSts: Int? = null,            // regular cruise control status (0x358 VCU_Sts_CC_ICC on IBUS1, byte 4 low nibble): 0 off, 2 standby, 3 active, 4 override, 7 off by brake, 8 off other, 9/10 fault
+    val ccAt: Long = 0L,
+    val ccSet: Int? = null,            // cruise set speed (0x358 VCU_CcTrgSpdDisp, byte 3); null when 0 or 255
+    val ccMph: Boolean = false,        // the set speed is in mph (0x358 VCU_DispSpdUnit_CC, byte 4 bit 7)
+    val ccIcon: Int = 0,               // VCU_CCIconDisp, byte 4 bits 6-4
     val tsrMode: Int? = null,          // where the car gets the limit: 2 camera + map, 3 camera, 4 map, 1 off, 5 error (0x313 ADAS_TSRSts, byte 6 bits 5-3)
     val bsdLeft: Int = 0,              // blind spot, left: 0 none, 1 threat, 2 threat + indicator on, 3 critical (0x315 ADAS_BSD_CID_LeDispReq, byte 5 bits 2-0)
     val bsdRight: Int = 0,             // the same on the right (byte 5 bits 5-3)
@@ -210,7 +215,7 @@ class PulseCan(
 
     /** The IDs this app reads, per chip (0 = IBUS1, 1 = IBUS2). Must match the helper's ID lists in loop(). */
     private val wanted = mapOf(
-        0 to listOf(0x382, 0x2F5, 0x318, 0x179, 0x234, 0x335, 0x343, 0x471, 0x2AC, 0x373, 0x507, 0x6DD),
+        0 to listOf(0x382, 0x2F5, 0x318, 0x179, 0x234, 0x335, 0x343, 0x471, 0x2AC, 0x373, 0x507, 0x6DD, 0x358),
         1 to listOf(0x0E9, 0x1A9, 0x210, 0x351, 0x504, 0x580, 0x582, 0x332, 0x311, 0x491, 0x5EA, 0x505, 0x33B, 0x34B, 0x32D, 0x33D, 0x34D, 0x32F, 0x33F, 0x34F, 0x353, 0x31C, 0x340, 0x339),
     )
 
@@ -341,6 +346,7 @@ class PulseCan(
     private var lanePubAt = 0L
     private val lkT = LongArray(40); private val lkV = FloatArray(40); private val lkTmp = FloatArray(40); private var lkI = 0
     private var adasLeadId = 0; private var adasLeadAt = 0L      // 0x353 ADAS_LdngVhclID
+    private var lastCcLog = ""
     private var adasAccId = 0; private var adasAccAt = 0L        // 0x31C ADAS_ACCPrimTgtID
     private var adasPubAt = 0L
 
@@ -714,7 +720,7 @@ class PulseCan(
         if (id == 0x534 && bytes.size == 8) { last534[bus] = bytes; last534At[bus] = System.currentTimeMillis() }
         if (id == 0x528 && bytes.size == 8) { last528[bus] = bytes; last528At[bus] = System.currentTimeMillis() }
         // note once where the less common IDs turn up (they may be on either bus)
-        if ((id == 0x1A9 || id == 0x5EA || id == 0x505 || id == 0x491 || id == 0x373 || id == 0x471 || id == 0x386 || id == 0x313 || id == 0x530 || id == 0x534) && seenFirst.add("$bus/$id"))
+        if ((id == 0x1A9 || id == 0x5EA || id == 0x505 || id == 0x491 || id == 0x373 || id == 0x471 || id == 0x386 || id == 0x313 || id == 0x358 || id == 0x530 || id == 0x534) && seenFirst.add("$bus/$id"))
             onStatus("First frame of 0x" + Integer.toHexString(id).uppercase() + " seen on IBUS$bus")
         val key = "$bus/$id"
         // keep the load down: a frame of the same ID is used at most every 90 ms (40 ms for brake and drive mode)
@@ -765,6 +771,14 @@ class PulseCan(
             if (tsw != lastTailSw) { if (lastTailSw >= 0) onStatus("hatch switch (0x343 byte 2 bit 3): $tsw"); lastTailSw = tsw }
             val bits = ((b[2] shr 5) and 1) or (((b[2] shr 6) and 1) shl 1) or (((b[3] shr 6) and 1) shl 2) or (((b[3] shr 5) and 1) shl 3)
             return s.copy(doorBits = bits, doorAt = System.currentTimeMillis())
+        }
+        // 0x358 VCU_0x358 (IBUS1, 100 ms): the regular cruise control (the car has no adaptive one): VCU_CcTrgSpdDisp byte 3, VCU_Sts_CC_ICC byte 4 bits 3-0,
+        // VCU_CCIconDisp byte 4 bits 6-4, VCU_DispSpdUnit_CC byte 4 bit 7
+        if (bus == 1 && id == 0x358) {
+            val sts = b[4] and 15; val set = b[3] and 255; val unit = (b[4] shr 7) and 1; val icon = (b[4] shr 4) and 7
+            val key = "$sts/$set/$unit/$icon"
+            if (key != lastCcLog) { lastCcLog = key; onStatus("cruise 0x358: status=$sts set=$set unit=${if (unit == 1) "mph" else "km/h"} icon=$icon (" + b.joinToString(" ") { String.format("%02X", it and 0xFF) } + ")") }
+            return s.copy(ccSts = sts, ccAt = System.currentTimeMillis(), ccSet = set.takeIf { it in 1..254 }, ccMph = unit == 1, ccIcon = icon)
         }
         // 0x335 BCM_0x335 (IBUS1): BCM_BrkLampOutpCmd, the brake lamp output command (1 = on)
         if (bus == 1 && id == 0x335) {

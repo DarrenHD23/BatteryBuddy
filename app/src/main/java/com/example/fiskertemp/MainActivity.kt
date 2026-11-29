@@ -5997,6 +5997,7 @@ class MainActivity : Activity() {
                 .setStartDelay(if (wantSign && lightEnded && !separateSpots) 700L else 0L)
                 .setDuration(if (wantSign) 300L else 250L).start()
         }
+        cruiseTestEvents(s, nowMs)
         if (readyBeside && !l2Applied) {
             val rlp = dashReady.layoutParams as? FrameLayout.LayoutParams
             val g = if (!wantSign && !seen) Gravity.CENTER else (Gravity.CENTER_VERTICAL or Gravity.START)
@@ -6223,6 +6224,54 @@ class MainActivity : Activity() {
                 EventLog.add("alive up=" + uptimeSecs() + "s " + EventLog.system() + " frames=$n ui=" + (if (answered) "ok" else "NOT ANSWERING") + " " + CanDiag.quick())
             }
         }.also { it.isDaemon = true; it.start() }
+    }
+
+    // TEMPORARY cruise control test: a card in the middle of the screen, on top of everything, when cruise (0x358) is engaged, switched off or its set speed changes
+    private var ccTest: CruiseTestView? = null
+    private var ccPrevSts = -1
+    private var ccPrevSet = -1
+    private val ccHide = Runnable { ccTest?.animate()?.alpha(0f)?.setDuration(400)?.start() }
+    private fun cruiseTestEvents(s: CanSnapshot, nowMs: Long) {
+        val st = if (nowMs - s.ccAt < 3000L) (s.ccSts ?: -1) else -1
+        val sp = if (st >= 0) (s.ccSet ?: 0) else -1
+        if (st == ccPrevSts && sp == ccPrevSet) return
+        val firstLook = ccPrevSts == -1 && ccPrevSet == -1
+        val oldSts = ccPrevSts; val oldSet = ccPrevSet
+        ccPrevSts = st; ccPrevSet = sp
+        if (st < 0 || firstLook || oldSts < 0) return          // the first reading is only the starting point
+        val unit = if (s.ccMph) "mph" else "km/h"
+        val setTxt = if (sp > 0) "set $sp $unit" else "no set speed"
+        val raw = "status $st  set ${s.ccSet ?: "-"}  unit $unit  icon ${s.ccIcon}"
+        var title: String? = null; var tone = 0
+        if (st != oldSts) {
+            when (st) {
+                3 -> { title = "CRUISE ENGAGED"; tone = 1 }
+                4 -> { title = "OVERRIDE (pedal)"; tone = 2 }
+                2 -> { title = "CRUISE READY"; tone = 0 }
+                0 -> { title = "CRUISE OFF"; tone = 0 }
+                7 -> { title = "CRUISE OFF: BRAKE"; tone = 2 }
+                8 -> { title = "CRUISE OFF: OTHER"; tone = 2 }
+                9, 10 -> { title = "CRUISE FAULT"; tone = 2 }
+                1 -> { title = null }
+                else -> { title = "CRUISE STATUS $st"; tone = 0 }
+            }
+        } else if (sp != oldSet && sp > 0 && (st == 2 || st == 3 || st == 4)) {
+            title = "SET SPEED CHANGED"; tone = 1
+        }
+        if (title == null) return
+        EventLog.add("cruise test: $title, $setTxt ($raw)")
+        if (isFinishing || isDestroyed || !::edgeBox.isInitialized) return
+        var v = ccTest
+        if (v == null || v.parent !== edgeBox) {
+            v = CruiseTestView(this@MainActivity)
+            v.alpha = 0f; v.elevation = dp(40).toFloat(); v.isClickable = false
+            edgeBox.addView(v, FrameLayout.LayoutParams(dp(420), dp(150), Gravity.CENTER))
+            ccTest = v
+        }
+        v.title = title; v.sub = setTxt; v.raw = raw; v.tone = tone; v.invalidate()
+        ui.removeCallbacks(ccHide)
+        v.animate().alpha(1f).setDuration(150).start()
+        ui.postDelayed(ccHide, 3500)
     }
 
     private var stallWatch: Thread? = null
@@ -10447,3 +10496,38 @@ val CAR_PAINTS = listOf(
 
 /** Process-wide: the startup preset has been put in place for this run of the app. */
 object StartupFlag { @Volatile var done = false }
+
+
+/** TEMPORARY test card for the cruise control: a speedometer glyph, the event, the set speed and the raw values the car sent. */
+class CruiseTestView(ctx: Context) : View(ctx) {
+    var title = ""
+    var sub = ""
+    var raw = ""
+    var tone = 0            // 0 grey (off / ready), 1 light blue (engaged / set speed), 2 amber (override, off by brake, fault)
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val rect = RectF()
+    override fun onDraw(c: Canvas) {
+        val w = width.toFloat(); val h = height.toFloat()
+        val col = when (tone) { 1 -> Color.parseColor("#6EC6FF"); 2 -> Color.parseColor("#FFB020"); else -> Color.parseColor("#B8C2CC") }
+        p.style = Paint.Style.FILL; p.color = Color.argb(240, 14, 30, 46)
+        rect.set(0f, 0f, w, h); c.drawRoundRect(rect, h * 0.16f, h * 0.16f, p)
+        p.style = Paint.Style.STROKE; p.color = col; p.strokeWidth = h * 0.025f
+        rect.set(h * 0.012f, h * 0.012f, w - h * 0.012f, h - h * 0.012f); c.drawRoundRect(rect, h * 0.16f, h * 0.16f, p)
+        // speedometer glyph: an arc with ticks and a needle
+        val cx = h * 0.55f; val cy = h * 0.52f; val r = h * 0.30f
+        p.strokeWidth = h * 0.06f; p.strokeCap = Paint.Cap.ROUND
+        rect.set(cx - r, cy - r, cx + r, cy + r); c.drawArc(rect, 150f, 240f, false, p)
+        p.strokeWidth = h * 0.035f
+        val ang = Math.toRadians(if (tone == 1) 300.0 else if (tone == 2) 250.0 else 160.0)
+        c.drawLine(cx, cy, cx + (r * 0.8f * Math.cos(ang)).toFloat(), cy + (r * 0.8f * Math.sin(ang)).toFloat(), p)
+        p.style = Paint.Style.FILL; c.drawCircle(cx, cy, h * 0.05f, p)
+        if (tone == 0) { p.style = Paint.Style.STROKE; p.strokeWidth = h * 0.05f; c.drawLine(cx - r * 0.7f, cy + r * 1.05f, cx + r * 0.7f, cy - r * 0.55f, p); p.style = Paint.Style.FILL }
+        p.strokeCap = Paint.Cap.BUTT
+        val tx = h * 1.05f
+        p.textAlign = Paint.Align.LEFT; p.color = col; p.typeface = Typeface.create("sans-serif", Typeface.BOLD)
+        p.textSize = h * 0.17f; c.drawText(title, tx, h * 0.38f, p)
+        p.color = Color.WHITE; p.textSize = h * 0.2f; c.drawText(sub, tx, h * 0.64f, p)
+        p.color = Color.argb(170, 255, 255, 255); p.typeface = Typeface.create("sans-serif", Typeface.NORMAL); p.textSize = h * 0.085f
+        c.drawText(raw, tx, h * 0.84f, p)
+    }
+}
