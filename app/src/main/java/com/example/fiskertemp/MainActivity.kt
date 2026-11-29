@@ -388,6 +388,8 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         EventLog.init(this)
+        startStallWatch()
+        val tStart = android.os.SystemClock.uptimeMillis()
         EventLog.add("app start (" + (try { packageManager.getPackageInfo(packageName, 0).versionName } catch (e: Exception) { "?" }) + ")")
         // a preset ticked "Load on startup" is put in place before the screen is built, once per start of the app (not again when the screen is only rebuilt)
         if (savedInstanceState == null && !startupPresetDone) {
@@ -410,14 +412,20 @@ class MainActivity : Activity() {
         startHeartbeat()
         title = "Fisker Battery Buddy"
         useFahrenheit = getSharedPreferences("prefs", MODE_PRIVATE).getBoolean("fahrenheit", false)
+        val tUi0 = android.os.SystemClock.uptimeMillis()
         buildUi()
+        val tUi1 = android.os.SystemClock.uptimeMillis()
         val saved = getSharedPreferences("prefs", MODE_PRIVATE).getString("source", null)
         applySource(when (saved) { "pulse" -> true; "dongle" -> false; else -> PulseCan.available() })
+        val tSrc = android.os.SystemClock.uptimeMillis()
         val reopenDash = prefs().getBoolean("reopenDash", false)      // a preset was just loaded: back to the dashboard
         if (reopenDash) prefs().edit().remove("reopenDash").apply()
         if (reopenDash || getSharedPreferences("prefs", MODE_PRIVATE).getBoolean("dashDefault", false)) showDashboard(true)
-        registerPresetAutoSave()
+        val tDash = android.os.SystemClock.uptimeMillis()
+        // the auto-save listener is not needed in the first seconds (it ignores changes while the app starts up), so it is put in place after the first screen is up
+        ui.postDelayed({ if (!isFinishing && !isDestroyed) registerPresetAutoSave() }, 3000)
         initClimateRestore()
+        EventLog.add("startup on the main thread: before the screen ${tUi0 - tStart} ms, screen ${tUi1 - tUi0} ms, source ${tSrc - tUi1} ms, dashboard ${tDash - tSrc} ms, total ${android.os.SystemClock.uptimeMillis() - tStart} ms")
         ui.postDelayed({ checkDongleHint() }, 20000)
         // optionally go into split screen right after a fresh start (not when the screen is only being rebuilt)
         val startSplit = prefs().getString("startSplit", "")
@@ -6217,6 +6225,32 @@ class MainActivity : Activity() {
         }.also { it.isDaemon = true; it.start() }
     }
 
+    private var stallWatch: Thread? = null
+    @Volatile private var stallPong = 0L
+
+    /** Watches the main thread: if the screen does not answer for 2 seconds, what it is busy with is written to the event log (up to 4 times per stall), and how long the stall lasted. */
+    private fun startStallWatch() {
+        val main = Looper.getMainLooper().thread
+        stallWatch = Thread {
+            var pingAt = 0L; var stallStart = 0L; var lastDump = 0L; var dumps = 0
+            while (!Thread.currentThread().isInterrupted) {
+                try { Thread.sleep(500) } catch (e: InterruptedException) { return@Thread }
+                val now = android.os.SystemClock.uptimeMillis()
+                if (pingAt == 0L || stallPong >= pingAt) {
+                    if (stallStart != 0L) { EventLog.add("screen stall over after ${now - stallStart} ms"); stallStart = 0L; dumps = 0 }
+                    pingAt = now
+                    ui.post { stallPong = android.os.SystemClock.uptimeMillis() }
+                } else if (now - pingAt >= 2000) {
+                    if (stallStart == 0L) stallStart = pingAt
+                    if (dumps < 4 && now - lastDump >= 2500) {
+                        lastDump = now; dumps++
+                        EventLog.add("screen stalled for ${now - stallStart} ms, the main thread is in:\n" + main.stackTrace.take(18).joinToString("\n") { "  at $it" })
+                    }
+                }
+            }
+        }.also { it.isDaemon = true; it.start() }
+    }
+
     private fun uptimeSecs(): String = try { java.io.File("/proc/uptime").readText().trim().split(" ")[0].toDouble().toInt().toString() } catch (e: Exception) { "?" }
 
     /** At start: how long the Pulse has been up and what Android and the kernel kept about the last crash or restart (needs root). */
@@ -6547,7 +6581,7 @@ class MainActivity : Activity() {
         }
     }
 
-    override fun onDestroy() { EventLog.add("app stopped"); heartbeat?.interrupt(); try { gpsListener?.let { (getSystemService(LOCATION_SERVICE) as android.location.LocationManager).removeUpdates(it) } } catch (e: Exception) { }; InApp.useExternal(); if (layoutRecreating) pulse?.saveTrip(); mediaWatcher?.stop(); try { btReceiver?.let { unregisterReceiver(it) } } catch (e: Exception) { }; pulse?.stop(); ui.removeCallbacksAndMessages(null); close(); super.onDestroy() }
+    override fun onDestroy() { EventLog.add("app stopped"); heartbeat?.interrupt(); stallWatch?.interrupt(); try { gpsListener?.let { (getSystemService(LOCATION_SERVICE) as android.location.LocationManager).removeUpdates(it) } } catch (e: Exception) { }; InApp.useExternal(); if (layoutRecreating) pulse?.saveTrip(); mediaWatcher?.stop(); try { btReceiver?.let { unregisterReceiver(it) } } catch (e: Exception) { }; pulse?.stop(); ui.removeCallbacksAndMessages(null); close(); super.onDestroy() }
 
     /** Send an AT or OBD command; read until the ELM '>' prompt (3 s timeout). */
     @Synchronized
