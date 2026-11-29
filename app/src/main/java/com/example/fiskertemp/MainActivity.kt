@@ -1849,7 +1849,7 @@ class MainActivity : Activity() {
 
     /** Layout 2 takes the middle column and the corners over; Original puts everything back where it was. */
     private fun fillMid(l2: Boolean) {
-        for (v in listOf<View>(dashReady, dashSlot, dashCruise, dashLightDist, dashBrake, tripSpacer, tripPanel, chargeBar, l2Mid, carView, dashLight, mediaBtn, climateBtn, l2FlyBtn)) (v.parent as? ViewGroup)?.removeView(v)
+        for (v in listOf<View>(dashReady, dashSlot, dashCruise, dashLightDist, dashBrake, tripSpacer, tripPanel, chargeBar, l2Mid, carView, dashTurnL, dashTurnR, dashLight, mediaBtn, climateBtn, l2FlyBtn)) (v.parent as? ViewGroup)?.removeView(v)
         for (v in listOf<View>(dashSlot, dashLight, dashLightDist, carView)) { v.translationX = 0f; v.translationY = 0f }
         (dashSignSrc.layoutParams as FrameLayout.LayoutParams).apply { width = FrameLayout.LayoutParams.WRAP_CONTENT; gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL; topMargin = 0 }
         (dashSign.layoutParams as FrameLayout.LayoutParams).gravity = Gravity.CENTER
@@ -1890,6 +1890,7 @@ class MainActivity : Activity() {
         }
         dashRoot.addView(dashCruise, FrameLayout.LayoutParams(dp(40), dp(62), Gravity.TOP or Gravity.START))      // last, so it is over everything
         dashCruise.translationX = 0f; dashCruise.translationY = 0f; cruisePlacedAt = 0L
+        for (tv in listOf(dashTurnL, dashTurnR)) { dashRoot.addView(tv, FrameLayout.LayoutParams(dp(30), dp(24), Gravity.TOP or Gravity.START)); tv.translationX = 0f; tv.translationY = 0f }
         dashMid.requestLayout(); dashRoot.requestLayout()
     }
 
@@ -3878,6 +3879,8 @@ class MainActivity : Activity() {
         val light = Typeface.create("sans-serif-light", Typeface.NORMAL)
         dashSign = SpeedSignView(this).apply { alpha = 0f }
         dashCruise = CruiseSymbolView(this).apply { alpha = 0f; elevation = dp(30).toFloat() }
+        dashTurnL = TurnArrowView(this, true).apply { alpha = 0f; elevation = dp(30).toFloat() }
+        dashTurnR = TurnArrowView(this, false).apply { alpha = 0f; elevation = dp(30).toFloat() }
         dashLight = TrafficLightView(this).apply { alpha = 0f }
         dashLightDist = TextView(this).apply {
             textSize = 15f; setTextColor(Color.argb(200, 255, 255, 255)); typeface = light; gravity = Gravity.CENTER; alpha = 0f
@@ -6009,6 +6012,7 @@ class MainActivity : Activity() {
                 .setDuration(if (wantSign) 300L else 250L).start()
         }
         cruiseSymbolUpdate(s, nowMs)
+        turnArrowsUpdate(s)
         chargeTestUpdate(s, nowMs)
         if (readyBeside && !l2Applied) {
             val rlp = dashReady.layoutParams as? FrameLayout.LayoutParams
@@ -6240,6 +6244,28 @@ class MainActivity : Activity() {
 
     // Cruise control symbol over the speed sign (all layouts, drawn over everything so nothing moves): light blue when cruise is on, light grey when it is off
     private var cruiseKey = ""
+    private var lastCcShown: Int? = null
+    private lateinit var dashTurnL: TurnArrowView
+    private lateinit var dashTurnR: TurnArrowView
+    private var turnL = false
+    private var turnR = false
+    // Turn-signal arrows: small green arrows at the top, either side of the car, lit in step with the car's own lamps; over everything, moves nothing
+    private fun turnArrowsUpdate(s: CanSnapshot) {
+        if (!::dashTurnL.isInitialized || !::dashRoot.isInitialized || dashRoot.width <= 0) return
+        val l = s.leftInd; val r = s.rightInd
+        if (l != turnL) { turnL = l; dashTurnL.alpha = if (l) 1f else 0f }
+        if (r != turnR) { turnR = r; dashTurnR.alpha = if (r) 1f else 0f }
+        if (!l && !r) return
+        val ra = IntArray(2); dashRoot.getLocationInWindow(ra)
+        var cx = dashRoot.width / 2f; var gap = dp(52).toFloat()
+        if (::carView.isInitialized && carView.width > 0 && carView.parent != null) {
+            val ca = IntArray(2); carView.getLocationInWindow(ca)
+            cx = ca[0] - ra[0] + carView.width * carView.scaleX / 2f
+            gap = (carView.width * carView.scaleX * 0.30f).coerceIn(dp(34).toFloat(), dp(90).toFloat())
+        }
+        dashTurnL.translationX = cx - gap - dp(15); dashTurnL.translationY = dp(6).toFloat()
+        dashTurnR.translationX = cx + gap - dp(15); dashTurnR.translationY = dp(6).toFloat()
+    }
     private var cruiseTarget = 0f
     private var cruisePlacedAt = 0L
     private fun cruiseSymbolUpdate(s: CanSnapshot, nowMs: Long) {
@@ -6251,7 +6277,8 @@ class MainActivity : Activity() {
         val mphW = speedMph()
         val raw = if (signTest) 100 else s.ccSet
         val shown = raw?.let { if (signTest || s.ccMph == mphW) it else if (mphW) Math.round(it * 0.621371).toInt() else Math.round(it * 1.609344).toInt() }
-        val txt = if (on) (shown?.toString() ?: "--") else ""
+        if (on && shown != null) lastCcShown = shown                       // remember the set speed; it stays visible (grey) after cruise is switched off
+        val txt = if (on) (shown?.toString() ?: "--") else (shown ?: lastCcShown)?.toString() ?: ""
         val key = "$on/$txt"
         if (key != cruiseKey) { cruiseKey = key; dashCruise.on = on; dashCruise.speedText = txt; dashCruise.invalidate() }
         val target = if (show) 1f else 0f
@@ -10593,6 +10620,30 @@ open class DragView(ctx: Context) : View(ctx) {
             android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> { onMoved?.invoke(); onTouching?.invoke(false) }
         }
         return true
+    }
+}
+
+class TurnArrowView(ctx: Context, private val left: Boolean) : View(ctx) {
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val path = Path()
+    override fun onDraw(c: Canvas) {
+        val w = width.toFloat(); val h = height.toFloat()
+        val d = if (left) -1f else 1f
+        val cx = w / 2f
+        // arrow pointing left or right: a head and a short tail
+        path.reset()
+        path.moveTo(cx + d * w * 0.46f, h * 0.5f)
+        path.lineTo(cx + d * w * 0.04f, h * 0.06f)
+        path.lineTo(cx + d * w * 0.04f, h * 0.30f)
+        path.lineTo(cx - d * w * 0.46f, h * 0.30f)
+        path.lineTo(cx - d * w * 0.46f, h * 0.70f)
+        path.lineTo(cx + d * w * 0.04f, h * 0.70f)
+        path.lineTo(cx + d * w * 0.04f, h * 0.94f)
+        path.close()
+        p.style = Paint.Style.FILL; p.color = Color.rgb(61, 220, 90); p.setShadowLayer(w * 0.12f, 0f, 0f, Color.argb(220, 61, 220, 90))
+        c.drawPath(path, p); p.clearShadowLayer()
+        p.style = Paint.Style.STROKE; p.strokeWidth = w * 0.05f; p.strokeJoin = Paint.Join.ROUND; p.color = Color.argb(170, 6, 40, 14)
+        c.drawPath(path, p)
     }
 }
 
