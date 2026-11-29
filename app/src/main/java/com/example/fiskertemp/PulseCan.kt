@@ -704,6 +704,7 @@ class PulseCan(
                 // receive only: no "tx:" arguments
                 // the filters are written once per run of the app, and only if they are not already as wanted
                 if (!filtersDone) {
+                    EventLog.step("CAN: checking the chip filters (root shell)")
                     val why = openFilters()
                     if (why == null) filtersDone = true
                     onStatus(if (why == null) "CAN filters: $filterReadback" else "CAN filters not changed: $why")
@@ -713,7 +714,9 @@ class PulseCan(
                 // transmit is allowed only for 0x530, 0x528 and 0x534 and only when the test is ticked in Settings; otherwise the helper is receive-only
                 val args = if (txActive) base + listOf("tx:$b1=530,528,534,4E,610", "tx:$b2=530,528,534") else base
                 onStatus("Starting CAN reader: IBUS1 = $b1, IBUS2 = $b2")
+                EventLog.step("CAN: launching the helper process")
                 val p = ProcessBuilder(args).redirectErrorStream(false).start()
+                EventLog.step("CAN: helper process launched")
                 proc = p
                 txIfaces = b1 to b2
                 txOut = if (txActive) p.outputStream else null
@@ -1111,6 +1114,37 @@ object EventLog {
         try {
             if (f.length() > 1_500_000) f.writeText(f.readLines().takeLast(8000).joinToString("\n") + "\n")
         } catch (e: Exception) { /* ignore */ }
+        // startup steps: the first 3 minutes of every run are also written to a small separate file and forced to the flash line by line,
+        // so after a sudden Pulse reset the last line shows how far the app got
+        val sf = java.io.File(ctx.filesDir, "startup-steps.log")
+        stepFile = sf
+        try { prevSteps = if (sf.exists()) sf.readLines().filter { it.isNotBlank() }.takeLast(30) else emptyList(); sf.writeText("") } catch (e: Exception) { prevSteps = emptyList() }
+        t0 = System.currentTimeMillis()
+        java.lang.Thread({
+            try { for (i in 1..24) { Thread.sleep(5000); step("tick ${i * 5}s") } } catch (e: Exception) { }
+        }, "eventlog-ticks").apply { isDaemon = true; start() }
+    }
+
+    private var stepFile: java.io.File? = null
+    private var prevSteps: List<String> = emptyList()
+    private var t0 = 0L
+    private val stepIo = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "eventlog-steps").apply { isDaemon = true } }
+
+    /** A startup step: written to the flash with a sync, in the first 3 minutes of the run only. */
+    fun step(msg: String) {
+        val f = stepFile ?: return
+        val now = System.currentTimeMillis()
+        if (now - t0 > 180_000L) return
+        val line = "${stamp()} +${(now - t0) / 1000}s $msg\n"
+        try { stepIo.execute { try { java.io.FileOutputStream(f, true).use { o -> o.write(line.toByteArray()); o.fd.sync() } } catch (e: Exception) { } } } catch (e: Exception) { }
+    }
+
+    /** What the previous run wrote before it ended: shown once in the log at the next start. */
+    fun reportPreviousSteps() {
+        val p = prevSteps; prevSteps = emptyList()
+        if (p.isEmpty()) return
+        add("startup steps the previous run wrote before it ended (last ${p.size} lines):")
+        for (l in p) add("  prev| $l")
     }
 
     // writes go through one background thread, so logging never waits on storage (and no forced disk sync per line)
@@ -1120,6 +1154,7 @@ object EventLog {
         val f = file ?: return
         val line = "${stamp()} $msg\n"
         try { io.execute { write(f, line) } } catch (e: Exception) { /* ignore */ }
+        step(msg)
     }
 
     @Synchronized private fun stamp(): String = fmt.format(java.util.Date())
