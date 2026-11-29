@@ -3455,7 +3455,7 @@ class MainActivity : Activity() {
             dashSlot.translationY = (na[1] - r[1]) + adasSpdNum.height / 2f - (if (dashSign.height > 0) dashSign.height else dashSlot.height) / 2f
             // no room on the outer side here (the number is 16 dp from the screen edge): the badge sits directly below the Speed readout, centred
             dashCruise.translationX = (sl + sr) / 2f - dashCruise.width / 2f
-            dashCruise.translationY = (sa[1] - r[1]) + adasSpdBox.height + dp(6)
+            dashCruise.translationY = ((sa[1] - r[1]) + adasSpdBox.height + dp(6)).toFloat()
         }
         val u = carView.height * carView.scaleY / 162f
         val cxc = ca[0] - r[0] + carView.width * carView.scaleX / 2f
