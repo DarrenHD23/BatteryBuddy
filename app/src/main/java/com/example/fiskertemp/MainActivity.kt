@@ -6264,11 +6264,11 @@ class MainActivity : Activity() {
         if (!::dashRoot.isInitialized || dashRoot.width <= 0 || dashSign.width <= 0) return
         val r = IntArray(2); val q = IntArray(2)
         dashRoot.getLocationInWindow(r); dashSign.getLocationInWindow(q)
-        val sz = maxOf(dp(34), (dashSign.width * 0.8f).toInt()); val h = (sz * 1.55f).toInt()
+        val sz = maxOf(dp(28), (dashSign.width * 0.62f).toInt()); val h = (sz * 1.55f).toInt()
         val lp = dashCruise.layoutParams as FrameLayout.LayoutParams
         if (lp.width != sz || lp.height != h) { lp.width = sz; lp.height = h; dashCruise.layoutParams = lp }
         dashCruise.translationX = q[0] - r[0] + dashSign.width / 2f - sz / 2f
-        dashCruise.translationY = q[1] - r[1] - h + dp(2).toFloat()
+        dashCruise.translationY = q[1] - r[1] - h + dp(8).toFloat()
     }
 
     // TEMPORARY charging test window (movable, resizable): shows what the car says about charging while plugged in or charging
@@ -10580,27 +10580,33 @@ class CruiseSymbolView(ctx: Context) : View(ctx) {
     private val rect = RectF()
     override fun onDraw(c: Canvas) {
         val w = width.toFloat()
-        val col = if (on) Color.parseColor("#6EC6FF") else Color.parseColor("#E3E8ED")
-        val cx = w / 2f; val cy = w * 0.55f; val r = w * 0.40f
-        // a dark edge under the glyph so it reads on any background
+        // light blue when cruise is on, a see-through light grey when it is off
+        val col = if (on) Color.parseColor("#6EC6FF") else Color.argb(150, 205, 212, 220)
+        val cx = w / 2f; val cy = w * 0.64f; val r = w * 0.37f
+        // a dark edge under the glyph so it reads on any background (lighter when the glyph is see-through)
         for (pass in 0..1) {
             p.style = Paint.Style.STROKE; p.strokeCap = Paint.Cap.ROUND
-            p.color = if (pass == 0) Color.argb(150, 6, 14, 24) else col
+            p.color = if (pass == 0) Color.argb(if (on) 150 else 70, 6, 14, 24) else col
             val extra = if (pass == 0) w * 0.07f else 0f
             p.strokeWidth = w * 0.085f + extra
             rect.set(cx - r, cy - r, cx + r, cy + r); c.drawArc(rect, 150f, 240f, false, p)
             p.strokeWidth = w * 0.065f + extra
-            val ang = Math.toRadians(if (on) 305.0 else 165.0)
+            val ang = Math.toRadians(292.0)         // a little past straight up, toward the right: about 100 km/h
             c.drawLine(cx, cy, cx + (r * 0.82f * Math.cos(ang)).toFloat(), cy + (r * 0.82f * Math.sin(ang)).toFloat(), p)
             p.style = Paint.Style.FILL; c.drawCircle(cx, cy, w * 0.07f + extra / 2f, p)
         }
+        // CC at the top left, just outside the circle
+        p.style = Paint.Style.FILL; p.color = col; p.textAlign = Paint.Align.LEFT; p.typeface = Typeface.create("sans-serif", Typeface.BOLD)
+        p.textSize = w * 0.24f; p.setShadowLayer(w * 0.04f, 0f, 0f, Color.argb(if (on) 200 else 90, 6, 14, 24))
+        c.drawText("CC", 0f, w * 0.21f, p)
+        p.clearShadowLayer()
         if (speedText.isNotEmpty()) {
-            p.style = Paint.Style.FILL; p.color = col; p.textAlign = Paint.Align.CENTER; p.typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            p.color = col; p.textAlign = Paint.Align.CENTER
             p.textSize = w * 0.50f
             val tw = p.measureText(speedText)
             if (tw > w * 1.1f) p.textSize *= w * 1.1f / tw
             p.setShadowLayer(w * 0.05f, 0f, 0f, Color.argb(200, 6, 14, 24))
-            c.drawText(speedText, cx, w * 1.38f, p)
+            c.drawText(speedText, cx, w * 1.4f, p)
             p.clearShadowLayer()
         }
     }
