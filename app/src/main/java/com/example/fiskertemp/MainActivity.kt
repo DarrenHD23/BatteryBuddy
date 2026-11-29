@@ -1574,11 +1574,11 @@ class MainActivity : Activity() {
         box.add(TextView(this).apply { text = "TOOLS AND TESTS"; textSize = 15f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.parseColor("#6AA8FF")) }, 30)
         box.add(CheckBox(this).apply {
             text = "Charging test window: show it when the car is plugged in or charging (and for 15 s after the app starts)"; isChecked = prefs().getBoolean("chgWin", true)
-            setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("chgWin", on).apply() }
+            setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("chgWin", on).apply(); chgClosed = false }
         }, 8)
         box.add(CheckBox(this).apply {
             text = "Charging test window: always show it"; isChecked = prefs().getBoolean("chgAlways", false)
-            setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("chgAlways", on).apply() }
+            setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("chgAlways", on).apply(); chgClosed = false }
         }, 0)
         box.add(Button(this).apply {
             text = "Pulse hardware health"; isAllCaps = false
@@ -6278,12 +6278,14 @@ class MainActivity : Activity() {
         val signCx = q[0] - r[0] + dashSign.width / 2f
         val cx = signCx + inward * (dashSign.width / 2f + dp(8) + sz / 2f)
         dashCruise.translationX = cx - sz / 2f
-        dashCruise.translationY = q[1] - r[1] + (dashSign.height - h) / 2f
+        dashCruise.translationY = q[1] - r[1] + (dashSign.height - h) / 2f - dp(12)
     }
 
     // TEMPORARY charging test window (movable, resizable): shows what the car says about charging while plugged in or charging
     private lateinit var dashCruise: CruiseSymbolView
     private var chgWin: ChargeTestView? = null
+    private var chgClosed = false          // closed with the cross: stays away until the plug state changes (plugged in again) or it is switched on in Settings
+    private var chgPrevPlugged = false
     private var chgWinAt = 0L
     private val chgWinStart = android.os.SystemClock.uptimeMillis()
     private fun chargeTestUpdate(s: CanSnapshot, nowMs: Long) {
@@ -6294,9 +6296,11 @@ class MainActivity : Activity() {
         val c = s.chg
         val fresh = c.at > 0L && nowMs - c.at < 5000L
         val plugged = fresh && ((c.gunAc ?: 1) in 2..4 || (c.gunDc ?: 1) == 2 || (c.sts ?: 0) in 1..5 || (c.mode ?: 0) in intArrayOf(1, 4, 5))
+        if (plugged && !chgPrevPlugged) chgClosed = false
+        chgPrevPlugged = plugged
         val always = prefs().getBoolean("chgAlways", false)
         val intro = android.os.SystemClock.uptimeMillis() - chgWinStart < 15000L
-        val want = prefs().getBoolean("chgWin", true) && (plugged || always || intro)
+        val want = prefs().getBoolean("chgWin", true) && !chgClosed && (plugged || always || intro)
         var v = chgWin
         if (!want) { if (v != null && v.visibility == View.VISIBLE) v.visibility = View.INVISIBLE; return }
         if (v == null || v.parent !== edgeBox) {
@@ -6305,6 +6309,7 @@ class MainActivity : Activity() {
             edgeBox.addView(v, FrameLayout.LayoutParams(dp(520), dp(330), Gravity.CENTER))
             v.translationX = prefs().getFloat("chgTx", 0f); v.translationY = prefs().getFloat("chgTy", dp(-60).toFloat())
             val sc = prefs().getFloat("chgScale", 0.8f).coerceIn(0.4f, 3f); v.scaleX = sc; v.scaleY = sc
+            v.onClose = { chgClosed = true; v.visibility = View.INVISIBLE }
             v.onSend = { soc -> val r = pulse?.sendChargeTarget(soc, chgSnap?.speedKmh) ?: "CAN reader not running"; EventLog.add("charge target $soc %: $r"); r }
             v.onMoved = { prefs().edit().putFloat("chgTx", v.translationX).putFloat("chgTy", v.translationY).putFloat("chgScale", v.scaleX).apply() }
             chgWin = v
@@ -6316,7 +6321,7 @@ class MainActivity : Activity() {
         val lp = mapOf(0 to "off", 1 to "white", 2 to "green (connected)", 3 to "green breathing (charging)", 4 to "blue (complete)", 5 to "orange (fault)", 6 to "purple", 7 to "aqua")
         val lvl = mapOf(0 to "invalid", 1 to "1 = 25 % (8 A of 32)", 2 to "2 = 50 % (16 A of 32)", 3 to "3 = 100 % (32 A)")
         v.lines = listOf(
-            "CHARGING TEST (not checked on the car)",
+            "CHARGING TEST (unverified)",
             "plug AC  : ${n(c.gunAc) { "$it ${gun[it] ?: ""}" }}",
             "plug DC  : ${n(c.gunDc) { "$it ${gun[it] ?: ""}" }}",
             "state    : ${n(c.sts) { "$it ${st[it] ?: ""}" }}",
@@ -10628,6 +10633,7 @@ class ChargeTestView(ctx: Context) : DragView(ctx) {
     var pick = 0                       // the level chosen with the - and + buttons (0 = not chosen yet)
     var msg = ""
     var onSend: ((Int) -> String)? = null
+    var onClose: (() -> Unit)? = null
     private var armedAt = 0L
     private var hit = 0
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -10635,10 +10641,11 @@ class ChargeTestView(ctx: Context) : DragView(ctx) {
     // button rows, as fractions of the window: minus, plus, set
     private fun box(i: Int): RectF {
         val w = width.toFloat(); val h = height.toFloat()
+        if (i == 4) return RectF(w - 0.125f * h, 0.015f * h, w - 0.015f * h, 0.125f * h)          // the close button, top right
         val (a, b) = when (i) { 1 -> 0.03f to 0.15f; 2 -> 0.43f to 0.55f; else -> 0.58f to 0.76f }
         return RectF(a * w, 0.83f * h, b * w, 0.97f * h)
     }
-    private fun hitTest(x: Float, y: Float): Int { for (i in 1..3) if (box(i).contains(x, y)) return i; return 0 }
+    private fun hitTest(x: Float, y: Float): Int { for (i in 1..4) if (box(i).contains(x, y)) return i; return 0 }
 
     override fun onTouchEvent(e: android.view.MotionEvent): Boolean {
         when (e.actionMasked) {
@@ -10656,6 +10663,7 @@ class ChargeTestView(ctx: Context) : DragView(ctx) {
 
     private fun press(which: Int) {
         when (which) {
+            4 -> { onClose?.invoke(); return }
             1 -> { pick = if (pick == 0) 80 else (pick - 5).coerceAtLeast(50); armedAt = 0L; msg = "" }
             2 -> { pick = if (pick == 0) 80 else (pick + 5).coerceAtMost(100); armedAt = 0L; msg = "" }
             else -> {
@@ -10699,6 +10707,13 @@ class ChargeTestView(ctx: Context) : DragView(ctx) {
             p.color = if (i == 3 && armed) Color.BLACK else Color.WHITE; p.typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD); p.textSize = r.height() * 0.55f
             c.drawText(when (i) { 1 -> "-5"; 2 -> "+5"; else -> if (armed) "SURE?" else "SET" }, r.centerX(), r.centerY() + p.textSize * 0.35f, p)
         }
+        // close button: a round button with a cross
+        val cb = box(4)
+        p.style = Paint.Style.FILL; p.color = Color.argb(255, 30, 56, 80); c.drawCircle(cb.centerX(), cb.centerY(), cb.width() / 2f, p)
+        p.style = Paint.Style.STROKE; p.strokeCap = Paint.Cap.ROUND; p.strokeWidth = cb.width() * 0.09f; p.color = Color.WHITE
+        val d = cb.width() * 0.22f
+        c.drawLine(cb.centerX() - d, cb.centerY() - d, cb.centerX() + d, cb.centerY() + d, p); c.drawLine(cb.centerX() - d, cb.centerY() + d, cb.centerX() + d, cb.centerY() - d, p)
+        p.style = Paint.Style.FILL; p.strokeCap = Paint.Cap.BUTT
         p.color = Color.WHITE; p.textSize = box(1).height() * 0.7f
         c.drawText(if (pick == 0) "--" else "$pick %", w * 0.29f, box(1).centerY() + p.textSize * 0.35f, p)
     }
