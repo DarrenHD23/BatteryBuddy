@@ -1833,8 +1833,8 @@ class MainActivity : Activity() {
 
     /** Layout 2 takes the middle column and the corners over; Original puts everything back where it was. */
     private fun fillMid(l2: Boolean) {
-        for (v in listOf<View>(dashReady, dashSlot, dashCruise, dashLightDist, dashBrake, tripSpacer, tripPanel, chargeBar, l2Mid, carView, dashLight, mediaBtn, climateBtn, l2FlyBtn)) (v.parent as? ViewGroup)?.removeView(v)
-        for (v in listOf<View>(dashSlot, dashCruise, dashLight, dashLightDist, carView)) { v.translationX = 0f; v.translationY = 0f }
+        for (v in listOf<View>(dashReady, dashSlot, dashLightDist, dashBrake, tripSpacer, tripPanel, chargeBar, l2Mid, carView, dashLight, mediaBtn, climateBtn, l2FlyBtn)) (v.parent as? ViewGroup)?.removeView(v)
+        for (v in listOf<View>(dashSlot, dashLight, dashLightDist, carView)) { v.translationX = 0f; v.translationY = 0f }
         (dashSignSrc.layoutParams as FrameLayout.LayoutParams).apply { width = FrameLayout.LayoutParams.WRAP_CONTENT; gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL; topMargin = 0 }
         (dashSign.layoutParams as FrameLayout.LayoutParams).gravity = Gravity.CENTER
         if (l2 || !l1cApplied) l2Mid.addView(carView, 0, LinearLayout.LayoutParams(-1, 0, 0.38f))
@@ -1843,7 +1843,6 @@ class MainActivity : Activity() {
             dashMid.addView(l2Mid, LinearLayout.LayoutParams(-1, -1))
             // Layout 2 uses the same overlays as Layout 1 with the 3D car: the sign on the speed gauge, the traffic light above the car (placed in placeL1Overlays)
             dashRoot.addView(dashSlot, FrameLayout.LayoutParams(dp(72), dp(92), Gravity.TOP or Gravity.START))
-            dashRoot.addView(dashCruise, FrameLayout.LayoutParams(dp(56), dp(56), Gravity.TOP or Gravity.START))
             dashRoot.addView(dashLight, FrameLayout.LayoutParams(dp(42), dp(88), Gravity.TOP or Gravity.START))
             dashRoot.addView(dashLightDist, FrameLayout.LayoutParams(dp(72), -2, Gravity.TOP or Gravity.START))
             dashRoot.addView(chargeBar, FrameLayout.LayoutParams(dp(200), dp(30), Gravity.TOP or Gravity.START))
@@ -1862,7 +1861,6 @@ class MainActivity : Activity() {
             dashMid.addView(tripPanel, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(4); bottomMargin = dp(3) })
             dashMid.addView(chargeBar, LinearLayout.LayoutParams(-1, dp(30)).apply { bottomMargin = dp(2) })
             dashRoot.addView(dashSlot, FrameLayout.LayoutParams(dp(72), dp(92), Gravity.TOP or Gravity.CENTER_HORIZONTAL))
-            dashRoot.addView(dashCruise, FrameLayout.LayoutParams(dp(56), dp(56), Gravity.TOP or Gravity.START))
             dashRoot.addView(dashLight, FrameLayout.LayoutParams(dp(42), dp(88), Gravity.TOP or Gravity.CENTER_HORIZONTAL))
             dashRoot.addView(dashLightDist, FrameLayout.LayoutParams(dp(72), -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
         } else {
@@ -2485,9 +2483,6 @@ class MainActivity : Activity() {
     private lateinit var exitBtn: Button
     private lateinit var dashStrip: StatusStripView
     private lateinit var dashSign: SpeedSignView
-    private lateinit var dashCruise: CruiseBadgeView
-    private var cruiseTarget = 0f
-    private var lastAccSts = -2; private var lastAccKey = ""
     private lateinit var dashSignSrc: TextView
     private var lastTsrMode = -1
     private var signShown = false
@@ -3440,9 +3435,6 @@ class MainActivity : Activity() {
         val inward = if (gcx < root.width / 2f) 1f else -1f
         dashSlot.translationX = gcx + inward * 0.30f * diam - dashSlot.width / 2f - inward * dp(16)       // 16 dp toward the reading
         dashSlot.translationY = gcy - 0.02f * diam - (if (dashSign.height > 0) dashSign.height else dashSlot.height) / 2f + dp(8)
-        // the cruise badge mirrors the sign across the speed reading: the sign is on the inner side, the badge on the outer side (follows the gauge swap and right-hand drive)
-        dashCruise.translationX = gcx - inward * (0.30f * diam - dp(16)) - dashCruise.width / 2f
-        dashCruise.translationY = dashSlot.translationY
         // ADAS view with the gauges hidden: the speed-limit sign sits on the inner side of the compact Speed number, level with the number
         // (the number is on the side its gauge was on, so this follows the gauge swap and right-hand drive)
         if (adasMode && prefs().getBoolean("adasHideGauges", false) && ::adasSpdNum.isInitialized && adasSpdNum.width > 0 && adasSpdBox.width > 0) {
@@ -3454,9 +3446,6 @@ class MainActivity : Activity() {
             val sx = if (onRight) sl - dp(14) - signW / 2f else sr + dp(14) + signW / 2f
             dashSlot.translationX = sx - dashSlot.width / 2f
             dashSlot.translationY = (na[1] - r[1]) + adasSpdNum.height / 2f - (if (dashSign.height > 0) dashSign.height else dashSlot.height) / 2f
-            // no room on the outer side here (the number is 16 dp from the screen edge): the badge sits directly below the Speed readout, centred
-            dashCruise.translationX = (sl + sr) / 2f - dashCruise.width / 2f
-            dashCruise.translationY = ((sa[1] - r[1]) + adasSpdBox.height + dp(6)).toFloat()
         }
         val u = carView.height * carView.scaleY / 162f
         val cxc = ca[0] - r[0] + carView.width * carView.scaleX / 2f
@@ -3870,7 +3859,6 @@ class MainActivity : Activity() {
         }
         val light = Typeface.create("sans-serif-light", Typeface.NORMAL)
         dashSign = SpeedSignView(this).apply { alpha = 0f }
-        dashCruise = CruiseBadgeView(this).apply { alpha = 0f }
         dashLight = TrafficLightView(this).apply { alpha = 0f }
         dashLightDist = TextView(this).apply {
             textSize = 15f; setTextColor(Color.argb(200, 255, 255, 255)); typeface = light; gravity = Gravity.CENTER; alpha = 0f
@@ -5301,7 +5289,7 @@ class MainActivity : Activity() {
             (dashReady.layoutParams as? FrameLayout.LayoutParams)?.apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; topMargin = dp(2) }
             (dashBrake.layoutParams as? FrameLayout.LayoutParams)?.apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; topMargin = dp(28); leftMargin = 0 }
         }
-        (dashSign.layoutParams as FrameLayout.LayoutParams).apply { val sz = if (l2) (wDp * 0.06f).toInt() else if (l1c) (wDp * 0.07f).toInt() else if (midLevel == 2) 38 else if (short) 48 else 64; width = dp(sz); height = dp(sz); (dashCruise.layoutParams as? FrameLayout.LayoutParams)?.let { it.width = dp(sz); it.height = dp(sz); dashCruise.requestLayout() } }
+        (dashSign.layoutParams as FrameLayout.LayoutParams).apply { val sz = if (l2) (wDp * 0.06f).toInt() else if (l1c) (wDp * 0.07f).toInt() else if (midLevel == 2) 38 else if (short) 48 else 64; width = dp(sz); height = dp(sz) }
         poolBar.requestLayout(); lowerBox.requestLayout()
         dashSignSrc.visibility = if (midLevel == 0 || l1c || l2) View.VISIBLE else View.GONE
         dashStrip.requestLayout(); dashRow.requestLayout(); dashGaugeRow.requestLayout(); dashLight.requestLayout(); dashSign.requestLayout()
@@ -6000,27 +5988,6 @@ class MainActivity : Activity() {
             dashSign.animate().alpha(if (wantSign) 1f else 0f)
                 .setStartDelay(if (wantSign && lightEnded && !separateSpots) 700L else 0L)
                 .setDuration(if (wantSign) 300L else 250L).start()
-        }
-        // cruise control: a light blue badge with the set speed while cruise is engaged, nothing at all otherwise (Layouts with the sign on the gauge)
-        run {
-            val st = s.accSts ?: -1
-            // diagnosis (temporary): the raw cruise values whenever they change
-            if (st != lastAccSts) { lastAccSts = st; EventLog.add("cruise status raw " + (if (st < 0) "none received" else st.toString())) }
-            val ak = "set=${s.accSet} mph=${s.accMph} func=${s.accFunc} gap=${s.accGap} over=${s.accOver}"
-            if (ak != lastAccKey) { lastAccKey = ak; EventLog.add("cruise 0x31C $ak") }
-            val engaged = signTest || (nowMs - s.accAt < 2000L && (st == 3 || st == 4 || st == 5 || st == 6 || st == 11))
-            if (engaged) {
-                val mphW = speedMph()
-                val raw = if (signTest) 100 else s.accSet
-                val shown = raw?.let { if (signTest || s.accMph == mphW) it else if (mphW) Math.round(it * 0.621371).toInt() else Math.round(it * 1.609344).toInt() }
-                dashCruise.label = if (s.accFunc == 1) "CC" else "ACC"
-                dashCruise.speedText = shown?.toString() ?: "--"
-                dashCruise.gap = if (s.accFunc == 1) 0 else s.accGap.coerceIn(0, 4)
-                dashCruise.over = !signTest && s.accOver
-                dashCruise.invalidate()
-            }
-            val target = if (!engaged) 0f else if (st == 4) 0.55f else 1f
-            if (target != cruiseTarget) { cruiseTarget = target; dashCruise.animate().alpha(target).setDuration(if (target > 0f) 250L else 300L).start() }
         }
         if (readyBeside && !l2Applied) {
             val rlp = dashReady.layoutParams as? FrameLayout.LayoutParams
@@ -10435,41 +10402,3 @@ val CAR_PAINTS = listOf(
 
 /** Process-wide: the startup preset has been put in place for this run of the app. */
 object StartupFlag { @Volatile var done = false }
-
-/** Cruise control badge: light blue outline, the set speed big, ACC (adaptive) or CC (basic) on top, the time gap as bars below. */
-class CruiseBadgeView(ctx: Context) : View(ctx) {
-    var label = "ACC"
-    var speedText = "--"
-    var gap = 0
-    var over = false        // the set speed is above the posted limit: amber instead of light blue
-    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val rect = RectF()
-    private val lightBlue = Color.parseColor("#6EC6FF")
-    private val amber = Color.parseColor("#FFB020")
-    private val blue get() = if (over) amber else lightBlue
-    override fun onDraw(c: Canvas) {
-        val h = height.toFloat(); val bw = minOf(width.toFloat(), h * 0.92f); val x0 = (width - bw) / 2f
-        val r = bw * 0.2f
-        p.style = Paint.Style.FILL; p.color = Color.argb(235, 14, 30, 46)
-        rect.set(x0, 0f, x0 + bw, h); c.drawRoundRect(rect, r, r, p)
-        p.style = Paint.Style.STROKE; p.color = blue; p.strokeWidth = bw * 0.06f
-        rect.set(x0 + bw * 0.03f, bw * 0.03f, x0 + bw * 0.97f, h - bw * 0.03f); c.drawRoundRect(rect, r, r, p)
-        p.style = Paint.Style.FILL; p.color = blue; p.textAlign = Paint.Align.CENTER
-        p.typeface = Typeface.create("sans-serif", Typeface.BOLD)
-        p.textSize = h * 0.17f; p.letterSpacing = 0.08f
-        c.drawText(label, width / 2f, h * 0.26f, p)
-        p.letterSpacing = 0f
-        p.textSize = h * 0.42f
-        val tw = p.measureText(speedText)
-        if (tw > bw * 0.82f) p.textSize *= bw * 0.82f / tw
-        c.drawText(speedText, width / 2f, if (gap > 0) h * 0.68f else h * 0.76f, p)
-        if (gap > 0) {
-            val bwid = bw * 0.14f; val bh = h * 0.05f; val sp = bw * 0.04f
-            val tot = 4 * bwid + 3 * sp; var x = (width - tot) / 2f; val y = h * 0.8f
-            for (i in 1..4) {
-                p.color = if (i <= gap) blue else Color.argb(70, 255, 255, 255)
-                rect.set(x, y, x + bwid, y + bh); c.drawRoundRect(rect, bh / 2, bh / 2, p); x += bwid + sp
-            }
-        }
-    }
-}
