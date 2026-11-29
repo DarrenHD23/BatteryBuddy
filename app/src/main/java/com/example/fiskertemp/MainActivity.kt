@@ -10320,8 +10320,18 @@ class MediaCardView(ctx: Context) : View(ctx) {
         val tx = if (small) dp(14f) else if (vz) colX else if (rhd) dp(20f) else rNext.right + dp(24f)
         val maxW = (if (small) w - dp(28f) else if (vz) colW - dp(26f) else if (rhd) rPrev.left - tx - dp(24f) else w - tx - dp(20f)) - (if (xRight && (small || (!vz && !rhd))) dp(30f) else 0f)
         val bleed = fullBleed && small && hasSession && !title.isNullOrEmpty()
-        val y1 = if (bleed) h * 0.52f else if (small) h * 0.17f else if (vz) h * 0.25f else h * 0.38f; val y2 = if (bleed) h * 0.64f else if (small) h * 0.35f else if (vz) h * 0.45f else h * 0.64f
+        var y1 = if (bleed) h * 0.52f else if (small) h * 0.17f else if (vz) h * 0.25f else h * 0.38f; var y2 = if (bleed) h * 0.64f else if (small) h * 0.35f else if (vz) h * 0.45f else h * 0.64f
         val s1 = if (small) 15f else if (vz) 17f else 20f; val s2 = if (small) 12f else if (vz) 13f else 14f
+        if (small) {
+            // the text must stay above the three round buttons, whatever the card height (full-bleed art or a very short card)
+            val artistRoom = !artist.isNullOrEmpty() && hasSession && !title.isNullOrEmpty()
+            val bottomEdge = rPrev.top - dp(4f)
+            if (artistRoom) {
+                y2 = minOf(y2, bottomEdge - dp(s2) * 0.65f)
+                y1 = minOf(y1, y2 - dp(s1) * 0.5f - dp(s2) * 0.65f - dp(2f))
+            } else y1 = minOf(y1, bottomEdge - dp(s1) * 0.65f)
+            y1 = maxOf(y1, dp(s1) * 0.65f)
+        }
         if (hasSession && !title.isNullOrEmpty()) {
             fitText(title!!, tx, y1, s1, Color.WHITE, true, maxW, bleed)
             if (!artist.isNullOrEmpty()) fitText(artist!!, tx, y2, s2, Color.argb(210, 255, 255, 255), false, maxW, bleed)
