@@ -6283,7 +6283,7 @@ class MainActivity : Activity() {
         val sz = (diam * 0.19f).toInt().coerceIn(dp(28), dp(130))
         size(sz)
         val inward = if (gcx < dashRoot.width / 2f) 1f else -1f             // the sign is on this side of the number; the symbol is on the other
-        val cx = gcx - inward * 0.28f * diam
+        val cx = gcx - inward * 0.255f * diam
         val cy = gcy - 0.01f * diam                                          // the middle of the dial, level with the number
         dashCruise.translationX = cx - sz / 2f
         dashCruise.translationY = cy - 0.64f * sz                            // the dial's centre is 0.64 of the width down in the view
