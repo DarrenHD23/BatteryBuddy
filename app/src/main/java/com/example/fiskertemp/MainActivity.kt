@@ -6259,26 +6259,34 @@ class MainActivity : Activity() {
         if (show && nowMs - cruisePlacedAt > 250L) { cruisePlacedAt = nowMs; placeCruiseSymbol() }
     }
 
-    /** Beside the speed sign, on the side away from the speed reading (toward the middle of the screen), level with the sign; mirrors with the gauge swap and right-hand drive. */
+    /**
+     * Inside the speed gauge, on the side of the speed reading away from the speed sign (toward the ring), level with the number; the symbol is
+     * about a fifth of the gauge across. It follows the gauge swap and right-hand drive. With the gauges hidden (ADAS view) it sits directly
+     * below the compact Speed readout, centred. It is drawn over everything and moves nothing.
+     */
     private fun placeCruiseSymbol() {
-        if (!::dashRoot.isInitialized || dashRoot.width <= 0 || dashSign.width <= 0) return
-        val r = IntArray(2); val q = IntArray(2)
-        dashRoot.getLocationInWindow(r); dashSign.getLocationInWindow(q)
-        val sz = maxOf(dp(28), (dashSign.width * 0.62f).toInt()); val h = (sz * 1.55f).toInt()
+        if (!::dashRoot.isInitialized || dashRoot.width <= 0) return
+        val r = IntArray(2); dashRoot.getLocationInWindow(r)
         val lp = dashCruise.layoutParams as FrameLayout.LayoutParams
-        if (lp.width != sz || lp.height != h) { lp.width = sz; lp.height = h; dashCruise.layoutParams = lp }
-        // where the speed reading is: the speed gauge, or the compact Speed box in the ADAS view with the gauges hidden
-        var readX = dashRoot.width / 2f
+        fun size(sz: Int) { val h = (sz * 1.55f).toInt(); if (lp.width != sz || lp.height != h) { lp.width = sz; lp.height = h; dashCruise.layoutParams = lp } }
         if (adasMode && prefs().getBoolean("adasHideGauges", false) && ::adasSpdBox.isInitialized && adasSpdBox.width > 0) {
-            val sa = IntArray(2); adasSpdBox.getLocationInWindow(sa); readX = sa[0] - r[0] + adasSpdBox.width / 2f
-        } else if (::dashSpeedGauge.isInitialized && dashSpeedGauge.width > 0) {
-            val ga = IntArray(2); dashSpeedGauge.getLocationInWindow(ga); readX = ga[0] - r[0] + dashSpeedGauge.width * dashSpeedGauge.scaleX / 2f
+            val sa = IntArray(2); adasSpdBox.getLocationInWindow(sa)
+            size(dp(56))
+            dashCruise.translationX = sa[0] - r[0] + adasSpdBox.width / 2f - dp(28)
+            dashCruise.translationY = (sa[1] - r[1] + adasSpdBox.height + dp(6)).toFloat()
+            return
         }
-        val inward = if (readX < dashRoot.width / 2f) 1f else -1f          // the sign sits on this side of the reading, so the symbol goes further out the same way
-        val signCx = q[0] - r[0] + dashSign.width / 2f
-        val cx = signCx + inward * (dashSign.width / 2f + dp(8) + sz / 2f - 0.33f * dashSign.width)        // a third of the sign view toward the speed reading
+        if (!::dashSpeedGauge.isInitialized || dashSpeedGauge.width <= 0) return
+        val g = dashSpeedGauge; val ga = IntArray(2); g.getLocationInWindow(ga)
+        val diam = minOf(g.width, g.height) * g.scaleX
+        val gcx = ga[0] - r[0] + g.width * g.scaleX / 2f; val gcy = ga[1] - r[1] + g.height * g.scaleY / 2f
+        val sz = (diam * 0.19f).toInt().coerceIn(dp(28), dp(130))
+        size(sz)
+        val inward = if (gcx < dashRoot.width / 2f) 1f else -1f             // the sign is on this side of the number; the symbol is on the other
+        val cx = gcx - inward * 0.28f * diam
+        val cy = gcy - 0.01f * diam                                          // the middle of the dial, level with the number
         dashCruise.translationX = cx - sz / 2f
-        dashCruise.translationY = q[1] - r[1] + (dashSign.height - h) / 2f - dp(12) - 0.68f * dashSign.width       // and up by two thirds of it
+        dashCruise.translationY = cy - 0.64f * sz                            // the dial's centre is 0.64 of the width down in the view
     }
 
     // TEMPORARY charging test window (movable, resizable): shows what the car says about charging while plugged in or charging
