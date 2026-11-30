@@ -712,10 +712,21 @@ class PulseCan(
                 txActive = context.getSharedPreferences("prefs", Context.MODE_PRIVATE).getBoolean("climateTx", true)
                 val base = listOf(bin, "$b1=382,2F5,2F4,554,318,179,234,335,343,471,2AC,373,507,6DD,1A9,5EA,505,530,534,386,528,512,518,358,4F8,610", "$b2=0E9,1A9,210,351,504,580,582,332,311,491,5EA,505,373,530,534,528,313,315,352,33B,34B,32D,33D,34D,32F,33F,34F,353,31C,340,339,236,269,511,630")
                 // transmit is allowed only for 0x530, 0x528 and 0x534 and only when the test is ticked in Settings; otherwise the helper is receive-only
-                // test option: the short ID lists of build 676 (no cruise, charging or 0x610 ids, no 0x610 transmit)
-                val oldIds = context.getSharedPreferences("prefs", Context.MODE_PRIVATE).getBoolean("testOldIds", false)
-                val base2 = if (!oldIds) base else base.map { it.replace(",358,4F8,610", "").replace(",236,269,511,630", "") }
-                val args = if (txActive) base2 + listOf(if (oldIds) "tx:$b1=530,528,534,4E" else "tx:$b1=530,528,534,4E,610", "tx:$b2=530,528,534") else base2
+                // test option 3: the short ID lists of build 676, with the newer groups switched back on one by one (Settings)
+                val tp = context.getSharedPreferences("prefs", Context.MODE_PRIVATE)
+                val oldIds = tp.getBoolean("testOldIds", false)
+                val drop1 = HashSet<String>(); val drop2 = HashSet<String>()
+                if (oldIds) {
+                    if (!tp.getBoolean("testCruise", false)) drop1.add("358")
+                    if (!tp.getBoolean("testChgB1", false)) { drop1.add("4F8"); drop1.add("610") }
+                    if (!tp.getBoolean("testChgB2", false)) { drop2.add("236"); drop2.add("269"); drop2.add("511"); drop2.add("630") }
+                }
+                val base2 = base.map { arg ->
+                    val d = if (arg.startsWith("$b1=")) drop1 else if (arg.startsWith("$b2=")) drop2 else null
+                    if (d == null || d.isEmpty()) arg else arg.substringBefore('=') + "=" + arg.substringAfter('=').split(',').filter { it !in d }.joinToString(",")
+                }
+                val tx610 = !oldIds || tp.getBoolean("testTx610", false)
+                val args = if (txActive) base2 + listOf(if (tx610) "tx:$b1=530,528,534,4E,610" else "tx:$b1=530,528,534,4E", "tx:$b2=530,528,534") else base2
                 onStatus("Starting CAN reader: IBUS1 = $b1, IBUS2 = $b2")
                 val p = ProcessBuilder(args).redirectErrorStream(false).start()
                 proc = p

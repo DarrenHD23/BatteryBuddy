@@ -1573,6 +1573,22 @@ class MainActivity : Activity() {
             setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("testOldIds", on).apply(); toast("Takes effect the next time the app starts") }
         }, 0)
         box.add(CheckBox(this).apply {
+            text = "3a: with TEST 3 on, also read the cruise message (0x358). Takes effect the next time the app starts"; isChecked = prefs().getBoolean("testCruise", false)
+            setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("testCruise", on).apply(); toast("Takes effect the next time the app starts") }
+        }, 0)
+        box.add(CheckBox(this).apply {
+            text = "3b: with TEST 3 on, also read the first bus charging messages (0x4F8, 0x610). Takes effect the next time the app starts"; isChecked = prefs().getBoolean("testChgB1", false)
+            setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("testChgB1", on).apply(); toast("Takes effect the next time the app starts") }
+        }, 0)
+        box.add(CheckBox(this).apply {
+            text = "3c: with TEST 3 on, also read the second bus charging messages (0x236, 0x269, 0x511, 0x630). Takes effect the next time the app starts"; isChecked = prefs().getBoolean("testChgB2", false)
+            setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("testChgB2", on).apply(); toast("Takes effect the next time the app starts") }
+        }, 0)
+        box.add(CheckBox(this).apply {
+            text = "3d: with TEST 3 on, also allow sending 0x610 (charge target). Takes effect the next time the app starts"; isChecked = prefs().getBoolean("testTx610", false)
+            setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("testTx610", on).apply(); toast("Takes effect the next time the app starts") }
+        }, 0)
+        box.add(CheckBox(this).apply {
             text = "TEST 2: do not start the CAN reader (most readings show --). Takes effect the next time the app starts"; isChecked = prefs().getBoolean("testNoReader", false)
             setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("testNoReader", on).apply(); toast("Takes effect the next time the app starts") }
         }, 0)
@@ -1947,7 +1963,7 @@ class MainActivity : Activity() {
 
     // ------------------------------------------------------- Layout 2 presets (up to 6)
     /** Settings that belong to the car, the install or the user's data rather than to how the screen looks: a preset leaves them alone. */
-    private val presetSkip = setOf("currentPreset", "startupPreset", "presets", "presetsL2", "presetsL1", "devToken", "betaOn", "betaUnlocked", "updDeferred", "source", "legacyCan", "canSafe", "testNoCan", "testNoReader", "testOldIds", "climateTx", "radioFavs", "reopenSettings", "reopenDash", "adasRestore", "adasOn", "spdAdjMph", "spdAdjKmh", "packKwh", "disclaimerOk", "disclaimerAt", "disclaimerVer", "carName", "carPaint", "carWheel", "solarDay", "solarDayMin", "solarDayMax", "lastDriveMode", "simSlider", "simSolarSlider", "presetAutoSave", "climLast")
+    private val presetSkip = setOf("currentPreset", "startupPreset", "presets", "presetsL2", "presetsL1", "devToken", "betaOn", "betaUnlocked", "updDeferred", "source", "legacyCan", "canSafe", "testNoCan", "testNoReader", "testOldIds", "testCruise", "testChgB1", "testChgB2", "testTx610", "climateTx", "radioFavs", "reopenSettings", "reopenDash", "adasRestore", "adasOn", "spdAdjMph", "spdAdjKmh", "packKwh", "disclaimerOk", "disclaimerAt", "disclaimerVer", "carName", "carPaint", "carWheel", "solarDay", "solarDayMin", "solarDayMax", "lastDriveMode", "simSlider", "simSolarSlider", "presetAutoSave", "climLast")
 
     private fun curLayout() = if (prefs().getInt("layout", 1) == 2) 2 else 1
     /** One shared list of up to 6 presets, whichever layout saved them (older per-layout lists are merged in the first time). */
