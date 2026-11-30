@@ -6301,8 +6301,9 @@ class MainActivity : Activity() {
                     fun box(v: View): FloatArray { val q = IntArray(2); v.getLocationInWindow(q); return floatArrayOf((q[0] - ra[0]).toFloat(), (q[0] - ra[0] + v.width).toFloat(), (q[1] - ra[1] + v.height / 2f)) }
                     val b0 = box(vs[0]); val b1 = box(vs[1])
                     val lv = if (b0[0] <= b1[0]) b0 else b1; val rv = if (b0[0] <= b1[0]) b1 else b0
-                    dashTurnL.translationX = lv[1] + dp(10); dashTurnL.translationY = lv[2] - ah / 2f
-                    dashTurnR.translationX = rv[0] - dp(10) - aw; dashTurnR.translationY = rv[2] - ah / 2f
+                    val my = (lv[2] + rv[2]) / 2f - ah / 2f        // both arrows at the same height (the middle of the two buttons)
+                    dashTurnL.translationX = lv[1] + dp(10); dashTurnL.translationY = my
+                    dashTurnR.translationX = rv[0] - dp(10) - aw; dashTurnR.translationY = my
                     return
                 }
             } else if (::roadView.isInitialized && roadView.isShown) {
