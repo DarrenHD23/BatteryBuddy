@@ -325,7 +325,7 @@ class PulseCan(
     @Synchronized
     fun start() {
         if (running) return
-        if (Root.blocked) { onStatus("CAN reading is off for the screen-only test"); return }
+        if (context.getSharedPreferences("prefs", Context.MODE_PRIVATE).getBoolean("testNoReader", false)) { onStatus("CAN reading is off for the test"); return }
         val bin = File(context.applicationInfo.nativeLibraryDir, "libcanbridge.so")
         if (!bin.canExecute()) {
             onStatus("CAN helper not found or not executable: ${bin.path}")
