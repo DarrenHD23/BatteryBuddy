@@ -16,13 +16,14 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 object Seasonal {
-    /** On until the app stops. */
+    /** On for one drive (or until the app stops). */
     @Volatile var active = false
 
     fun season(): Boolean {
         val c = Calendar.getInstance()
         val m = c.get(Calendar.MONTH)
-        return m == Calendar.DECEMBER || (m == Calendar.JANUARY && c.get(Calendar.DAY_OF_MONTH) <= 6)
+        val d = c.get(Calendar.DAY_OF_MONTH)
+        return (m == Calendar.NOVEMBER && d >= 30) || m == Calendar.DECEMBER || (m == Calendar.JANUARY && d <= 6)
     }
 
     private val COL = intArrayOf(Color.rgb(255, 77, 77), Color.rgb(255, 216, 74), Color.rgb(77, 210, 255), Color.rgb(109, 255, 138), Color.rgb(255, 141, 225))

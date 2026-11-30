@@ -6050,6 +6050,11 @@ class MainActivity : Activity() {
                 .setStartDelay(if (wantSign && lightEnded && !separateSpots) 700L else 0L)
                 .setDuration(if (wantSign) 300L else 250L).start()
         }
+        if (Seasonal.active) {
+            // on for one drive: once the car has moved and is back in Park, it is off again until the picture is found and tapped again
+            if ((s.speedKmh ?: 0.0) > 8.0) extraDriven = true
+            else if (extraDriven && s.gear == 1) { Seasonal.active = false; extraDriven = false; extraSchedule(60000L); if (::roadView.isInitialized) roadView.invalidate() }
+        } else extraDriven = false
         cruiseSymbolUpdate(s, nowMs)
         turnArrowsUpdate(s)
         chargeTestUpdate(s, nowMs)
@@ -6533,6 +6538,7 @@ class MainActivity : Activity() {
 
     // ---- seasonal extra: a small tappable picture shows now and then (December to 6 January)
     private var extraView: SeasonalTreeView? = null
+    private var extraDriven = false
     private val extraShow = Runnable { extraShowNow() }
     private val extraHide = Runnable {
         extraView?.let { t -> t.animate().cancel(); t.animate().alpha(0f).setDuration(300).withEndAction { t.visibility = View.GONE }.start() }
