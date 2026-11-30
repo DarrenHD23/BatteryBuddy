@@ -6306,16 +6306,17 @@ class MainActivity : Activity() {
                     dashTurnR.translationX = rv[0] - dp(10) - aw; dashTurnR.translationY = my
                     return
                 }
-            } else if (::roadView.isInitialized && roadView.isShown) {
-                // ADAS view off: at the top, just outside the two road lines
-                val e = roadView.laneEdgesX()
-                if (e != null) {
-                    val q = IntArray(2); roadView.getLocationInWindow(q)
-                    val ox = (q[0] - ra[0]).toFloat()
-                    dashTurnL.translationX = ox + e[0] - dp(8) - aw; dashTurnL.translationY = dp(8).toFloat()
-                    dashTurnR.translationX = ox + e[1] + dp(8); dashTurnR.translationY = dp(8).toFloat()
-                    return
-                }
+            }
+        }
+        if (!adasMode && ::roadView.isInitialized && roadView.isShown) {
+            // ADAS view off, Layouts 1 and 2: at the top, just outside the two road lines
+            val e = roadView.laneEdgesX()
+            if (e != null) {
+                val q = IntArray(2); roadView.getLocationInWindow(q)
+                val ox = (q[0] - ra[0]).toFloat()
+                dashTurnL.translationX = ox + e[0] - dp(8) - aw; dashTurnL.translationY = dp(8).toFloat()
+                dashTurnR.translationX = ox + e[1] + dp(8); dashTurnR.translationY = dp(8).toFloat()
+                return
             }
         }
         if (!l2Applied && adasMode && dashMode.isShown && dashMode.width > 0) {
