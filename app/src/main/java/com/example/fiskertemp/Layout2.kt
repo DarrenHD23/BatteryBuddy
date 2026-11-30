@@ -593,7 +593,7 @@ class RoadView(ctx: Context) : View(ctx) {
     /** x of the left and right road lines beside the car (parked: straight and parallel), in this view's own coordinates; null before the first draw. */
     fun laneEdgesX(): FloatArray? {
         if (mapU <= 0f) return null
-        val half = 86f * (1f - 0.42f * parNow)
+        val half = 86f      // always the driving-view width, so the turn arrows stay put when the view switches between driving and overhead
         return floatArrayOf(mapLeft + (151f - half) * mapU, mapLeft + (151f + half) * mapU)
     }
     private var extNow = 0f; private var adasNow = 0f
@@ -899,7 +899,7 @@ class RoadView(ctx: Context) : View(ctx) {
         if (Math.abs(cruiseA - cruiseT) < 0.01f) cruiseA = cruiseT
         if (cruiseA > 0.01f) {
             // the strip is our own car's width at the start (about 90 of the 172 road units), narrowing with the road, on the lane centre, from under the car to the top of the road; it follows the same bend and perspective as the road
-            val y0 = 100f
+            val y0 = 30f      // the car's nose (it is drawn over the strip), so the strip comes out from the front of the car whatever the view
             fun sw(y: Float): Float { val sv0 = Math.max(smin + y * (1f - smin) / hh, sTop); val w0 = sv0 + (adasW(y) - sv0) * adasE; return w0 + (1f - w0) * par }
             val n = 24; val hw = 44f
             path.reset()
