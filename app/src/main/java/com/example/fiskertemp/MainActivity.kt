@@ -3426,6 +3426,7 @@ class MainActivity : Activity() {
         if (on && !((l2Applied || l1cApplied) && dashShown && isFullWindow() && carView.width > 0 && carView.height > 0)) return
         adasMode = on
         val l2 = l2Applied
+        if (l2) placeL2Clock()
         // hidden in the ADAS view: Layout 2 the battery bar, the shortcut row, the Climate and Media buttons and the two swipe cards (trip / compass / shortcuts); Layout 1 the trip panel and the battery bar; both the compass reading
         val views = ArrayList<View>()
         if (l2) { views.addAll(listOf<View>(chargeBar, lowerBox, flyBtn, climateBtn, mediaBtn)); if (l2Mid.childCount > 1) views.add(l2Mid.getChildAt(1)) } else views.addAll(listOf<View>(tripPanel, tripSpacer, chargeBar))
@@ -4661,9 +4662,10 @@ class MainActivity : Activity() {
         val lp = dashClock.layoutParams as FrameLayout.LayoutParams
         val rh = prefs().getBoolean("rhd", false)
         val g = Gravity.TOP or (if (rh) Gravity.END else Gravity.START)
-        if (lp.gravity != g || lp.leftMargin != (if (rh) 0 else dp(56)) || lp.rightMargin != (if (rh) dp(56) else 0)) {
+        val ct = if (rh && adasMode) dp(14) else dp(5)   // right-hand drive with ADAS view on: sits lower so the turn arrow doesn't touch it
+        if (lp.gravity != g || lp.topMargin != ct || lp.leftMargin != (if (rh) 0 else dp(56)) || lp.rightMargin != (if (rh) dp(56) else 0)) {
             lp.gravity = g; dashClock.alignRight = rh
-            if (rh) lp.setMargins(0, dp(5), dp(56), 0) else lp.setMargins(dp(56), dp(5), 0, 0)
+            if (rh) lp.setMargins(0, ct, dp(56), 0) else lp.setMargins(dp(56), ct, 0, 0)
             dashClock.requestLayout()
         }
     }
@@ -4921,7 +4923,8 @@ class MainActivity : Activity() {
                 width = dp(112); height = dp(26)
                 dashClock.alignRight = rhd
                 gravity = Gravity.TOP or (if (rhd) Gravity.END else Gravity.START)
-                if (rhd) setMargins(0, dp(5), dp(56), 0) else setMargins(dp(56), dp(5), 0, 0)
+                val l2ct = if (rhd && adasMode) dp(14) else dp(5)
+                if (rhd) setMargins(0, l2ct, dp(56), 0) else setMargins(dp(56), l2ct, 0, 0)
             } else {
                 gravity = Gravity.TOP or (if (rhd) Gravity.END else Gravity.START)
                 val ct = if (third && clockH == 24) 2 else topM
