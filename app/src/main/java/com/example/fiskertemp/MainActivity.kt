@@ -388,6 +388,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         EventLog.init(this)
+        Root.blocked = getSharedPreferences("prefs", MODE_PRIVATE).getBoolean("testNoCan", false)
         startStallWatch()
         val tStart = android.os.SystemClock.uptimeMillis()
         EventLog.add("app start (" + (try { packageManager.getPackageInfo(packageName, 0).versionName } catch (e: Exception) { "?" }) + ")")
@@ -1562,6 +1563,10 @@ class MainActivity : Activity() {
             text = "Pulse version 2821 or older: use the previous CAN filters (power from pack voltage and current, 0xE9)"
             isChecked = prefs().getBoolean("legacyCan", false)
             setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("legacyCan", on).apply() }
+        }, 0)
+        box.add(CheckBox(this).apply {
+            text = "TEST, screen only: do not read the CAN bus and run no root commands (most readings show --). Takes effect the next time the app starts"; isChecked = prefs().getBoolean("testNoCan", false)
+            setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("testNoCan", on).apply(); toast("Takes effect the next time the app starts") }
         }, 0)
         box.add(CheckBox(this).apply {
             text = "Safe mode: never write the CAN chip filters, only read them (climate kW and the heat pump may show --)"; isChecked = prefs().getBoolean("canSafe", false)

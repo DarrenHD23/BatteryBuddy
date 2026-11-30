@@ -325,6 +325,7 @@ class PulseCan(
     @Synchronized
     fun start() {
         if (running) return
+        if (Root.blocked) { onStatus("CAN reading is off for the screen-only test"); return }
         val bin = File(context.applicationInfo.nativeLibraryDir, "libcanbridge.so")
         if (!bin.canExecute()) {
             onStatus("CAN helper not found or not executable: ${bin.path}")
@@ -1184,9 +1185,13 @@ object Root {
         else Result(true, p.inputStream.bufferedReader().readText(), p.exitValue(), false)
     } catch (e: Exception) { Result(false, e.message ?: "su not found", -1, false) }
 
+    /** Screen-only test (Settings): no root commands at all. */
+    @Volatile var blocked = false
+
     /** ok = a root shell ran the command (its output and exit code are in the result). */
     @Synchronized
     fun exec(cmd: String, seconds: Long = 10): Result {
+        if (blocked) return Result(false, "root commands are off for the screen-only test", -1, false)
         if (form < 0) {
             val said = StringBuilder()
             for ((i, f) in forms.withIndex()) {
