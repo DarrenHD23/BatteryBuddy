@@ -6318,6 +6318,17 @@ class MainActivity : Activity() {
                 }
             }
         }
+        if (!l2Applied && adasMode && dashMode.isShown && dashMode.width > 0) {
+            // Layout 1, ADAS view on: the arrows go to the top corners, as in Layout 2 (right one just before the drive-mode tag, left one the same distance in from the other corner)
+            val q = IntArray(2); dashMode.getLocationInWindow(q)
+            val mx = (q[0] - ra[0]).toFloat(); val my = q[1] - ra[1] + dashMode.height / 2f - ah / 2f
+            val onRight = mx + dashMode.width / 2f > dashRoot.width / 2f
+            val inner = dp(51).toFloat()
+            if (onRight) { dashTurnR.translationX = mx - dp(10) - aw; dashTurnL.translationX = inner }
+            else { dashTurnL.translationX = mx + dashMode.width + dp(10); dashTurnR.translationX = dashRoot.width - inner - aw }
+            dashTurnL.translationY = my; dashTurnR.translationY = my
+            return
+        }
         var cx = dashRoot.width / 2f; var gap = dp(52).toFloat()
         if (::carView.isInitialized && carView.width > 0 && carView.parent != null) {
             val ca = IntArray(2); carView.getLocationInWindow(ca)
