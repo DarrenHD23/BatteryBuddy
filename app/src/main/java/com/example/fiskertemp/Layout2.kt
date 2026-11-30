@@ -464,6 +464,8 @@ class RoadView(ctx: Context) : View(ctx) {
     private var lineA = 1f
     var hideRoad = false        // Settings, ADAS options: the shaded road surface is not drawn (lines, cars and the bend stay)
     private var roadA = 1f
+    var cruiseOn = false        // cruise control engaged: a transparent blue strip lies on the road ahead of the car and bends with it
+    private var cruiseA = 0f
     var curveOn = true          // Settings, ADAS options: off keeps the road straight whatever the GPS / compass or the camera say
     private var curveShown = 0f
     var onCurve: ((Float) -> Unit)? = null        // the 3D car steers its front wheels with the same bend
@@ -892,12 +894,30 @@ class RoadView(ctx: Context) : View(ctx) {
                 c.drawPath(path, p)
             }
         }
+        val cruiseT = if (cruiseOn) 1f else 0f
+        cruiseA += (cruiseT - cruiseA) * min(1f, dt * 4f)
+        if (Math.abs(cruiseA - cruiseT) < 0.01f) cruiseA = cruiseT
+        if (cruiseA > 0.01f) {
+            // the strip is one of our own car's widths (about 55% of the lane), on the lane centre, from under the car to the top of the road; it follows the same bend and perspective as the road
+            val y0 = 100f
+            fun sw(y: Float): Float { val sv0 = Math.max(smin + y * (1f - smin) / hh, sTop); val w0 = sv0 + (adasW(y) - sv0) * adasE; return w0 + (1f - w0) * par }
+            val n = 24; val hw = 27f
+            path.reset()
+            for (i in 0..n) { val y = y0 + (yTop - y0) * i / n; val x = cx - hw * sw(y) + sh(y); if (i == 0) path.moveTo(x, y) else path.lineTo(x, y) }
+            for (i in n downTo 0) { val y = y0 + (yTop - y0) * i / n; path.lineTo(cx + hw * sw(y) + sh(y), y) }
+            path.close()
+            p.shader = LinearGradient(0f, y0, 0f, Math.min(yTop, 0f), Color.argb(150, 40, 140, 255), Color.argb(0, 40, 140, 255), Shader.TileMode.CLAMP)
+            p.color = Color.WHITE
+            p.alpha = (255 * cruiseA).toInt()
+            c.drawPath(path, p)
+            p.shader = null; p.alpha = 255
+        }
         if (lay >= 0) c.restoreToCount(lay)
         bendFn = { yy -> sh(yy) }
         drawLead(c, tilt, par) { yy -> sh(yy) }
         c.restore()
         overlay?.postInvalidateOnAnimation()
-        animating = shown > 0f || target > 0f || curveShown != curveTarget || (tilt > 0f && tilt < 1f) || leadAnim || parAnim || adasAnimNow || lineA != lineT || roadA != roadT
+        animating = shown > 0f || target > 0f || curveShown != curveTarget || (tilt > 0f && tilt < 1f) || leadAnim || parAnim || adasAnimNow || lineA != lineT || roadA != roadT || cruiseA != cruiseT
         if (animating) postInvalidateDelayed(30)
     }
 }

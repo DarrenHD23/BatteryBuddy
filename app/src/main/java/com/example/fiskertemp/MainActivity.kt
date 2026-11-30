@@ -6358,6 +6358,7 @@ class MainActivity : Activity() {
         val key = "$on/$txt"
         if (key != cruiseKey) { cruiseKey = key; dashCruise.on = on; dashCruise.speedText = txt; dashCruise.invalidate() }
         val target = if (show) 1f else 0f
+        if (::roadView.isInitialized && roadView.cruiseOn != (on && inGear)) { roadView.cruiseOn = on && inGear; roadView.invalidate() }
         if (target != cruiseTarget) { cruiseTarget = target; dashCruise.animate().alpha(target).setDuration(250L).start() }
         if (show && nowMs - cruisePlacedAt > 250L) { cruisePlacedAt = nowMs; placeCruiseSymbol() }
     }
