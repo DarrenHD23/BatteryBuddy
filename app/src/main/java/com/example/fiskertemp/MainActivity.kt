@@ -6276,6 +6276,31 @@ class MainActivity : Activity() {
         if (r != turnR) { turnR = r; dashTurnR.alpha = if (r) 1f else 0f }
         if (!l && !r) return
         val ra = IntArray(2); dashRoot.getLocationInWindow(ra)
+        val aw = dp(30).toFloat(); val ah = dp(24).toFloat()
+        if (l2Applied) {
+            if (adasMode) {
+                // ADAS view: the left arrow just inside the screen's outer button on the left (the gear), the right arrow just before the one on the right (the drive-mode tag)
+                val vs = listOf<View>(l2FlyBtn, dashMode).filter { it.isShown && it.width > 0 }
+                if (vs.size == 2) {
+                    fun box(v: View): FloatArray { val q = IntArray(2); v.getLocationInWindow(q); return floatArrayOf((q[0] - ra[0]).toFloat(), (q[0] - ra[0] + v.width).toFloat(), (q[1] - ra[1] + v.height / 2f)) }
+                    val b0 = box(vs[0]); val b1 = box(vs[1])
+                    val lv = if (b0[0] <= b1[0]) b0 else b1; val rv = if (b0[0] <= b1[0]) b1 else b0
+                    dashTurnL.translationX = lv[1] + dp(10); dashTurnL.translationY = lv[2] - ah / 2f
+                    dashTurnR.translationX = rv[0] - dp(10) - aw; dashTurnR.translationY = rv[2] - ah / 2f
+                    return
+                }
+            } else if (::roadView.isInitialized && roadView.isShown) {
+                // ADAS view off: at the top, just outside the two road lines
+                val e = roadView.laneEdgesX()
+                if (e != null) {
+                    val q = IntArray(2); roadView.getLocationInWindow(q)
+                    val ox = (q[0] - ra[0]).toFloat()
+                    dashTurnL.translationX = ox + e[0] - dp(8) - aw; dashTurnL.translationY = dp(8).toFloat()
+                    dashTurnR.translationX = ox + e[1] + dp(8); dashTurnR.translationY = dp(8).toFloat()
+                    return
+                }
+            }
+        }
         var cx = dashRoot.width / 2f; var gap = dp(52).toFloat()
         if (::carView.isInitialized && carView.width > 0 && carView.parent != null) {
             val ca = IntArray(2); carView.getLocationInWindow(ca)

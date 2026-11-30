@@ -587,6 +587,13 @@ class RoadView(ctx: Context) : View(ctx) {
     var overlay: View? = null
     private var mapU = 0f; private var mapLeft = 0f; private var mapTop = 0f
     private var parNow = 0f; private var tiltNow = 1f
+
+    /** x of the left and right road lines beside the car (parked: straight and parallel), in this view's own coordinates; null before the first draw. */
+    fun laneEdgesX(): FloatArray? {
+        if (mapU <= 0f) return null
+        val half = 86f * (1f - 0.42f * parNow)
+        return floatArrayOf(mapLeft + (151f - half) * mapU, mapLeft + (151f + half) * mapU)
+    }
     private var extNow = 0f; private var adasNow = 0f
     /** The road-width factor a car at depth factor [s] / screen y sees: the perspective one, or in the ADAS view the wider straight taper the road is drawn with (so far cars are not tiny between the lines); fades in from 6 m to 20 m so near cars keep their size. */
     private fun adasSize(s: Float, y: Float, gap: Float): Float {
