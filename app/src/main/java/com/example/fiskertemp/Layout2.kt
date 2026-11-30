@@ -898,15 +898,15 @@ class RoadView(ctx: Context) : View(ctx) {
         cruiseA += (cruiseT - cruiseA) * min(1f, dt * 4f)
         if (Math.abs(cruiseA - cruiseT) < 0.01f) cruiseA = cruiseT
         if (cruiseA > 0.01f) {
-            // the strip is one of our own car's widths (about 55% of the lane), on the lane centre, from under the car to the top of the road; it follows the same bend and perspective as the road
+            // the strip is our own car's width at the start (about 90 of the 172 road units), narrowing with the road, on the lane centre, from under the car to the top of the road; it follows the same bend and perspective as the road
             val y0 = 100f
             fun sw(y: Float): Float { val sv0 = Math.max(smin + y * (1f - smin) / hh, sTop); val w0 = sv0 + (adasW(y) - sv0) * adasE; return w0 + (1f - w0) * par }
-            val n = 24; val hw = 27f
+            val n = 24; val hw = 44f
             path.reset()
             for (i in 0..n) { val y = y0 + (yTop - y0) * i / n; val x = cx - hw * sw(y) + sh(y); if (i == 0) path.moveTo(x, y) else path.lineTo(x, y) }
             for (i in n downTo 0) { val y = y0 + (yTop - y0) * i / n; path.lineTo(cx + hw * sw(y) + sh(y), y) }
             path.close()
-            p.shader = LinearGradient(0f, y0, 0f, Math.min(yTop, 0f), Color.argb(150, 40, 140, 255), Color.argb(0, 40, 140, 255), Shader.TileMode.CLAMP)
+            p.shader = LinearGradient(0f, y0, 0f, yTop, intArrayOf(Color.argb(190, 30, 130, 255), Color.argb(130, 30, 130, 255), Color.argb(0, 30, 130, 255)), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
             p.color = Color.WHITE
             p.alpha = (255 * cruiseA).toInt()
             c.drawPath(path, p)
