@@ -3717,6 +3717,7 @@ class MainActivity : Activity() {
         val v = Car3dView(this, true) { ok -> runOnUiThread { if (!ok) closeCarViewer() else viewer3d?.visibility = View.VISIBLE } }
         v.visibility = View.INVISIBLE
         viewer3d = v
+        if (Seasonal.active) layer.addView(SeasonalSceneView(this), FrameLayout.LayoutParams(-1, -1))
         layer.addView(v, FrameLayout.LayoutParams(-1, -1))
         fun circle(glyph: String, label: String, top: Int, onTap: (TextView) -> Unit) {
             val col = LinearLayout(this); col.orientation = LinearLayout.HORIZONTAL; col.gravity = Gravity.CENTER_VERTICAL
@@ -6529,8 +6530,46 @@ class MainActivity : Activity() {
     /** Was this app in split screen when it was last put in the background? (kept in memory only: it applies while the app keeps running) */
     private var splitWhenLeft = false
 
+
+    // ---- seasonal extra: a small tappable picture shows now and then (December to 6 January)
+    private var extraView: SeasonalTreeView? = null
+    private val extraShow = Runnable { extraShowNow() }
+    private val extraHide = Runnable {
+        extraView?.let { t -> t.animate().cancel(); t.animate().alpha(0f).setDuration(300).withEndAction { t.visibility = View.GONE }.start() }
+    }
+    private fun extraSchedule(firstMs: Long) {
+        ui.removeCallbacks(extraShow)
+        if (!Seasonal.season() || Seasonal.active) return
+        ui.postDelayed(extraShow, firstMs)
+    }
+    private fun extraShowNow() {
+        if (!Seasonal.season() || Seasonal.active || !::dashRoot.isInitialized) return
+        ui.postDelayed(extraShow, 180000L)
+        if (!dashRoot.isShown || dashRoot.width <= 0 || dashRoot.height <= 0) return
+        var t = extraView
+        if (t == null) {
+            t = SeasonalTreeView(this).apply { alpha = 0f; visibility = View.GONE; setOnClickListener { extraTapped() } }
+            extraView = t
+            dashRoot.addView(t, FrameLayout.LayoutParams(dp(44), dp(44), Gravity.TOP or Gravity.START))
+        }
+        val mx = dp(12)
+        t.translationX = mx + Math.random().toFloat() * maxOf(1, dashRoot.width - dp(44) - 2 * mx)
+        t.translationY = dp(60) + Math.random().toFloat() * maxOf(1, dashRoot.height - dp(44) - dp(120))
+        t.bringToFront(); t.visibility = View.VISIBLE
+        t.animate().cancel(); t.animate().alpha(1f).setDuration(300).start()
+        ui.removeCallbacks(extraHide); ui.postDelayed(extraHide, 3000L)
+    }
+    private fun extraTapped() {
+        Seasonal.active = true
+        ui.removeCallbacks(extraShow); ui.removeCallbacks(extraHide)
+        extraView?.let { it.animate().cancel(); it.visibility = View.GONE }
+        if (::roadView.isInitialized) roadView.invalidate()
+        toast("Merry Christmas! Look ahead on the road, and open the 3D car view")
+    }
+
     override fun onPause() {
         super.onPause()
+        ui.removeCallbacks(extraShow); ui.removeCallbacks(extraHide)
         splitWhenLeft = isInMultiWindowMode
         EventLog.add("paused" + if (splitWhenLeft) " (in split screen)" else "")
     }
@@ -6540,6 +6579,7 @@ class MainActivity : Activity() {
         super.onResume()
         ensureAudioPermission()
         EventLog.add("resumed")
+        extraSchedule(45000L)
         // another app took over the screen in full screen and the user came back: put the split screen and the lower app back as they were
         if (splitWhenLeft && !isInMultiWindowMode) {
             splitWhenLeft = false

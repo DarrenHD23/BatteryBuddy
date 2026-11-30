@@ -464,6 +464,8 @@ class RoadView(ctx: Context) : View(ctx) {
     private var lineA = 1f
     var hideRoad = false        // Settings, ADAS options: the shaded road surface is not drawn (lines, cars and the bend stay)
     private var roadA = 1f
+    private val flakes = Snow(70)
+    private var extraA = 0f
     var cruiseOn = false        // cruise control engaged: a transparent blue strip lies on the road ahead of the car and bends with it
     private var cruiseA = 0f
     var curveOn = true          // Settings, ADAS options: off keeps the road straight whatever the GPS / compass or the camera say
@@ -605,6 +607,25 @@ class RoadView(ctx: Context) : View(ctx) {
         return s + (Math.max(w, s) - s) * adasNow * b
     }
     private var bendFn: (Float) -> Float = { 0f }
+
+    /** The extra on the road ahead: fades away while a real car is ahead, and while parked. */
+    private fun drawExtra(c: Canvas, tilt: Float, par: Float, dt: Float, bend: (Float) -> Float) {
+        val want = if (lAlpha > 0.02f || objs.isNotEmpty() || par > 0.05f) 0f else 1f
+        extraA += (want - extraA) * min(1f, dt * 2.5f)
+        if (Math.abs(extraA - want) < 0.01f) extraA = want
+        val a = extraA * tilt.coerceIn(0f, 1f)
+        if (a <= 0.02f) return
+        val gap = 10f
+        val s = 1f / (1.86f + gap / 7.7f)
+        val yP = 162f * (s - 0.45f) / 0.55f
+        val sA = adasSize(s, yP, gap)
+        val f = 172f * sA * 0.5f / 68f
+        val hop = (Math.sin(SystemClock.uptimeMillis() / 140.0) * 1.2).toFloat() * f
+        c.saveLayerAlpha(-500f, -500f, 1000f, 500f, (a * 255).toInt())
+        Seasonal.sleigh(c, 151f + bend(yP), yP + hop, f)
+        c.restore()
+    }
+
 
     /** The other cars, bikes and people the car's object list shows (not the lead car), each with a stable id. */
     fun setObjects(list: List<LeadCar>) {
@@ -804,6 +825,7 @@ class RoadView(ctx: Context) : View(ctx) {
         val now = SystemClock.uptimeMillis()
         val dt = if (lastMs == 0L) 0f else ((now - lastMs) / 1000f).coerceIn(0f, 0.1f)
         lastMs = now
+        if (Seasonal.active) { c.save(); if (clipTop > 0f) c.clipRect(0f, clipTop, width.toFloat(), height.toFloat()); flakes.draw(c, width.toFloat(), height.toFloat(), Math.max(clipTop, 0f), resources.displayMetrics.density); c.restore(); postInvalidateDelayed(40) }
         val target = if (speedKmh < 1f) 0f else speedKmh.coerceAtMost(220f)
         shown += (target - shown) * min(1f, dt * 4f)
         if (target == 0f && shown < 0.5f) shown = 0f
@@ -915,6 +937,7 @@ class RoadView(ctx: Context) : View(ctx) {
         if (lay >= 0) c.restoreToCount(lay)
         bendFn = { yy -> sh(yy) }
         drawLead(c, tilt, par) { yy -> sh(yy) }
+        if (Seasonal.active) drawExtra(c, tilt, par, dt) { yy -> sh(yy) }
         c.restore()
         overlay?.postInvalidateOnAnimation()
         animating = shown > 0f || target > 0f || curveShown != curveTarget || (tilt > 0f && tilt < 1f) || leadAnim || parAnim || adasAnimNow || lineA != lineT || roadA != roadT || cruiseA != cruiseT
