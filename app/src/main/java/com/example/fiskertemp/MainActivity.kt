@@ -3470,7 +3470,7 @@ class MainActivity : Activity() {
         if (l2Applied) {
             // Layout 2: "Camera" / "Camera + Map" sits just under the sign
             val lp = dashSignSrc.layoutParams as FrameLayout.LayoutParams
-            val want = dp(66)
+            val want = dp(46)
             if (lp.topMargin != want) { lp.topMargin = want; dashSignSrc.layoutParams = lp }
         }
         // ADAS view with the gauges hidden: the speed-limit sign sits on the inner side of the compact Speed number, level with the number
@@ -4947,7 +4947,7 @@ class MainActivity : Activity() {
             (dashSlot.layoutParams as FrameLayout.LayoutParams).apply { width = dp(signSz); height = dp(signSz + 18 + (if (l2) 35 else 0)); gravity = Gravity.TOP or Gravity.START; setMargins(0, 0, 0, 0) }      // tall enough to hold the source label under the sign, so it is not cut off
             (dashSign.layoutParams as FrameLayout.LayoutParams).gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL       // the sign stays at the top of the taller slot
             dashSlot.clipChildren = false; dashSlot.clipToPadding = false
-            (dashSignSrc.layoutParams as FrameLayout.LayoutParams).apply { width = dp(140); gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; topMargin = if (l2) dp(66) else dp(signSz) }     // "Camera + Map" sits just below the sign (Layout 2: right under the 64 dp sign)
+            (dashSignSrc.layoutParams as FrameLayout.LayoutParams).apply { width = dp(140); gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; topMargin = if (l2) dp(46) else dp(signSz) }     // "Camera + Map" sits just below the sign (Layout 2: right under the 64 dp sign)
             (dashLight.layoutParams as FrameLayout.LayoutParams).apply { width = dp(34); height = dp(72); gravity = Gravity.TOP or Gravity.START; setMargins(0, 0, 0, 0) }
             (dashLightDist.layoutParams as FrameLayout.LayoutParams).apply { width = -2; gravity = Gravity.TOP or Gravity.START; setMargins(0, 0, 0, 0) }
             dashSlot.requestLayout(); dashLight.requestLayout(); dashLightDist.requestLayout()
