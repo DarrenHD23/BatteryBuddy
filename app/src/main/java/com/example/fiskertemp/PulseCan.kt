@@ -712,7 +712,10 @@ class PulseCan(
                 txActive = context.getSharedPreferences("prefs", Context.MODE_PRIVATE).getBoolean("climateTx", true)
                 val base = listOf(bin, "$b1=382,2F5,2F4,554,318,179,234,335,343,471,2AC,373,507,6DD,1A9,5EA,505,530,534,386,528,512,518,358,4F8,610", "$b2=0E9,1A9,210,351,504,580,582,332,311,491,5EA,505,373,530,534,528,313,315,352,33B,34B,32D,33D,34D,32F,33F,34F,353,31C,340,339,236,269,511,630")
                 // transmit is allowed only for 0x530, 0x528 and 0x534 and only when the test is ticked in Settings; otherwise the helper is receive-only
-                val args = if (txActive) base + listOf("tx:$b1=530,528,534,4E,610", "tx:$b2=530,528,534") else base
+                // test option: the short ID lists of build 676 (no cruise, charging or 0x610 ids, no 0x610 transmit)
+                val oldIds = context.getSharedPreferences("prefs", Context.MODE_PRIVATE).getBoolean("testOldIds", false)
+                val base2 = if (!oldIds) base else base.map { it.replace(",358,4F8,610", "").replace(",236,269,511,630", "") }
+                val args = if (txActive) base2 + listOf(if (oldIds) "tx:$b1=530,528,534,4E" else "tx:$b1=530,528,534,4E,610", "tx:$b2=530,528,534") else base2
                 onStatus("Starting CAN reader: IBUS1 = $b1, IBUS2 = $b2")
                 val p = ProcessBuilder(args).redirectErrorStream(false).start()
                 proc = p
