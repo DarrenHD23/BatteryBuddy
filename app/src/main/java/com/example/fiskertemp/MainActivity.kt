@@ -3452,8 +3452,6 @@ class MainActivity : Activity() {
     private fun adasClockBottom(): Float =
         if (adasMode && prefs().getBoolean("adasHideGauges", false) && ::adasClockBox.isInitialized && adasClockBox.height > 0) (dp(8) + adasClockBox.height).toFloat() else 0f
 
-    private fun r0SignSz(): Int = ((dashRoot.width / resources.displayMetrics.density) * 0.07f).toInt()
-
     private fun placeL1Overlays(root: FrameLayout) {
         if (!(l1cApplied || l2Applied) || !::dashSlot.isInitialized || !::carView.isInitialized || !::dashSpeedGauge.isInitialized) return
         placeAdasBar(root)
@@ -3470,9 +3468,9 @@ class MainActivity : Activity() {
         dashSlot.translationX = gcx + inward * 0.30f * diam - dashSlot.width / 2f - inward * dp(16)       // 16 dp toward the reading
         dashSlot.translationY = gcy - 0.02f * diam - (if (dashSign.height > 0) dashSign.height else dashSlot.height) / 2f + dp(8)
         if (l2Applied) {
-            // Layout 2 with the ADAS view on: "Camera" / "Camera + Map" sits just under the sign (otherwise it keeps its lower spot)
+            // Layout 2: "Camera" / "Camera + Map" sits just under the sign
             val lp = dashSignSrc.layoutParams as FrameLayout.LayoutParams
-            val want = if (adasMode) dp(66) else dp(((r0SignSz()) + 35))
+            val want = dp(66)
             if (lp.topMargin != want) { lp.topMargin = want; dashSignSrc.layoutParams = lp }
         }
         // ADAS view with the gauges hidden: the speed-limit sign sits on the inner side of the compact Speed number, level with the number
@@ -4949,7 +4947,7 @@ class MainActivity : Activity() {
             (dashSlot.layoutParams as FrameLayout.LayoutParams).apply { width = dp(signSz); height = dp(signSz + 18 + (if (l2) 35 else 0)); gravity = Gravity.TOP or Gravity.START; setMargins(0, 0, 0, 0) }      // tall enough to hold the source label under the sign, so it is not cut off
             (dashSign.layoutParams as FrameLayout.LayoutParams).gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL       // the sign stays at the top of the taller slot
             dashSlot.clipChildren = false; dashSlot.clipToPadding = false
-            (dashSignSrc.layoutParams as FrameLayout.LayoutParams).apply { width = dp(140); gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; topMargin = dp(signSz + if (l2) 35 else 0) }     // "Camera + Map" sits just below the sign (Layout 2: 35 dp lower)
+            (dashSignSrc.layoutParams as FrameLayout.LayoutParams).apply { width = dp(140); gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; topMargin = if (l2) dp(66) else dp(signSz) }     // "Camera + Map" sits just below the sign (Layout 2: right under the 64 dp sign)
             (dashLight.layoutParams as FrameLayout.LayoutParams).apply { width = dp(34); height = dp(72); gravity = Gravity.TOP or Gravity.START; setMargins(0, 0, 0, 0) }
             (dashLightDist.layoutParams as FrameLayout.LayoutParams).apply { width = -2; gravity = Gravity.TOP or Gravity.START; setMargins(0, 0, 0, 0) }
             dashSlot.requestLayout(); dashLight.requestLayout(); dashLightDist.requestLayout()
