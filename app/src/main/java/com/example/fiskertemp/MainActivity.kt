@@ -2922,7 +2922,22 @@ class MainActivity : Activity() {
         val d = resources.displayMetrics.density
         var needRelayout = false
         for ((name, v) in movableCards()) {
-            val st = readCard(name)
+            var st = readCard(name)
+            // a saved position that would leave the card off the screen (an old one from another layout or size) is dropped, so the card is never lost
+            if (st != null && !autoPlaced(v) && v.width > 0) {
+                val par = v.parent as? View
+                if (par != null && par.width > 0 && par.height > 0) {
+                    val sc = if (st.size == 5 && (v === tripPanel)) 1f else st[2]
+                    val l = v.left + st[0] * d; val t = v.top + st[1] * d
+                    val r = l + v.width * sc; val bt = t + v.height * sc
+                    val m = 20f * d
+                    if (r < m || l > par.width - m || bt < m || t > par.height - m) {
+                        prefs().edit().remove(cardKey(name)).apply(); st = null
+                        v.translationX = 0f; v.translationY = 0f; v.scaleX = 1f; v.scaleY = 1f
+                        EventLog.add("Card '$name' had a saved position off the screen; put back")
+                    }
+                }
+            }
             if (!(autoPlaced(v) && st == null)) { v.pivotX = 0f; v.pivotY = 0f }
             if (v === climateView) {
                 val lp = v.layoutParams as? FrameLayout.LayoutParams
