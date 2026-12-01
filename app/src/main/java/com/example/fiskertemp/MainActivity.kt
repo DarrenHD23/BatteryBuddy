@@ -4194,7 +4194,7 @@ class MainActivity : Activity() {
             addView(dashMode, LinearLayout.LayoutParams(-2, -2))
         }
         f.addView(dashTop, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { setMargins(0, dp(6), dp(8), 0) })
-        dashClock = DashClockView(this).apply { visibility = View.GONE }
+        dashClock = DashClockView(this).apply { visibility = View.GONE; setOnClickListener { clockTapped() } }
         f.addView(dashClock, FrameLayout.LayoutParams(dp(150), dp(80), Gravity.TOP or Gravity.START).apply { setMargins(dp(14), dp(8), 0, 0) })
         // compact Speed and Power readouts for the top corners (shown instead of the gauges when the ADAS-view option hides them)
         fun readout(numSp: Float = 60f, ttlSp: Float = 14f): Triple<LinearLayout, TextView, TextView> {
@@ -6548,8 +6548,17 @@ class MainActivity : Activity() {
         if (!Seasonal.season() || Seasonal.active) return
         ui.postDelayed(extraShow, firstMs)
     }
-    private fun extraShowNow() {
-        if (!Seasonal.season() || Seasonal.active || !::dashRoot.isInitialized) return
+    private var clockTaps = 0; private var clockTapAt = 0L
+    private fun clockTapped() {
+        val now = android.os.SystemClock.uptimeMillis()
+        clockTaps = if (now - clockTapAt > 900L) 1 else clockTaps + 1
+        clockTapAt = now
+        if (clockTaps >= 5) { clockTaps = 0; extraShowNow(true) }
+    }
+    private fun extraShowNow(force: Boolean = false) {
+        if (force) { Seasonal.active = false; extraDriven = false; if (::roadView.isInitialized) roadView.invalidate() }
+        if ((!force && !Seasonal.season()) || Seasonal.active || !::dashRoot.isInitialized) return
+        ui.removeCallbacks(extraShow)
         ui.postDelayed(extraShow, 180000L)
         if (!dashRoot.isShown || dashRoot.width <= 0 || dashRoot.height <= 0) return
         var t = extraView
