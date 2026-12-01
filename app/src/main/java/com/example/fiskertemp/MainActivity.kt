@@ -6389,7 +6389,8 @@ class MainActivity : Activity() {
             if (onRight) {
                 val rightX = mx - dp(4) - aw
                 dashTurnR.translationX = rightX
-                dashTurnL.translationX = screenW - (ra[0] + rightX + aw) - ra[0]
+                // the left arrow where the owner's photo shows it: its centre about 9.5% of the width in from the left edge, clear of the ADAS View button, at the same height as the right one
+                dashTurnL.translationX = dashRoot.width * 0.095f - aw / 2f
             } else {
                 val leftX = mx + dashMode.width + dp(4)
                 dashTurnL.translationX = leftX
