@@ -6383,7 +6383,17 @@ class MainActivity : Activity() {
                 val l = (a[0] - ra[0]).toFloat(); val r = l + v.width
                 return if ((l + r) / 2f < dashRoot.width / 2f) r else dashRoot.width - l
             }
-            val d = maxOf(dp(51).toFloat(), reach(adasBar) + dp(10), reach(dashMode) + dp(10))
+            // the clock (the width of its text only, and only if it is at the arrows' height)
+            var clockReach = 0f
+            if (::dashClock.isInitialized && dashClock.isShown && dashClock.width > 0 && dashClock.alpha > 0.1f) {
+                val ca = IntArray(2); dashClock.getLocationInWindow(ca)
+                val ct = (ca[1] - ra[1]).toFloat()
+                if (ct < my + ah && ct + dashClock.height > my) {
+                    val clp = dashClock.layoutParams as FrameLayout.LayoutParams
+                    clockReach = (if (dashClock.alignRight) clp.rightMargin else clp.leftMargin) + dashClock.textW + dp(10)
+                }
+            }
+            val d = maxOf(dp(51).toFloat(), reach(adasBar) + dp(10), reach(dashMode) + dp(10), clockReach)
             dashTurnL.translationX = d; dashTurnR.translationX = dashRoot.width - d - aw
             dashTurnL.translationY = my; dashTurnR.translationY = my
             return
