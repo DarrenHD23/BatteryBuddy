@@ -1464,6 +1464,10 @@ class MainActivity : Activity() {
             text = "Hide the trip information"; isChecked = prefs().getBoolean("hideTrip", false)
             setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("hideTrip", on).apply(); relayout() }
         }, 4)
+        box.add(CheckBox(this).apply {
+            text = "Lower the music while any door is open (back to normal 2 s after the doors close)"; isChecked = prefs().getBoolean("duckDoors", true)
+            setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("duckDoors", on).apply() }
+        }, 12)
         box.add(TextView(this).apply { text = "LAYOUT 3 OPTIONS"; textSize = 15f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.parseColor("#6AA8FF")) }, 30)
         box.add(CheckBox(this).apply {
             text = "Show the trip card"; isChecked = !prefs().getBoolean("hideTrip", false)
@@ -2534,6 +2538,32 @@ class MainActivity : Activity() {
             solarW = 300, solarAt = now,
             chg = ChgInfo(gunAc = 2, sts = 2, mode = 4, obcV = 240.0, obcA = 32.0, lamp = 2, setSoc = 80, nowSoc = 80, acMin = 95, at = now),
         )
+    }
+    // Lower the music while any door is open (Settings): the volume goes down to a quarter of what it was, and comes back 2 s after the last door closes, unless it was changed by hand meanwhile
+    private var duckFrom = -1
+    private var duckLevel = -1
+    private var duckClosedAt = 0L
+    private fun doorDuck(s: CanSnapshot) {
+        val now = System.currentTimeMillis()
+        val bits = s.doorBits
+        val open = prefs().getBoolean("duckDoors", true) && bits != null && now - s.doorAt < 3000 && (bits and 15) != 0
+        val am = getSystemService(AUDIO_SERVICE) as? android.media.AudioManager ?: return
+        val st = android.media.AudioManager.STREAM_MUSIC
+        if (open) {
+            duckClosedAt = 0L
+            if (duckFrom < 0) {
+                val cur = am.getStreamVolume(st)
+                if (cur <= 1) return
+                duckFrom = cur; duckLevel = (cur / 4).coerceAtLeast(1)
+                try { am.setStreamVolume(st, duckLevel, 0); EventLog.add("Door open: music volume $cur -> $duckLevel") } catch (e: Exception) { duckFrom = -1 }
+            }
+        } else if (duckFrom >= 0) {
+            if (duckClosedAt == 0L) duckClosedAt = now
+            if (now - duckClosedAt >= 2000L) {
+                try { if (am.getStreamVolume(st) == duckLevel) { am.setStreamVolume(st, duckFrom, 0); EventLog.add("Doors closed: music volume back to $duckFrom") } } catch (e: Exception) {}
+                duckFrom = -1; duckClosedAt = 0L
+            }
+        }
     }
     private var signTest = false                          // the Test sign button: shows a speed limit sign and a cycling traffic light so they can be checked parked
     private lateinit var exitBtn: Button
@@ -6251,6 +6281,7 @@ class MainActivity : Activity() {
 
     private fun renderDash() {
         val s = if (allObjects) demoSnap(canSnap) else canSnap
+        doorDuck(canSnap)
         val mph = speedMph()
         // the speedometer adjustment (Settings) is added to the speed shown, in the unit chosen; a stopped car stays at 0
         val spd = s.speedKmh?.let { k -> (if (mph) k * 0.621371 else k).let { v -> if (v >= 1.0) maxOf(0.0, v + speedAdjFor(v, mph)) else v } }
