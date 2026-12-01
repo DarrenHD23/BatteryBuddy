@@ -6354,8 +6354,8 @@ class MainActivity : Activity() {
                 val q = IntArray(2); roadView.getLocationInWindow(q)
                 val ox = (q[0] - ra[0]).toFloat()
                 val out = if (l2Applied) dp(16) else dp(8)
-                // Layout 2 only: the left arrow a further 0.3 dp out, the right one a further 3 dp out
-                val dl = if (l2Applied) dp(1) * 0.3f else 0f; val dr = if (l2Applied) dp(3).toFloat() else 0f
+                // Layout 2 only: each arrow a further 3 dp out from the road
+                val dl = if (l2Applied) dp(3).toFloat() else 0f; val dr = dl
                 var lx = ox + e[0] - out - aw - dl; var rx = ox + e[1] + out + dr
                 run {
                     // Layouts 1 and 2: if an arrow would sit on the ADAS View button, both arrows move in toward the centre by the same amount until it clears
