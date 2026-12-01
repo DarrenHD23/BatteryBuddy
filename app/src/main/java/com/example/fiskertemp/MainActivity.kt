@@ -7788,7 +7788,7 @@ class ArcGaugeView(ctx: Context, var mirrored: Boolean, private val zeroFrac: Fl
         Color.rgb((Color.red(a) + (Color.red(b) - Color.red(a)) * t).toInt(), (Color.green(a) + (Color.green(b) - Color.green(a)) * t).toInt(), (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * t).toInt())
     private fun comboColor(k: Float): Int {
         if (k < 0f) return Color.rgb(46, 230, 107)
-        val st = floatArrayOf(0f, 50f, 100f, 150f, 200f, 240f)
+        val st = floatArrayOf(0f, 40f, 80f, 120f, 160f, 200f)
         val co = intArrayOf(Color.rgb(47, 107, 255), Color.rgb(38, 198, 218), Color.rgb(255, 214, 10), Color.rgb(255, 138, 31), Color.rgb(255, 59, 48), Color.rgb(255, 31, 75))
         for (i in 1 until st.size) if (k <= st[i]) return cMix(co[i - 1], co[i], (k - st[i - 1]) / (st[i] - st[i - 1]))
         return co[co.size - 1]
@@ -7798,7 +7798,7 @@ class ArcGaugeView(ctx: Context, var mirrored: Boolean, private val zeroFrac: Fl
         c.save()
         c.translate((w - s) / 2f, (h - s) / 2f)
         c.scale(s / 640f, s / 640f)
-        val kmin = -80f; val kmax = 240f; val a0 = -135f; val span = 270f
+        val kmin = -40f; val kmax = 200f; val a0 = -135f; val span = 270f      // zero is exactly horizontal (9 o'clock), 200 kW is the far end
         fun ang(k: Float) = a0 + (k - kmin) / (kmax - kmin) * span
         fun px(r: Float, d: Float) = 320f + r * Math.sin(Math.toRadians(d.toDouble())).toFloat()
         fun py(r: Float, d: Float) = 320f - r * Math.cos(Math.toRadians(d.toDouble())).toFloat()
@@ -7857,12 +7857,12 @@ class ArcGaugeView(ctx: Context, var mirrored: Boolean, private val zeroFrac: Fl
             c.drawLine(px(258f, d), py(258f, d), px(if (major) 276f else 267f, d), py(if (major) 276f else 267f, d), p)
             kt += 10f
         }
-        p.style = Paint.Style.FILL; p.textAlign = Paint.Align.CENTER; p.typeface = uprightMed; p.textSize = 17f; p.letterSpacing = 0f
+        p.style = Paint.Style.FILL; p.textAlign = Paint.Align.CENTER; p.typeface = uprightMed; p.textSize = 25f; p.letterSpacing = 0f
         var kl = kmin
         while (kl <= kmax + 0.1f) {
             val d = ang(kl)
             p.color = if (kl < 0f) Color.parseColor("#7EF0A4") else if (day) Color.argb(200, 20, 32, 46) else Color.argb(200, 255, 255, 255)
-            c.drawText(Math.round(kl).toString(), px(298f, d), py(298f, d) + 6f, p)
+            c.drawText(Math.round(kl).toString(), px(297f, d), py(297f, d) + 9f, p)
             kl += 40f
         }
         // the needle, with a soft halo
