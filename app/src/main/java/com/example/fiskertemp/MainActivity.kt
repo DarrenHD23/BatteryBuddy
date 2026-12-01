@@ -7798,8 +7798,8 @@ class ArcGaugeView(ctx: Context, var mirrored: Boolean, private val zeroFrac: Fl
         c.save()
         c.translate((w - s) / 2f, (h - s) / 2f)
         c.scale(s / 640f, s / 640f)
-        val kmin = -40f; val kmax = 200f; val a0 = -135f; val span = 270f      // zero is exactly horizontal (9 o'clock), 200 kW is the far end
-        fun ang(k: Float) = a0 + (k - kmin) / (kmax - kmin) * span
+        val kmin = -60f; val kmax = 200f; val a0 = -135f; val span = 270f      // zero is exactly horizontal (9 o'clock): 45 degrees of dial for the 60 kW of regen, 225 degrees for 0 to 200 kW
+        fun ang(k: Float) = if (k < 0f) -90f + k * (45f / 60f) else -90f + k * (225f / 200f)
         fun px(r: Float, d: Float) = 320f + r * Math.sin(Math.toRadians(d.toDouble())).toFloat()
         fun py(r: Float, d: Float) = 320f - r * Math.cos(Math.toRadians(d.toDouble())).toFloat()
         // the kW readings arrive in steps; the needle, sweep and number glide to each new reading instead of jumping
@@ -7824,23 +7824,34 @@ class ArcGaugeView(ctx: Context, var mirrored: Boolean, private val zeroFrac: Fl
         p.style = Paint.Style.STROKE; p.strokeWidth = 12f; p.color = if (day) Color.argb(40, 20, 32, 46) else Color.argb(26, 255, 255, 255)
         rect.set(320f - 244f, 320f - 244f, 320f + 244f, 320f + 244f)
         c.drawArc(rect, a0 - 90f, span, false, p)
-        // the sweep: wedges from zero to the needle, fading toward the middle, with a solid colour on the rim
+        // the sweep: one smooth colour wedge from zero to the needle, fading toward the middle (drawn solid, then faded as a whole, so there are no seams)
         if (have) {
             val lo = if (kw >= 0f) 0f else kw
             val hi = if (kw >= 0f) kw else 0f
-            var k = lo
             rect.set(320f - 250f, 320f - 250f, 320f + 250f, 320f + 250f)
             val rim = RectF(320f - 244f, 320f - 244f, 320f + 244f, 320f + 244f)
+            val lay = c.saveLayer(0f, 0f, 640f, 640f, null)
+            var k = lo
+            p.style = Paint.Style.FILL; p.shader = null
             while (k < hi - 0.01f) {
-                val k2 = minOf(hi, k + 4f)
-                val col = comboColor(if (kw < 0f) -1f else (k + k2) / 2f)
-                val r = Color.red(col); val g = Color.green(col); val b = Color.blue(col)
-                val d1 = ang(k); val d2 = ang(k2) + (if (k2 < hi) 0.4f else 0f)
-                p.style = Paint.Style.FILL
-                p.shader = android.graphics.RadialGradient(320f, 320f, 250f, intArrayOf(Color.argb(0, r, g, b), Color.argb(82, r, g, b), Color.argb(242, r, g, b)), floatArrayOf(0.58f, 0.74f, 0.99f), android.graphics.Shader.TileMode.CLAMP)
+                val k2 = minOf(hi, k + 2f)
+                p.color = comboColor(if (kw < 0f) -1f else (k + k2) / 2f)
+                val d1 = ang(k); val d2 = ang(k2) + (if (k2 < hi) 0.5f else 0f)
                 c.drawArc(rect, d1 - 90f, d2 - d1, true, p)
-                p.shader = null
-                p.style = Paint.Style.STROKE; p.strokeWidth = 12f; p.color = col
+                k = k2
+            }
+            p.xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN)
+            p.shader = android.graphics.RadialGradient(320f, 320f, 250f, intArrayOf(Color.argb(0, 0, 0, 0), Color.argb(82, 0, 0, 0), Color.argb(242, 0, 0, 0)), floatArrayOf(0.58f, 0.74f, 0.99f), android.graphics.Shader.TileMode.CLAMP)
+            c.drawRect(0f, 0f, 640f, 640f, p)
+            p.shader = null; p.xfermode = null
+            c.restoreToCount(lay)
+            // the solid rim
+            p.style = Paint.Style.STROKE; p.strokeWidth = 12f
+            k = lo
+            while (k < hi - 0.01f) {
+                val k2 = minOf(hi, k + 2f)
+                p.color = comboColor(if (kw < 0f) -1f else (k + k2) / 2f)
+                val d1 = ang(k); val d2 = ang(k2) + (if (k2 < hi) 0.5f else 0f)
                 c.drawArc(rim, d1 - 90f, d2 - d1, false, p)
                 k = k2
             }
@@ -7849,7 +7860,7 @@ class ArcGaugeView(ctx: Context, var mirrored: Boolean, private val zeroFrac: Fl
         p.style = Paint.Style.STROKE; p.strokeCap = Paint.Cap.ROUND
         var kt = kmin
         while (kt <= kmax + 0.1f) {
-            val major = Math.round(kt) % 40 == 0
+            val major = Math.round(kt) % 40 == 0 || Math.round(kt) == -60 || Math.round(kt) == -30
             val lit = have && (if (kw >= 0f) (kt >= 0f && kt <= kw) else (kt <= 0f && kt >= kw))
             val d = ang(kt)
             p.strokeWidth = if (major) 3f else 1.6f
@@ -7858,12 +7869,10 @@ class ArcGaugeView(ctx: Context, var mirrored: Boolean, private val zeroFrac: Fl
             kt += 10f
         }
         p.style = Paint.Style.FILL; p.textAlign = Paint.Align.CENTER; p.typeface = uprightMed; p.textSize = 25f; p.letterSpacing = 0f
-        var kl = kmin
-        while (kl <= kmax + 0.1f) {
+        for (kl in floatArrayOf(-60f, -30f, 0f, 40f, 80f, 120f, 160f, 200f)) {
             val d = ang(kl)
             p.color = if (kl < 0f) Color.parseColor("#7EF0A4") else if (day) Color.argb(200, 20, 32, 46) else Color.argb(200, 255, 255, 255)
             c.drawText(Math.round(kl).toString(), px(297f, d), py(297f, d) + 9f, p)
-            kl += 40f
         }
         // the needle, with a soft halo
         if (have) {
