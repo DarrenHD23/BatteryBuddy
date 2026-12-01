@@ -6551,7 +6551,7 @@ class MainActivity : Activity() {
     private var clockTaps = 0; private var clockTapAt = 0L
     private fun clockTapped() {
         val now = android.os.SystemClock.uptimeMillis()
-        clockTaps = if (now - clockTapAt > 900L) 1 else clockTaps + 1
+        clockTaps = if (now - clockTapAt > 1500L) 1 else clockTaps + 1
         clockTapAt = now
         if (clockTaps >= 5) { clockTaps = 0; extraShowNow(true) }
     }
@@ -6573,7 +6573,7 @@ class MainActivity : Activity() {
         Seasonal.pending = if (Math.random() < 0.5) 0 else 1
         t.bringToFront(); t.visibility = View.VISIBLE
         t.animate().cancel(); t.animate().alpha(1f).setDuration(300).start()
-        ui.removeCallbacks(extraHide); ui.postDelayed(extraHide, 3000L)
+        ui.removeCallbacks(extraHide); ui.postDelayed(extraHide, 5000L)
     }
     private fun extraTapped() {
         Seasonal.mode = Seasonal.pending
