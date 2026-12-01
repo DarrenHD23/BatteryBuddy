@@ -15,7 +15,7 @@ import android.view.View
  */
 class CardGripOverlay(ctx: Context, private val provider: () -> List<Info>) : View(ctx) {
     /** [box] and [grip] are in this view's own coordinates. */
-    class Info(val box: RectF, val grip: RectF, val active: Boolean, val cols: Int = 0, val rows: Int = 0)
+    class Info(val box: RectF, val grip: RectF, val active: Boolean, val cols: Int = 0, val rows: Int = 0, val close: RectF? = null)
     private val d = ctx.resources.displayMetrics.density
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private val path = Path()
@@ -55,6 +55,14 @@ class CardGripOverlay(ctx: Context, private val provider: () -> List<Info>) : Vi
                 val x0 = cx - gw / 2; val y0 = pr.top + 12 * d + 24 * d
                 p.color = Color.argb(235, 120, 190, 255)
                 for (ri in 0 until shownR) for (ci in 0 until shownC) c.drawRect(x0 + ci * (cell + gap), y0 + ri * (cell + gap), x0 + ci * (cell + gap) + cell, y0 + ri * (cell + gap) + cell, p)
+            }
+            g.close?.let { cr ->
+                // the close chip: a dark circle with a cross
+                p.style = Paint.Style.FILL; p.color = Color.argb(200, 20, 28, 44); c.drawCircle(cr.centerX(), cr.centerY(), cr.width() / 2f, p)
+                p.style = Paint.Style.STROKE; p.strokeWidth = 1.8f * d; p.strokeCap = Paint.Cap.ROUND; p.color = Color.WHITE
+                val q = cr.width() * 0.2f
+                c.drawLine(cr.centerX() - q, cr.centerY() - q, cr.centerX() + q, cr.centerY() + q, p)
+                c.drawLine(cr.centerX() + q, cr.centerY() - q, cr.centerX() - q, cr.centerY() + q, p)
             }
             // the grip: a small dark chip with three diagonal strokes
             val r = RectF(g.grip.right - 24 * d, g.grip.bottom - 24 * d, g.grip.right - 4 * d, g.grip.bottom - 4 * d)

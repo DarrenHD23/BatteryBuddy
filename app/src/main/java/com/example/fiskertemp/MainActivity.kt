@@ -2714,6 +2714,11 @@ class MainActivity : Activity() {
     private fun movableCards(): List<Pair<String, View>> {
         val l = ArrayList<Pair<String, View>>()
         if (!::dashRoot.isInitialized) return l
+        if (curLayout() == 3) {
+            // Layout 3: the whole road and car column and the combined gauge move and resize like the cards (listed first, so the cards over them are picked first)
+            if (::dashMid.isInitialized) l.add("road" to dashMid)
+            if (::dashSpeedGauge.isInitialized && dashSpeedGauge.combo) l.add("gauge" to dashSpeedGauge)
+        }
         if (l2Applied) {
             if (::leftPager.isInitialized) l.add("trip" to leftPager)
             if (::rightPager.isInitialized) l.add("compass" to rightPager)
@@ -2822,7 +2827,8 @@ class MainActivity : Activity() {
             b.offset(-oa[0].toFloat(), -oa[1].toFloat()); g.offset(-oa[0].toFloat(), -oa[1].toFloat())
             val sizing = cardMode == 3 && cardView === v
             val gs = dp(GRID_DP.toInt()).toFloat()
-            out.add(CardGripOverlay.Info(b, g, cardMode >= 2 && cardView === v, if (sizing) Math.max(1, Math.round((b.width()) / gs)) else 0, if (sizing) Math.max(1, Math.round((b.height()) / gs)) else 0))
+            val closeR = if (curLayout() == 3 && v === tripPanel) RectF(b.right - dp(36), b.top + dp(4), b.right - dp(6), b.top + dp(34)) else null
+            out.add(CardGripOverlay.Info(b, g, cardMode >= 2 && cardView === v, if (sizing) Math.max(1, Math.round((b.width()) / gs)) else 0, if (sizing) Math.max(1, Math.round((b.height()) / gs)) else 0, closeR))
         }
         return out
     }
@@ -2876,6 +2882,15 @@ class MainActivity : Activity() {
                 val x = ev.x; val y = ev.y
                 val b = RectF()
                 val cards = movableCards().filter { cardShown(it.second) && !cardCovered(it.second) }
+                // Layout 3: the cross on the trip card closes it (Settings brings it back)
+                if (curLayout() == 3 && ::tripPanel.isInitialized && cards.any { it.second === tripPanel }) {
+                    cardScreenBox(tripPanel, b)
+                    if (RectF(b.right - dp(40), b.top, b.right, b.top + dp(38)).contains(x, y)) {
+                        prefs().edit().putBoolean("hideTrip", true).apply(); relayoutDash()
+                        toast("Trip information closed. Turn it back on in Settings.")
+                        return true
+                    }
+                }
                 // the grip resizes straight away
                 for ((name, v) in cards.asReversed()) {
                     cardScreenBox(v, b)
