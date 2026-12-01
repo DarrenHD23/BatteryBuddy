@@ -3316,7 +3316,7 @@ class MainActivity : Activity() {
                 val rp0 = IntArray(2); dashRoot.getLocationInWindow(rp0)
                 var floor = (rp0[1] + dashRoot.height).toFloat()
                 if (::mediaCard.isInitialized && mediaCard.isShown && mediaCard.height > 0) { val mp = IntArray(2); mediaCard.getLocationInWindow(mp); floor = mp[1].toFloat() }
-                val readyRoom = if (dashReady.visibility == View.VISIBLE && dashLight.isShown && dashLight.alpha > 0.1f) dashReady.height + dp(4) else 0
+                val readyRoom = 0
                 val room = (floor - bot0 - dp(4) - readyRoom).coerceAtLeast(0f)
                 dy = (carBottom - top0 + dp(4)).coerceAtLeast(0f).coerceAtMost(room)
             }
@@ -3324,15 +3324,15 @@ class MainActivity : Activity() {
             if (!tripCustom && Math.abs(tripPanel.translationY - dy) > 1f) tripPanel.translationY = dy
             if (::chargeBar.isInitialized && Math.abs(chargeBar.translationY - dy) > 1f) chargeBar.translationY = dy
         }
-        // Layout 1, traffic light showing (it would sit on top of the word): Ready moves to just under the trip information, above the media player
-        if (l1cApplied && !adasMode && dashReady.visibility == View.VISIBLE && dashLight.isShown && dashLight.alpha > 0.1f && ::tripPanel.isInitialized && tripPanel.height > 0) {
-            val tp = IntArray(2); tripPanel.getLocationInWindow(tp)
-            var bottom = tp[1] + tripPanel.height
-            if (::chargeBar.isInitialized && chargeBar.isShown && chargeBar.height > 0) { val cp = IntArray(2); chargeBar.getLocationInWindow(cp); bottom = maxOf(bottom, cp[1] + chargeBar.height) }
+        // Layout 1, ADAS view off: the word Ready sits just under the clock at the top left
+        if (l1cApplied && !adasMode && dashReady.visibility == View.VISIBLE && dashReady.isShown && dashReady.width > 0 && ::dashClock.isInitialized && dashClock.isShown && dashClock.width > 0) {
+            val cp = IntArray(2); dashClock.getLocationInWindow(cp)
             val rp = IntArray(2); dashReady.getLocationInWindow(rp)
-            val dy = (bottom - (rp[1] - dashReady.translationY) + dp(2)).toFloat()
+            val dy = (cp[1] + dashClock.height + dp(2)) - (rp[1] - dashReady.translationY)
+            val dx = (cp[0] + dashClock.width / 2f) - (rp[0] - dashReady.translationX + dashReady.width / 2f)
             if (Math.abs(dashReady.translationY - dy) > 1f) dashReady.translationY = dy
-        }
+            if (Math.abs(dashReady.translationX - dx) > 1f) dashReady.translationX = dx
+        } else if (dashReady.translationX != 0f) dashReady.translationX = 0f
         val ta = if (hide) 0f else 1f
         if (::dashClock.isInitialized && dashClock.alpha != ta) dashClock.animate().alpha(ta).setDuration(150).start()      // the normal clock steps aside for the centred one
         if (hide || adasHideWas) dashRoot.post { placeL1Overlays(dashRoot) }      // also once more when it ends, so the sign and light go back
@@ -6350,7 +6350,8 @@ class MainActivity : Activity() {
             if (e != null) {
                 val q = IntArray(2); roadView.getLocationInWindow(q)
                 val ox = (q[0] - ra[0]).toFloat()
-                var lx = ox + e[0] - dp(8) - aw; var rx = ox + e[1] + dp(8)
+                val out = if (l2Applied) dp(16) else dp(8)
+                var lx = ox + e[0] - out - aw; var rx = ox + e[1] + out
                 run {
                     // Layouts 1 and 2: if an arrow would sit on the ADAS View button, both arrows move in toward the centre by the same amount until it clears
                     val bar = adasBar
