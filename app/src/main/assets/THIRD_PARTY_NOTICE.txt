@@ -33,7 +33,7 @@ Haibin Wen, SUNNYPILOT LLC
 
 ---
 
-3D car model (Fisker Ocean digital twin v2.3.3):
+3D car model (Fisker Ocean digital twin v3.1.0):
 Fisker Ocean (low-poly) by LagzDesign
 https://sketchfab.com/3d-models/fisker-ocean-low-poly-f506bfe876864c04b68bdfc59070739a
 Creative Commons Attribution 4.0: https://creativecommons.org/licenses/by/4.0/
