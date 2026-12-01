@@ -6561,16 +6561,27 @@ class MainActivity : Activity() {
         val mx = dp(12)
         t.translationX = mx + Math.random().toFloat() * maxOf(1, dashRoot.width - dp(44) - 2 * mx)
         t.translationY = dp(60) + Math.random().toFloat() * maxOf(1, dashRoot.height - dp(44) - dp(120))
+        Seasonal.pending = if (Math.random() < 0.5) 0 else 1
         t.bringToFront(); t.visibility = View.VISIBLE
         t.animate().cancel(); t.animate().alpha(1f).setDuration(300).start()
         ui.removeCallbacks(extraHide); ui.postDelayed(extraHide, 3000L)
     }
     private fun extraTapped() {
+        Seasonal.mode = Seasonal.pending
         Seasonal.active = true
         ui.removeCallbacks(extraShow); ui.removeCallbacks(extraHide)
         extraView?.let { it.animate().cancel(); it.visibility = View.GONE }
         if (::roadView.isInitialized) roadView.invalidate()
         toast("Merry Christmas! Look ahead on the road, and open the 3D car view")
+    }
+
+    override fun onStop() {
+        // leaving the app ends the seasonal extra; the small picture has to be found and tapped again
+        ui.removeCallbacks(extraShow); ui.removeCallbacks(extraHide)
+        extraView?.let { it.animate().cancel(); it.visibility = View.GONE; it.alpha = 0f }
+        if (Seasonal.active) { Seasonal.active = false; if (::roadView.isInitialized) roadView.invalidate() }
+        extraDriven = false
+        super.onStop()
     }
 
     override fun onPause() {

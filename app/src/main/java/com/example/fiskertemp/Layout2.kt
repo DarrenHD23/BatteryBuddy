@@ -466,6 +466,8 @@ class RoadView(ctx: Context) : View(ctx) {
     private var roadA = 1f
     private val flakes = Snow(70)
     private var extraA = 0f
+    private var yTopNow = 0f
+    private var elfGap = 35f; private var elfPhase = 0; private var elfRun = 0f; private var elfSide = 1f; private var elfWait = 0f
     var cruiseOn = false        // cruise control engaged: a transparent blue strip lies on the road ahead of the car and bends with it
     private var cruiseA = 0f
     var curveOn = true          // Settings, ADAS options: off keeps the road straight whatever the GPS / compass or the camera say
@@ -615,6 +617,29 @@ class RoadView(ctx: Context) : View(ctx) {
         if (Math.abs(extraA - want) < 0.01f) extraA = want
         val a = extraA * tilt.coerceIn(0f, 1f)
         if (a <= 0.02f) return
+        if (Seasonal.mode == 1) {
+            // the elf stands in the road ahead, hopping from side to side and waving its sign; as the car gets close it runs off the road,
+            // and after a while another one is back ahead. (It stands still while the car is stopped.)
+            val v = speedKmh / 3.6f
+            if (elfPhase == 0) { elfGap -= v * dt; if (elfGap < 9f && v > 1f) { elfPhase = 1; elfSide = if (Math.random() < 0.5) -1f else 1f; elfRun = 0f } }
+            else if (elfPhase == 1) { elfRun += 170f * dt; elfGap = Math.max(elfGap - v * dt, 4f); if (elfRun > 240f) { elfPhase = 2; elfWait = 6f } }
+            else { elfWait -= dt; if (elfWait <= 0f) { elfPhase = 0; elfGap = 35f; elfRun = 0f } }
+            if (elfPhase == 2) return
+            val g = elfGap.coerceIn(4f, 60f)
+            val se = 1f / (1.86f + g / 7.7f)
+            val ye = 162f * (se - 0.45f) / 0.55f
+            val sAe = adasSize(se, ye, g)
+            val fe = 172f * sAe * 0.5f / 150f
+            val tt = SystemClock.uptimeMillis() / 1000f
+            val lane = 172f * sAe
+            val dx = if (elfPhase == 0) Math.sin(tt * 2.2).toFloat() * lane * 0.12f else elfSide * (elfRun / 240f) * lane * 1.1f
+            val hopY = Math.abs(Math.sin(tt * (if (elfPhase == 1) 9.0 else 4.4))).toFloat() * 7f * fe
+            if (ye - 160f * fe < yTopNow + 4f) return
+            c.saveLayerAlpha(-500f, -500f, 1000f, 500f, (a * 255).toInt())
+            Seasonal.elf(c, 151f + bend(ye) + dx, ye - hopY, fe, tt, true)
+            c.restore()
+            return
+        }
         val gap = 10f
         val s = 1f / (1.86f + gap / 7.7f)
         val yP = 162f * (s - 0.45f) / 0.55f
@@ -874,6 +899,7 @@ class RoadView(ctx: Context) : View(ctx) {
         val yTop0 = hh * (sTop - smin) / (1f - smin)
         val dpar = Math.max(par, adasE)                // parallel (stopped) or the ADAS view: the road runs right up to the top of the screen
         val yTop = yTop0 + (-ext - yTop0) * dpar
+        yTopNow = yTop
         // ADAS view: the road edges are straight lines from full width at the car to 40% of it at the top of the screen
         fun adasW(y: Float): Float = (1f - 0.6f * (hh - y) / (hh + ext)).coerceIn(0.4f, 1f)
         // the bend starts partway down the car and grows smoothly to the top; the tangent angle at the top is the compass change (x 2.01)

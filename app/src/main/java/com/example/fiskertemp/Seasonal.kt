@@ -9,6 +9,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Typeface
 import android.os.SystemClock
 import android.view.View
 import java.util.Calendar
@@ -18,6 +19,9 @@ import kotlin.math.sin
 object Seasonal {
     /** On for one drive (or until the app stops). */
     @Volatile var active = false
+    /** Which extra the tap turned on (0 or 1), and which one the next small picture will be. */
+    @Volatile var mode = 0
+    @Volatile var pending = 0
 
     fun season(): Boolean {
         val c = Calendar.getInstance()
@@ -65,6 +69,70 @@ object Seasonal {
         }
         path.close()
         p.color = Color.rgb(255, 216, 74); c.drawPath(path, p)
+        c.restore()
+    }
+
+    private val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = Typeface.DEFAULT_BOLD }
+
+    /** A wrapped present sitting on the ground at (x, y). */
+    fun gift(c: Canvas, x: Float, y: Float, s: Float, col: Int) {
+        c.save(); c.translate(x, y); c.scale(s, s)
+        p.style = Paint.Style.FILL; p.color = col; c.drawRoundRect(-10f, -20f, 10f, 0f, 2f, 2f, p)
+        p.color = Color.rgb(255, 233, 168); c.drawRect(-2f, -20f, 2f, 0f, p); c.drawRect(-10f, -12f, 10f, -8f, p)
+        p.style = Paint.Style.STROKE; p.strokeWidth = 2f; p.strokeCap = Paint.Cap.ROUND
+        c.drawLine(0f, -20f, -6f, -26f, p); c.drawLine(0f, -20f, 6f, -26f, p)
+        p.style = Paint.Style.FILL
+        c.restore()
+    }
+
+    /**
+     * A little elf facing us, feet at (x, y), about 130 units tall (about 160 wide with the sign) at scale [f]; [t] is the time in seconds
+     * (the sign waves). With [sign] it holds up a board and has two presents at its feet.
+     */
+    fun elf(c: Canvas, x: Float, y: Float, f: Float, t: Float, sign: Boolean) {
+        c.save(); c.translate(x, y); c.scale(f, f)
+        val skin = Color.rgb(244, 207, 164); val green = Color.rgb(47, 158, 86); val red = Color.rgb(216, 50, 59)
+        if (sign) { gift(c, -52f, 0f, 0.9f, Color.rgb(216, 50, 59)); gift(c, 54f, 0f, 0.8f, Color.rgb(58, 141, 222)) }
+        p.style = Paint.Style.FILL; p.color = Color.rgb(122, 74, 34)
+        path.reset(); path.moveTo(-16f, 0f); path.quadTo(-26f, -4f, -30f, -14f); path.quadTo(-22f, -12f, -14f, -16f); path.close(); c.drawPath(path, p)
+        path.reset(); path.moveTo(16f, 0f); path.quadTo(26f, -4f, 30f, -14f); path.quadTo(22f, -12f, 14f, -16f); path.close(); c.drawPath(path, p)
+        p.color = Color.WHITE; c.drawRect(-13f, -50f, -3f, -10f, p); c.drawRect(3f, -50f, 13f, -10f, p)
+        p.color = red
+        for (yy in intArrayOf(-42, -28, -14)) { c.drawRect(-13f, yy.toFloat(), -3f, yy + 6f, p); c.drawRect(3f, yy.toFloat(), 13f, yy + 6f, p) }
+        path.reset(); path.moveTo(-20f, -48f); path.lineTo(20f, -48f); path.lineTo(24f, -84f); path.lineTo(-24f, -84f); path.close()
+        p.color = green; c.drawPath(path, p)
+        p.color = Color.rgb(255, 216, 74); c.drawRect(-22f, -62f, 22f, -56f, p)
+        p.style = Paint.Style.STROKE; p.strokeWidth = 7f; p.strokeCap = Paint.Cap.ROUND; p.color = green
+        c.drawLine(-22f, -80f, -38f, -62f, p)
+        p.style = Paint.Style.FILL; p.color = skin; c.drawCircle(-38f, -62f, 4f, p)
+        if (sign) {
+            c.save(); c.rotate(14f * sin(t * 5f), 24f, -80f)
+            p.style = Paint.Style.STROKE; p.strokeWidth = 7f; p.color = green; c.drawLine(24f, -80f, 40f, -104f, p)
+            p.strokeWidth = 3f; p.color = Color.rgb(122, 74, 34); c.drawLine(40f, -104f, 70f, -136f, p)
+            p.style = Paint.Style.FILL; p.color = Color.WHITE; c.drawRoundRect(22f, -178f, 118f, -136f, 5f, 5f, p)
+            p.style = Paint.Style.STROKE; p.strokeWidth = 3f; p.color = red; c.drawRoundRect(25f, -175f, 115f, -139f, 4f, 4f, p)
+            p.style = Paint.Style.FILL
+            tp.color = red; tp.textSize = 15f; c.drawText("SLOW DOWN", 70f, -158f, tp)
+            tp.textSize = 10.5f; c.drawText("MERRY CHRISTMAS", 70f, -145f, tp)
+            p.color = skin; c.drawCircle(40f, -104f, 4f, p)
+            c.restore()
+        } else {
+            p.style = Paint.Style.STROKE; p.strokeWidth = 7f; p.color = green; c.drawLine(22f, -80f, 38f, -62f, p)
+            p.style = Paint.Style.FILL; p.color = skin; c.drawCircle(38f, -62f, 4f, p)
+        }
+        p.style = Paint.Style.FILL; p.color = skin; c.drawCircle(0f, -98f, 15f, p)
+        path.reset(); path.moveTo(-15f, -100f); path.lineTo(-25f, -106f); path.lineTo(-20f, -94f); path.close(); c.drawPath(path, p)
+        path.reset(); path.moveTo(15f, -100f); path.lineTo(25f, -106f); path.lineTo(20f, -94f); path.close(); c.drawPath(path, p)
+        path.reset(); path.moveTo(-17f, -104f); path.quadTo(0f, -128f, 17f, -104f); path.quadTo(0f, -112f, -17f, -104f); path.close()
+        p.color = red; c.drawPath(path, p)
+        path.reset(); path.moveTo(0f, -122f); path.quadTo(18f, -140f, 30f, -120f)
+        p.style = Paint.Style.STROKE; p.strokeWidth = 8f; c.drawPath(path, p)
+        p.style = Paint.Style.FILL; p.color = Color.rgb(255, 216, 74); c.drawCircle(31f, -118f, 4f, p)
+        p.color = Color.rgb(34, 34, 34); c.drawCircle(-5f, -99f, 2f, p); c.drawCircle(5f, -99f, 2f, p)
+        p.style = Paint.Style.STROKE; p.strokeWidth = 1.8f
+        path.reset(); path.moveTo(-7f, -92f); path.quadTo(0f, -85f, 7f, -92f); c.drawPath(path, p)
+        p.strokeWidth = 1.6f; c.drawLine(-9f, -104f, -4f, -102f, p); c.drawLine(9f, -104f, 4f, -102f, p)
+        p.style = Paint.Style.FILL
         c.restore()
     }
 
@@ -147,7 +215,8 @@ class Snow(private val n: Int) {
 class SeasonalTreeView(ctx: Context) : View(ctx) {
     override fun onDraw(c: Canvas) {
         val s = minOf(width, height) / 96f
-        Seasonal.tree(c, width / 2f, height * 0.5f, s, 12)
+        if (Seasonal.pending == 1) Seasonal.elf(c, width / 2f, height * 0.92f, minOf(width, height) / 175f, SystemClock.uptimeMillis() / 1000f, false)
+        else Seasonal.tree(c, width / 2f, height * 0.5f, s, 12)
         if (isShown) postInvalidateDelayed(60)
     }
 }
@@ -162,16 +231,28 @@ class SeasonalSceneView(ctx: Context) : View(ctx) {
         val w = width.toFloat(); val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
         val k = h / 400f
+        val t = SystemClock.uptimeMillis() / 1000f
         c.drawOval(w * 0.04f, h * 0.65f, w * 0.96f, h * 0.91f, ground)
-        var i = 0
-        while (i < trees.size) { Seasonal.tree(c, trees[i] * w, trees[i + 1] * h, trees[i + 2] * k, 8); i += 3 }
+        if (Seasonal.mode == 1) {
+            val cols = intArrayOf(Color.rgb(216, 50, 59), Color.rgb(58, 141, 222), Color.rgb(47, 158, 86), Color.rgb(255, 216, 74))
+            val gp = floatArrayOf(0.09f, 0.78f, 0.09f, 0.93f, 0.91f, 0.78f, 0.91f, 0.93f, 0.06f, 0.46f, 0.94f, 0.46f, 0.27f, 0.88f, 0.73f, 0.89f)
+            var q = 0
+            while (q < gp.size) { Seasonal.gift(c, gp[q] * w, gp[q + 1] * h, 2.2f * k, cols[(q / 2) % cols.size]); q += 2 }
+        } else {
+            var i = 0
+            while (i < trees.size) { Seasonal.tree(c, trees[i] * w, trees[i + 1] * h, trees[i + 2] * k, 8); i += 3 }
+        }
         // the ring of lights on the ground round the car
         val n = 40
         for (j in 0 until n) {
             val a = j * 2.0 * Math.PI / n
             Seasonal.bulb(c, w * 0.5f + (w * 0.25f * cos(a)).toFloat(), h * 0.60f + (h * 0.19f * sin(a)).toFloat(), 4.2f * k, j)
         }
-        Seasonal.sleigh(c, w * 0.5f, h * 0.26f, 1.3f * k)
+        if (Seasonal.mode == 1) {
+            // hops from side to side, waving the sign
+            val hop = Math.abs(sin(t * 4.4f)) * 7f * k
+            Seasonal.elf(c, w * 0.5f - 40f * k + w * 0.07f * sin(t * 2.2f), h * 0.40f - hop, k * 0.95f, t, true)
+        } else Seasonal.sleigh(c, w * 0.5f, h * 0.26f, 1.3f * k)
         snow.draw(c, w, h, 0f, resources.displayMetrics.density)
         postInvalidateDelayed(40)
     }
