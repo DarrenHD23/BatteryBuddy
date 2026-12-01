@@ -3021,8 +3021,10 @@ class MainActivity : Activity() {
                             sy += if (Math.abs(dt) <= Math.abs(db)) dt else db
                         }
                         // always leave a corner of the card on the screen
-                        sx = sx.coerceIn(root.left + keep - cardBox0.right, root.right - keep - cardBox0.left)
-                        sy = sy.coerceIn(root.top + keep - cardBox0.bottom, root.bottom - keep - cardBox0.top)
+                        // (a small card such as READY or a button is shorter than that, so at most half of it may leave the screen: it can reach the very top and the very edges)
+                        val keepX = Math.min(keep, cardBox0.width() * 0.5f); val keepY = Math.min(keep, cardBox0.height() * 0.5f)
+                        sx = sx.coerceIn(root.left + keepX - cardBox0.right, root.right - keepX - cardBox0.left)
+                        sy = sy.coerceIn(root.top + keepY - cardBox0.bottom, root.bottom - keepY - cardBox0.top)
                         v.translationX = cardStartTx + sx; v.translationY = cardStartTy + sy
                         if (::cardOverlay.isInitialized) cardOverlay.invalidate()
                         if (v === dashMid) carSectionMoved()
