@@ -1279,7 +1279,13 @@ object LayoutThumbs {
             p.style = Paint.Style.FILL
         }
         val W = w.toFloat(); val H = h.toFloat()
-        if (id == 2) {
+        if (id == 3) {
+            arc(W * 0.27f, H * 0.42f, H * 0.33f, false)
+            p.color = Color.parseColor("#2A3446"); c.drawRoundRect(RectF(W * 0.72f, H * 0.10f, W * 0.82f, H * 0.38f), 14f, 14f, p)
+            p.color = Color.parseColor("#C8161E"); c.drawRect(W * 0.73f, H * 0.34f, W * 0.81f, H * 0.35f, p)
+            box(W * 0.05f, H * 0.80f, W * 0.52f, H * 0.95f, 60); box(W * 0.56f, H * 0.80f, W * 0.95f, H * 0.95f, 60)
+            box(W * 0.60f, H * 0.52f, W * 0.94f, H * 0.74f, 50)
+        } else if (id == 2) {
             arc(W * 0.17f, H * 0.38f, H * 0.27f, false)
             arc(W * 0.83f, H * 0.38f, H * 0.27f, true)
             // car

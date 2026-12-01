@@ -1150,7 +1150,7 @@ class MainActivity : Activity() {
         box.add(TextView(this).apply { text = "Layout"; textSize = 14f; setTextColor(Color.parseColor("#B8C2D0")) }, 20)
         box.add(Button(this).apply {
             isAllCaps = false
-            text = "Layout: ${if (prefs().getInt("layout", 1) == 2) "Layout 2" else "Original"}   \u203A"
+            text = "Layout: ${when (prefs().getInt("layout", 1)) { 2 -> "Layout 2"; 3 -> "Layout 3"; else -> "Original" }}   \u203A"
             setOnClickListener { dialog.dismiss(); showLayoutPicker(true) }
         }, 6)
         box.add(TextView(this).apply { text = "Dashboard theme"; textSize = 14f; setTextColor(Color.parseColor("#B8C2D0")) }, 20)
@@ -1929,7 +1929,7 @@ class MainActivity : Activity() {
     /** Settings that belong to the car, the install or the user's data rather than to how the screen looks: a preset leaves them alone. */
     private val presetSkip = setOf("currentPreset", "startupPreset", "presets", "presetsL2", "presetsL1", "devToken", "betaOn", "betaUnlocked", "updDeferred", "source", "legacyCan", "canSafe", "testNoCan", "testNoReader", "testOldIds", "testCruise", "testChgB1", "testChgB2", "testTx610", "climateTx", "radioFavs", "reopenSettings", "reopenDash", "adasRestore", "adasOn", "spdAdjMph", "spdAdjKmh", "packKwh", "disclaimerOk", "disclaimerAt", "disclaimerVer", "carName", "carPaint", "carWheel", "solarDay", "solarDayMin", "solarDayMax", "lastDriveMode", "simSlider", "simSolarSlider", "presetAutoSave", "climLast")
 
-    private fun curLayout() = if (prefs().getInt("layout", 1) == 2) 2 else 1
+    private fun curLayout() = prefs().getInt("layout", 1).let { if (it == 2 || it == 3) it else 1 }
     /** One shared list of up to 6 presets, whichever layout saved them (older per-layout lists are merged in the first time). */
     private fun readPresets(): MutableList<Pair<String, org.json.JSONObject>> {
         val out = ArrayList<Pair<String, org.json.JSONObject>>()
@@ -2254,7 +2254,7 @@ class MainActivity : Activity() {
             override fun getItemId(position: Int) = position.toLong()
             override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup?): View {
                 val pr = list[position]
-                val lay = (pr.second.optJSONObject("layout")?.optInt("v", 0)?.takeIf { l -> l == 1 || l == 2 } ?: 2)
+                val lay = (pr.second.optJSONObject("layout")?.optInt("v", 0)?.takeIf { l -> l == 1 || l == 2 || l == 3 } ?: 2)
                 return LinearLayout(this@MainActivity).apply {
                     orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                     setPadding(dp(12), dp(8), dp(8), dp(8))
@@ -2372,6 +2372,7 @@ class MainActivity : Activity() {
         val items = listOf(
             Triple(1, "Original", "Gauges either side, trip information in the middle."),
             Triple(2, "Layout 2", "Car, compass and app shortcuts in the middle, speed limit sign by the speed gauge, battery bar under the power gauge. Used when the window is at least about 640 dp wide; narrower windows keep Original."),
+            Triple(3, "Layout 3", "One big gauge on the driver's side: speed in the middle, power around the rim with a needle and a colour sweep. The road and 3D car sit beside it, and the cards (trip, media, climate) can be moved and resized.")
         )
         for ((id, name, note) in items) {
             val sel = id == cur
@@ -3296,7 +3297,7 @@ class MainActivity : Activity() {
             if (show) { if (v.visibility != View.VISIBLE || v.alpha < 1f) { v.visibility = View.VISIBLE; v.animate().alpha(1f).setDuration(150).start() } }
             else if (v.visibility == View.VISIBLE) v.animate().alpha(0f).setDuration(150).withEndAction { v.visibility = View.INVISIBLE }.start()
         }
-        fade(dashSpeedGauge, !hide); fade(dashPowerGauge, !hide)
+        fade(dashSpeedGauge, !hide); fade(dashPowerGauge, !hide && prefs().getInt("layout", 1) != 3)
         fade(adasSpdBox, hide); fade(adasPwrBox, hide); fade(adasClockBox, hide); fade(adasTempBox, hide)
         // Layouts 1 and 2: with the clock in the middle, "Ready" (and the brake-light note under it) moves down to clear the clock and date
         val readyShift = if (hide && (l2Applied || l1cApplied) && adasClockBox.height > 0) (adasClockBox.height + dp(10)).toFloat() else 0f
@@ -3530,6 +3531,16 @@ class MainActivity : Activity() {
             dashSlot.translationX = sx - dashSlot.width / 2f
             dashSlot.translationY = (na[1] - r[1]) + adasSpdNum.height / 2f - (if (dashSign.height > 0) dashSign.height else dashSlot.height) / 2f
         }
+        if (dashSpeedGauge.combo && !(adasMode && prefs().getBoolean("adasHideGauges", false))) {
+            // Layout 3: the speed-limit sign sits inside the gauge, bottom right of the speed number (the cruise symbol is bottom left)
+            val sD = minOf(g.width, g.height) * g.scaleX
+            val want = sD * 0.17f
+            val sc = if (dashSlot.width > 0) (want / dashSlot.width).coerceIn(0.4f, 1.3f) else 1f
+            dashSlot.pivotX = dashSlot.width / 2f; dashSlot.pivotY = dashSlot.height / 2f
+            dashSlot.scaleX = sc; dashSlot.scaleY = sc
+            dashSlot.translationX = gcx + 0.075f * sD - dashSlot.width / 2f
+            dashSlot.translationY = gcy + 0.20f * sD - dashSlot.height / 2f
+        } else if (dashSlot.scaleX != 1f) { dashSlot.scaleX = 1f; dashSlot.scaleY = 1f }
         val u = carView.height * carView.scaleY / 162f
         val cxc = ca[0] - r[0] + carView.width * carView.scaleX / 2f
         // the light stays put when the car is nudged down; with the centred clock showing it is kept below the clock and date
@@ -4387,6 +4398,22 @@ class MainActivity : Activity() {
     private fun applyGaugeSides() {
         val speedLeft = prefs().getBoolean("speedLeft", false)
         val arcStyle = prefs().getString("arcStyle", "mirror")
+        if (prefs().getInt("layout", 1) == 3) {
+            // Layout 3: one gauge (speed in the middle, power around the rim) on the driver's side, the road and car beside it; the power gauge is not used
+            val rhd3 = prefs().getBoolean("rhd", false)
+            dashSpeedGauge.combo = true
+            dashPowerGauge.visibility = View.GONE
+            dashGaugeRow.removeAllViews()
+            val gp = LinearLayout.LayoutParams(0, -1, 1.05f)
+            val mp = LinearLayout.LayoutParams(0, -1, 0.95f)
+            val zp = LinearLayout.LayoutParams(0, -1, 0f)
+            if (rhd3) { dashGaugeRow.addView(dashPowerGauge, zp); dashGaugeRow.addView(dashMid, mp); dashGaugeRow.addView(dashSpeedGauge, gp) }
+            else { dashGaugeRow.addView(dashSpeedGauge, gp); dashGaugeRow.addView(dashMid, mp); dashGaugeRow.addView(dashPowerGauge, zp) }
+            dashSpeedGauge.invalidate()
+            return
+        }
+        dashSpeedGauge.combo = false
+        if (dashPowerGauge.visibility == View.GONE) dashPowerGauge.visibility = View.VISIBLE
         val leftG = if (speedLeft) dashSpeedGauge else dashPowerGauge
         val rightG = if (speedLeft) dashPowerGauge else dashSpeedGauge
         leftG.mirrored = arcStyle == "right"
@@ -4915,8 +4942,9 @@ class MainActivity : Activity() {
         val band = rowHdp / 2f - minOf(gaugeWdp, rowHdp) / 2f * 0.92f - 6f - up
         val clockH = if (l2) 26 else if (band >= 30f) band.toInt().coerceAtMost(110) else if (third) 24 else 0
         val rhd = prefs().getBoolean("rhd", false)
-        val l1c = !l2 && prefs().getBoolean("l1Car3d", false)
-        val key = "$l1c/$hDp/$narrow/$ti/$midLevel/$third/$half/$tall/$midRows/$clockH/${gaugeWdp.toInt()}/$ovL/$ovR/$edgeL/$edgeR/$up/$rhd/$hideBar/$hideTrip/${prefs().getBoolean("fullMedia", true)}/${prefs().getBoolean("iconBtns", false)}/${prefs().getBoolean("moreBtns", false)}/${showSkinBtn()}/$l2/${prefs().getBoolean("l2Climate", true)}"
+        val l3 = !l2 && prefs().getInt("layout", 1) == 3
+        val l1c = !l2 && (l3 || prefs().getBoolean("l1Car3d", false))
+        val key = "$l3/$l1c/$hDp/$narrow/$ti/$midLevel/$third/$half/$tall/$midRows/$clockH/${gaugeWdp.toInt()}/$ovL/$ovR/$edgeL/$edgeR/$up/$rhd/$hideBar/$hideTrip/${prefs().getBoolean("fullMedia", true)}/${prefs().getBoolean("iconBtns", false)}/${prefs().getBoolean("moreBtns", false)}/${showSkinBtn()}/$l2/${prefs().getBoolean("l2Climate", true)}"
         if (key == layoutKey) return
         layoutKey = key
         if (l2 != l2Applied || l1c != l1cApplied) { l2Applied = l2; l1cApplied = l1c; fillMid(l2); statusMode = null }
@@ -4943,6 +4971,14 @@ class MainActivity : Activity() {
         dashGaugeRow.clipChildren = false
         (dashGaugeRow.getChildAt(2).layoutParams as LinearLayout.LayoutParams).apply { leftMargin = -dp(ovR); rightMargin = dp(edgeR) }
         (dashGaugeRow.getChildAt(2).layoutParams as LinearLayout.LayoutParams).weight = gaugeWdp
+        if (l3) {
+            // Layout 3: the combined gauge takes a little over half the width, the road and car the rest
+            val rhd3 = prefs().getBoolean("rhd", false)
+            val gi = if (rhd3) 2 else 0; val zi = if (rhd3) 0 else 2
+            (dashGaugeRow.getChildAt(gi).layoutParams as LinearLayout.LayoutParams).apply { weight = 1.05f; leftMargin = 0; rightMargin = 0 }
+            (dashGaugeRow.getChildAt(1).layoutParams as LinearLayout.LayoutParams).apply { weight = 0.95f; leftMargin = 0; rightMargin = 0 }
+            (dashGaugeRow.getChildAt(zi).layoutParams as LinearLayout.LayoutParams).apply { weight = 0f; width = 0; leftMargin = 0; rightMargin = 0 }
+        }
         dashGaugeRow.requestLayout()
         dashClock.visibility = if (clockH > 0) View.VISIBLE else View.GONE
         dashClock.alignRight = rhd
@@ -6005,6 +6041,8 @@ class MainActivity : Activity() {
         dashSpeedGauge.refresh()
 
         val kw = s.packKw?.let { it * (if (prefs().getBoolean("flipPower", false)) -1 else 1) }
+        dashSpeedGauge.kwNow = kw?.toFloat()
+        dashSpeedGauge.kwText = kw?.let { String.format("%.0f", it) } ?: "--"
         dashPowerGauge.valueText = kw?.let { String.format("%.1f", it) } ?: "--"
         if (::adasPwrNum.isInitialized) { adasPwrNum.text = dashPowerGauge.valueText; adasPwrTitle.text = "POWER  kW" }
         dashPowerGauge.setFraction(kw?.let {
@@ -6019,6 +6057,7 @@ class MainActivity : Activity() {
         placeUpdateBtn()
         checkForUpdate(false)
         dashPowerGauge.refresh()
+        if (dashSpeedGauge.combo) dashSpeedGauge.refresh()
 
         dashBrake.visibility = if ((s.brakeBcm ?: s.brakeVcu ?: false) && !prefs().getBoolean(if (l2Applied) "hideBrakeNote" else "hideBrakeNote1", false)) View.VISIBLE else View.INVISIBLE
         updateDashTheme()
@@ -6456,6 +6495,13 @@ class MainActivity : Activity() {
         val g = dashSpeedGauge; val ga = IntArray(2); g.getLocationInWindow(ga)
         val diam = minOf(g.width, g.height) * g.scaleX
         val gcx = ga[0] - r[0] + g.width * g.scaleX / 2f; val gcy = ga[1] - r[1] + g.height * g.scaleY / 2f
+        if (g.combo) {
+            val sz3 = (diam * 0.10f).toInt().coerceIn(dp(22), dp(72))
+            size(sz3)
+            dashCruise.translationX = gcx - 0.075f * diam - sz3 / 2f
+            dashCruise.translationY = gcy + 0.155f * diam - 0.64f * sz3
+            return
+        }
         val sz = (diam * 0.152f).toInt().coerceIn(dp(24), dp(104))
         size(sz)
         val inward = if (gcx < dashRoot.width / 2f) 1f else -1f             // the sign is on this side of the number; the symbol is on the other
@@ -7281,6 +7327,121 @@ class ArcGaugeView(ctx: Context, var mirrored: Boolean, private val zeroFrac: Fl
 
     fun refresh() = invalidate()
 
+    /** Layout 3: one gauge. Speed in the middle, kW around the rim with a needle and a fading colour sweep behind it. */
+    var combo = false
+    var kwNow: Float? = null
+    var kwText = "--"
+    private val cp = Paint(Paint.ANTI_ALIAS_FLAG)
+    private fun cMix(a: Int, b: Int, t: Float): Int =
+        Color.rgb((Color.red(a) + (Color.red(b) - Color.red(a)) * t).toInt(), (Color.green(a) + (Color.green(b) - Color.green(a)) * t).toInt(), (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * t).toInt())
+    private fun comboColor(k: Float): Int {
+        if (k < 0f) return Color.rgb(46, 230, 107)
+        val st = floatArrayOf(0f, 50f, 100f, 150f, 200f, 240f)
+        val co = intArrayOf(Color.rgb(47, 107, 255), Color.rgb(38, 198, 218), Color.rgb(255, 214, 10), Color.rgb(255, 138, 31), Color.rgb(255, 59, 48), Color.rgb(255, 31, 75))
+        for (i in 1 until st.size) if (k <= st[i]) return cMix(co[i - 1], co[i], (k - st[i - 1]) / (st[i] - st[i - 1]))
+        return co[co.size - 1]
+    }
+    private fun drawCombo(c: Canvas, w: Float, h: Float) {
+        val s = minOf(w, h)
+        c.save()
+        c.translate((w - s) / 2f, (h - s) / 2f)
+        c.scale(s / 640f, s / 640f)
+        val kmin = -80f; val kmax = 240f; val a0 = -135f; val span = 270f
+        fun ang(k: Float) = a0 + (k - kmin) / (kmax - kmin) * span
+        fun px(r: Float, d: Float) = 320f + r * Math.sin(Math.toRadians(d.toDouble())).toFloat()
+        fun py(r: Float, d: Float) = 320f - r * Math.cos(Math.toRadians(d.toDouble())).toFloat()
+        val kw = (kwNow ?: 0f).coerceIn(kmin, kmax)
+        val have = kwNow != null
+        val glow = comboColor(if (kw < 0f) -1f else kw)
+        val ink = if (day) Color.parseColor("#14202E") else Color.parseColor("#F2F6FB")
+        val p = cp
+        p.shader = null; p.style = Paint.Style.FILL; p.strokeCap = Paint.Cap.BUTT; p.pathEffect = null
+        // soft glow behind the dial
+        p.shader = android.graphics.RadialGradient(320f, 320f, 300f, intArrayOf(Color.argb(if (have) 56 else 0, Color.red(glow), Color.green(glow), Color.blue(glow)), Color.argb(if (have) 56 else 0, Color.red(glow), Color.green(glow), Color.blue(glow)), Color.argb(0, Color.red(glow), Color.green(glow), Color.blue(glow))), floatArrayOf(0f, 0.45f, 1f), android.graphics.Shader.TileMode.CLAMP)
+        c.drawCircle(320f, 320f, 300f, p)
+        p.shader = null
+        // the track
+        p.style = Paint.Style.STROKE; p.strokeWidth = 12f; p.color = if (day) Color.argb(40, 20, 32, 46) else Color.argb(26, 255, 255, 255)
+        rect.set(320f - 244f, 320f - 244f, 320f + 244f, 320f + 244f)
+        c.drawArc(rect, a0 - 90f, span, false, p)
+        // the sweep: wedges from zero to the needle, fading toward the middle, with a solid colour on the rim
+        if (have) {
+            val lo = if (kw >= 0f) 0f else kw
+            val hi = if (kw >= 0f) kw else 0f
+            var k = lo
+            rect.set(320f - 250f, 320f - 250f, 320f + 250f, 320f + 250f)
+            val rim = RectF(320f - 244f, 320f - 244f, 320f + 244f, 320f + 244f)
+            while (k < hi - 0.01f) {
+                val k2 = minOf(hi, k + 4f)
+                val col = comboColor(if (kw < 0f) -1f else (k + k2) / 2f)
+                val r = Color.red(col); val g = Color.green(col); val b = Color.blue(col)
+                val d1 = ang(k); val d2 = ang(k2) + (if (k2 < hi) 0.4f else 0f)
+                p.style = Paint.Style.FILL
+                p.shader = android.graphics.RadialGradient(320f, 320f, 250f, intArrayOf(Color.argb(0, r, g, b), Color.argb(82, r, g, b), Color.argb(242, r, g, b)), floatArrayOf(0.58f, 0.74f, 0.99f), android.graphics.Shader.TileMode.CLAMP)
+                c.drawArc(rect, d1 - 90f, d2 - d1, true, p)
+                p.shader = null
+                p.style = Paint.Style.STROKE; p.strokeWidth = 12f; p.color = col
+                c.drawArc(rim, d1 - 90f, d2 - d1, false, p)
+                k = k2
+            }
+        }
+        // ticks and numbers
+        p.style = Paint.Style.STROKE; p.strokeCap = Paint.Cap.ROUND
+        var kt = kmin
+        while (kt <= kmax + 0.1f) {
+            val major = Math.round(kt) % 40 == 0
+            val lit = have && (if (kw >= 0f) (kt >= 0f && kt <= kw) else (kt <= 0f && kt >= kw))
+            val d = ang(kt)
+            p.strokeWidth = if (major) 3f else 1.6f
+            p.color = if (lit) comboColor(if (kt < 0f) -1f else kt) else if (day) Color.argb(100, 20, 32, 46) else Color.argb(97, 255, 255, 255)
+            c.drawLine(px(258f, d), py(258f, d), px(if (major) 276f else 267f, d), py(if (major) 276f else 267f, d), p)
+            kt += 10f
+        }
+        p.style = Paint.Style.FILL; p.textAlign = Paint.Align.CENTER; p.typeface = uprightMed; p.textSize = 17f; p.letterSpacing = 0f
+        var kl = kmin
+        while (kl <= kmax + 0.1f) {
+            val d = ang(kl)
+            p.color = if (kl < 0f) Color.parseColor("#7EF0A4") else if (day) Color.argb(200, 20, 32, 46) else Color.argb(200, 255, 255, 255)
+            c.drawText(Math.round(kl).toString(), px(298f, d), py(298f, d) + 6f, p)
+            kl += 40f
+        }
+        // the needle, with a soft halo
+        if (have) {
+            c.save()
+            c.rotate(ang(kw), 320f, 320f)
+            val nd = android.graphics.Path().apply { moveTo(320f, 70f); lineTo(327.5f, 160f); lineTo(312.5f, 160f); close() }
+            p.style = Paint.Style.STROKE; p.strokeJoin = Paint.Join.ROUND
+            p.strokeWidth = 16f; p.color = Color.argb(46, Color.red(glow), Color.green(glow), Color.blue(glow)); c.drawPath(nd, p)
+            p.strokeWidth = 7f; p.color = Color.argb(100, Color.red(glow), Color.green(glow), Color.blue(glow)); c.drawPath(nd, p)
+            p.style = Paint.Style.FILL; p.color = if (day) Color.parseColor("#14202E") else Color.WHITE; c.drawPath(nd, p)
+            c.restore()
+        }
+        // the disc in the middle
+        p.style = Paint.Style.FILL
+        p.shader = android.graphics.RadialGradient(320f, 300f, 160f, if (day) intArrayOf(Color.parseColor("#F4F8FD"), Color.parseColor("#D8E3F0")) else intArrayOf(Color.parseColor("#0D3A66"), Color.parseColor("#071F38")), floatArrayOf(0f, 1f), android.graphics.Shader.TileMode.CLAMP)
+        c.drawCircle(320f, 320f, 150f, p)
+        p.shader = null
+        p.style = Paint.Style.STROKE; p.strokeWidth = 2f; p.color = if (day) Color.argb(60, 20, 32, 46) else Color.argb(41, 255, 255, 255); c.drawCircle(320f, 320f, 150f, p)
+        p.strokeWidth = 1.5f; p.color = Color.argb(if (have) 90 else 0, Color.red(glow), Color.green(glow), Color.blue(glow)); c.drawCircle(320f, 320f, 143f, p)
+        drawHoldAndReady(c, 320f, 205f, 140f)
+        // speed
+        p.style = Paint.Style.FILL; p.textAlign = Paint.Align.CENTER; p.typeface = numTf()
+        if (overT > 0f) p.setShadowLayer(26f * overT, 0f, 0f, Color.argb((230 * overT).toInt(), 255, 30, 20))
+        p.color = overInk(ink); p.textSize = 116f; p.letterSpacing = -0.02f
+        val sw = p.measureText(valueText); if (sw > 250f) p.textSize = 116f * 250f / sw
+        c.drawText(valueText, 320f, 322f, p)
+        p.clearShadowLayer()
+        p.typeface = uprightMed; p.textSize = 19f; p.letterSpacing = 0.15f; p.color = if (day) Color.parseColor("#1F6FB0") else Color.parseColor("#8FD8FF")
+        c.drawText(unit.uppercase(), 320f, 360f, p)
+        // power
+        p.typeface = numTf(); p.textSize = 68f; p.letterSpacing = 0f; p.color = glow
+        c.drawText(kwText, 320f, 566f, p)
+        p.typeface = uprightMed; p.textSize = 17f; p.letterSpacing = 0.2f; p.color = if (day) Color.argb(200, 20, 32, 46) else Color.parseColor("#CFE8FF")
+        c.drawText(if (kw < 0f) "KW  \u00B7  REGEN" else "KW  \u00B7  POWER", 320f, 604f, p)
+        p.letterSpacing = 0f
+        c.restore()
+    }
+
     /** Draw with this skin instead of the current one (used for the previews in the skin picker). */
     var skinOverride: Int? = null
     private val upright = Typeface.create("sans-serif-light", Typeface.NORMAL)
@@ -7828,6 +7989,7 @@ class ArcGaugeView(ctx: Context, var mirrored: Boolean, private val zeroFrac: Fl
         val w = width.toFloat()
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
+        if (combo) { drawCombo(c, w, h); arcCanvas = null; return }
         val gs = look.gauge
         if (gs != 0) {
             when (gs) {
