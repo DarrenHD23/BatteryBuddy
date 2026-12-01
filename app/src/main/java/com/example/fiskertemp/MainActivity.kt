@@ -2710,7 +2710,7 @@ class MainActivity : Activity() {
     // ---------------------------------------------------------- movable cards (Trip Information, compass, media)
     // A long press on a card picks it up and it follows the finger; the grip in its bottom-right corner resizes it (the card scales, text and all).
     // Every layout (1 or 2) and window size (full, 2/3, 50/50, 1/3) keeps its own positions, as an offset in dp from where the layout puts the card and a scale.
-    private val GRID_DP = 24f                      // the snap grid shown while a card is held
+    private val GRID_DP = 12f                      // the snap grid shown while a card is held
     private var cardMode = 0                       // 0 idle, 1 waiting for the long press, 2 dragging, 3 resizing
     private var cardName = ""
     private var cardView: View? = null
@@ -2772,6 +2772,8 @@ class MainActivity : Activity() {
             if (::dashSpeedGauge.isInitialized && dashSpeedGauge.combo && !gauge3Closed()) l.add("gauge" to dashSpeedGauge)
             adasBar?.let { l.add("adasbtn" to it) }
             if (::dashReady.isInitialized) l.add("ready" to dashReady)
+            if (::dashClock.isInitialized) l.add("clock" to dashClock)
+            if (::dashMode.isInitialized) { (dashMode.parent as? ViewGroup)?.clipChildren = false; (dashMode.parent as? ViewGroup)?.clipToPadding = false; l.add("mode" to dashMode) }
         }
         if (l2Applied) {
             if (::leftPager.isInitialized) l.add("trip" to leftPager)
@@ -2805,6 +2807,8 @@ class MainActivity : Activity() {
         val a = IntArray(2); v.getLocationInWindow(a)
         out.set(a[0].toFloat(), a[1].toFloat(), a[0] + v.width * v.scaleX, a[1] + v.height * v.scaleY)
     }
+    /** Cards with no visible grip (hold to move only). */
+    private fun noGrip(v: View) = curLayout() == 3 && (v === adasBar || v === dashReady || v === dashClock || v === dashMode)
     private fun cardGrip(box: RectF) = RectF(box.right - dp(34), box.bottom - dp(34), box.right + dp(2), box.bottom + dp(2))
     private fun cardsAllowed() = dashShown && ::dashRoot.isInitialized && viewerLayer == null      // (also in the ADAS view: the cards still showing there can be moved and resized)
     /** Is the climate screen drawn over this card? (then its grip is not shown) */
@@ -2892,7 +2896,7 @@ class MainActivity : Activity() {
             val sizing = cardMode == 3 && cardView === v
             val gs = dp(GRID_DP.toInt()).toFloat()
             val closeR = if (curLayout() == 3 && (v === tripPanel || v === dashMid)) RectF(b.right - dp(36), b.top + dp(4), b.right - dp(6), b.top + dp(34)) else null
-            out.add(CardGripOverlay.Info(b, g, cardMode >= 2 && cardView === v, if (sizing) Math.max(1, Math.round((b.width()) / gs)) else 0, if (sizing) Math.max(1, Math.round((b.height()) / gs)) else 0, closeR))
+            out.add(CardGripOverlay.Info(b, g, cardMode >= 2 && cardView === v, if (sizing) Math.max(1, Math.round((b.width()) / gs)) else 0, if (sizing) Math.max(1, Math.round((b.height()) / gs)) else 0, closeR, noGrip(v)))
         }
         return out
     }
@@ -2969,7 +2973,7 @@ class MainActivity : Activity() {
                 // the grip resizes straight away
                 for ((name, v) in cards.asReversed()) {
                     cardScreenBox(v, b)
-                    if (cardGrip(b).contains(x, y)) {
+                    if (!noGrip(v) && cardGrip(b).contains(x, y)) {
                         cardMode = 3; cardName = name; cardView = v
                         cardStartS = v.scaleX; cardBox0.set(b); cardGrabX = x - b.right; cardGrabY = y - b.bottom
                         dashRoot.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
