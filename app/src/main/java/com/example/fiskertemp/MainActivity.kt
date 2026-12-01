@@ -3324,12 +3324,13 @@ class MainActivity : Activity() {
             if (!tripCustom && Math.abs(tripPanel.translationY - dy) > 1f) tripPanel.translationY = dy
             if (::chargeBar.isInitialized && Math.abs(chargeBar.translationY - dy) > 1f) chargeBar.translationY = dy
         }
-        // Layout 1, ADAS view off: the word Ready sits just under the clock at the top left
-        if (l1cApplied && !adasMode && dashReady.visibility == View.VISIBLE && dashReady.isShown && dashReady.width > 0 && ::dashClock.isInitialized && dashClock.isShown && dashClock.width > 0) {
-            val cp = IntArray(2); dashClock.getLocationInWindow(cp)
+        // Layout 1, ADAS view off: the word Ready sits at the very top, in the middle of the screen (a little smaller; the light is kept clear of it)
+        if (l1cApplied && !adasMode && dashReady.visibility == View.VISIBLE && dashReady.isShown && dashReady.width > 0 && dashRoot.width > 0) {
+            if (dashReady.textSize > 13f * resources.displayMetrics.scaledDensity + 0.5f) dashReady.textSize = 13f
+            val ra0 = IntArray(2); dashRoot.getLocationInWindow(ra0)
             val rp = IntArray(2); dashReady.getLocationInWindow(rp)
-            val dy = (cp[1] + dashClock.height + dp(2)) - (rp[1] - dashReady.translationY)
-            val dx = (cp[0] + dashClock.width / 2f) - (rp[0] - dashReady.translationX + dashReady.width / 2f)
+            val dy = (ra0[1] + dp(2)) - (rp[1] - dashReady.translationY)
+            val dx = (ra0[0] + dashRoot.width / 2f) - (rp[0] - dashReady.translationX + dashReady.width / 2f)
             if (Math.abs(dashReady.translationY - dy) > 1f) dashReady.translationY = dy
             if (Math.abs(dashReady.translationX - dx) > 1f) dashReady.translationX = dx
         } else if (dashReady.translationX != 0f) dashReady.translationX = 0f
@@ -3535,6 +3536,8 @@ class MainActivity : Activity() {
         // ADAS view with the centred clock: the word Ready sits under the clock, so the light goes below the word as well
         val rdyBottom = if (adasClockBottom() > 0f && dashReady.visibility == View.VISIBLE && dashReady.isShown && dashReady.height > 0) { val q = IntArray(2); dashReady.getLocationInWindow(q); (q[1] - r[1] + dashReady.height + dp(4)).toFloat() } else 0f
         var lightY = maxOf(ca[1] - r[1] - carView.translationY + 11f * u - dashLight.height, adasClockBottom().let { if (it > 0f) it + dp(6) else 0f }, rdyBottom)
+        // Layout 1, ADAS view off: the word Ready is at the very top in the middle, so the light stays below it
+        if (l1cApplied && !adasMode && dashReady.visibility == View.VISIBLE && dashReady.height > 0) lightY = maxOf(lightY, dp(2) + dashReady.height + dp(4).toFloat())
         if (adasMode && adasLowOn) lightY = adasZoneTop + dp(6)      // the car is down under the media player: the light goes with the road, at the top of it
         if (l2Applied && ::testBtn.isInitialized && testBtn.width > 0) {
             // Layout 2: the traffic light sits directly right of the Test button, its top edge level with the button's top edge, its distance under it
@@ -5341,7 +5344,7 @@ class MainActivity : Activity() {
             climateBtn.typeface = mediaBtn.typeface; climateBtn.letterSpacing = mediaBtn.letterSpacing; climateBtn.setIncludeFontPadding(mediaBtn.includeFontPadding)
         }
         if (!l1c && !l2) (dashLight.layoutParams as FrameLayout.LayoutParams).apply { width = dp(if (midLevel == 2) 22 else if (short) 26 else 42); height = dp(if (midLevel == 2) 46 else if (short) 56 else 88) }
-        dashReady.textSize = if (midLevel == 2 || (midLevel == 1 && brakeUnder)) 11f else if (midLevel == 1) 12f else 15f
+        dashReady.textSize = if (midLevel == 2 || (midLevel == 1 && brakeUnder)) 11f else if (midLevel == 1) 12f else if (l1cApplied && !adasMode) 13f else 15f
         dashReady.letterSpacing = if (midLevel == 1 && brakeUnder && !readyUnderPanel) 0.06f else 0.18f
         // in a short window the gauges reach the top corners, so the mode badge gets its own strip above them
         dashMode.textSize = if (short) 9f else 11f
