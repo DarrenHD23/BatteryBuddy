@@ -7912,7 +7912,7 @@ class ArcGaugeView(ctx: Context, var mirrored: Boolean, private val zeroFrac: Fl
         p.style = Paint.Style.FILL; p.textAlign = Paint.Align.CENTER; p.typeface = numTf()
         if (overT > 0f) p.setShadowLayer(26f * overT, 0f, 0f, Color.argb((230 * overT).toInt(), 255, 30, 20))
         p.color = overInk(ink); p.textSize = 116f; p.letterSpacing = -0.02f
-        val ctrText = if (swap) (if (kwNow != null) kwText else "--") else valueText
+        val ctrText = if (swap) (kwNow?.let { String.format("%.1f", it) } ?: "--") else valueText
         val sw = p.measureText(ctrText); if (sw > 250f) p.textSize = 116f * 250f / sw
         val nb = android.graphics.Rect(); p.getTextBounds(ctrText, 0, ctrText.length, nb)
         val nBase = 320f - (nb.top + nb.bottom) / 2f            // the digits' own middle sits on the middle of the disc
