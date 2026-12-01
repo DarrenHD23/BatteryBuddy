@@ -6350,8 +6350,25 @@ class MainActivity : Activity() {
             if (e != null) {
                 val q = IntArray(2); roadView.getLocationInWindow(q)
                 val ox = (q[0] - ra[0]).toFloat()
-                dashTurnL.translationX = ox + e[0] - dp(8) - aw; dashTurnL.translationY = dp(8).toFloat()
-                dashTurnR.translationX = ox + e[1] + dp(8); dashTurnR.translationY = dp(8).toFloat()
+                var lx = ox + e[0] - dp(8) - aw; var rx = ox + e[1] + dp(8)
+                if (!l2Applied) {
+                    // Layout 1: if an arrow would sit on the ADAS View button, both arrows move in toward the centre by the same amount until it clears
+                    val bar = adasBar
+                    if (bar != null && bar.isShown && bar.width > 0) {
+                        val ba = IntArray(2); bar.getLocationInWindow(ba)
+                        val bl = (ba[0] - ra[0]).toFloat(); val br = bl + bar.width
+                        val bt = (ba[1] - ra[1]).toFloat(); val bb = bt + bar.height
+                        if (bb > dp(8) && bt < dp(8) + ah) {
+                            var sh = 0f
+                            if (br > lx - dp(4) && bl < lx + aw + dp(4)) sh = maxOf(sh, br + dp(8) - lx)
+                            if (br > rx - dp(4) && bl < rx + aw + dp(4)) sh = maxOf(sh, rx + aw + dp(8) - bl)
+                            sh = sh.coerceAtMost(maxOf(0f, (rx - lx - aw) / 2f - dp(6)))
+                            lx += sh; rx -= sh
+                        }
+                    }
+                }
+                dashTurnL.translationX = lx; dashTurnL.translationY = dp(8).toFloat()
+                dashTurnR.translationX = rx; dashTurnR.translationY = dp(8).toFloat()
                 return
             }
         }
