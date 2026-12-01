@@ -1871,7 +1871,6 @@ class MainActivity : Activity() {
 
     /** Layout 2 takes the middle column and the corners over; Original puts everything back where it was. */
     private var l3Applied = false
-    private var lastTripDiag = ""
     private fun fillMid(l2: Boolean) {
         for (v in listOf<View>(dashReady, dashSlot, dashCruise, dashLightDist, dashBrake, tripSpacer, tripPanel, chargeBar, l2Mid, carView, dashTurnL, dashTurnR, dashLight, mediaBtn, climateBtn, l2FlyBtn)) (v.parent as? ViewGroup)?.removeView(v)
         for (v in listOf<View>(dashSlot, dashLight, dashLightDist, carView)) { v.translationX = 0f; v.translationY = 0f }
@@ -2938,7 +2937,6 @@ class MainActivity : Activity() {
                     if (r < m || l > par.width - m || bt < m || t > par.height - m) {
                         prefs().edit().remove(cardKey(name)).apply(); st = null
                         v.translationX = 0f; v.translationY = 0f; v.scaleX = 1f; v.scaleY = 1f
-                        EventLog.add("Card '$name' had a saved position off the screen; put back")
                     }
                 }
             }
@@ -3900,11 +3898,6 @@ class MainActivity : Activity() {
         if (!(l1cApplied || l2Applied) || !::dashSlot.isInitialized || !::carView.isInitialized || !::dashSpeedGauge.isInitialized) return
         placeAdasBar(root)
         carView.translationY = (if (l1cApplied || l2Applied) dp(14).toFloat() else 0f) + adasDy        // Layouts 1 and 2: the car sits 14 dp lower (and lower still in the ADAS view)
-        if (curLayout() == 3) {
-            // (diagnostic: written to the event log whenever the trip card's state changes)
-            val st = "vis=${tripPanel.visibility} alpha=${tripPanel.alpha} shown=${tripPanel.isShown} parentOk=${tripPanel.parent === root} size=${tripPanel.width}x${tripPanel.height} pos=${tripPanel.translationX.toInt()},${tripPanel.translationY.toInt()} scale=${tripPanel.scaleX} custom=${cardHasCustom(tripPanel)} hideTrip=${prefs().getBoolean("hideTrip", false)} mid=${dashMid.left},${dashMid.top} ${dashMid.width}x${dashMid.height} spacer=${tripSpacer.top} spacerParentOk=${tripSpacer.parent === dashMid} root=${root.width}x${root.height}"
-            if (st != lastTripDiag) { lastTripDiag = st; EventLog.add("Layout 3 trip card: $st") }
-        }
         if (curLayout() == 3 && tripPanel.parent === root && dashMid.width > 0 && tripSpacer.parent === dashMid) {
             // Layout 3: the trip card's own place is under the car, in the room the spacer keeps (worked out from the layout, so it stays put when the road column is moved)
             val gx = dashGaugeRow.left + dashMid.left
