@@ -444,6 +444,9 @@ class RoadView(ctx: Context) : View(ctx) {
     var car: View? = null
     /** Layout 3: the road column's own scale, and where the car view would be unmoved (window pixels), so everything drawn here stays glued to the car while the turn arrows do not follow it. */
     var extraScale: () -> Float = { 1f }
+    /** Layout 3: the road narrows 20% less toward the horizon (true width factor w -> 1 - 0.8 * (1 - w)). */
+    var softNarrow: () -> Boolean = { false }
+    private fun soft(w: Float): Float = if (softNarrow()) 1f - 0.8f * (1f - w) else w
     var unmoved: (() -> FloatArray?)? = null
     /** ADAS view, car moved down under the media player: nothing (road, lines, cars) is drawn above this y. */
     var clipTop = 0f
@@ -612,10 +615,10 @@ class RoadView(ctx: Context) : View(ctx) {
     private var extNow = 0f; private var adasNow = 0f
     /** The road-width factor a car at depth factor [s] / screen y sees: the perspective one, or in the ADAS view the wider straight taper the road is drawn with (so far cars are not tiny between the lines); fades in from 6 m to 20 m so near cars keep their size. */
     private fun adasSize(s: Float, y: Float, gap: Float): Float {
-        if (adasNow <= 0f) return s
+        if (adasNow <= 0f) return soft(s)
         val w = (1f - 0.6f * (162f - y) / (162f + extNow)).coerceIn(0.4f, 1f)
         val b = ((gap - 6f) / 14f).coerceIn(0f, 1f)
-        return s + (Math.max(w, s) - s) * adasNow * b
+        return soft(s + (Math.max(w, s) - s) * adasNow * b)
     }
     private var bendFn: (Float) -> Float = { 0f }
 
@@ -957,8 +960,8 @@ class RoadView(ctx: Context) : View(ctx) {
         fun sh(y: Float): Float { if (y >= bendFrom || ltot <= 1f) return 0f; val t = (bendFrom - y) / ltot; return bendA * t * t }
         path.reset()
         val steps = 24
-        for (i in 0..steps) { val y = yTop + (hh - yTop) * i / steps; val sv = Math.max(smin + y * (1f - smin) / hh, sTop).let { val w0 = it + (adasW(y) - it) * adasE; w0 + (1f - w0) * par }; val x = cx - half * sv + sh(y); if (i == 0) path.moveTo(x, y) else path.lineTo(x, y) }
-        for (i in steps downTo 0) { val y = yTop + (hh - yTop) * i / steps; val sv = Math.max(smin + y * (1f - smin) / hh, sTop).let { val w0 = it + (adasW(y) - it) * adasE; w0 + (1f - w0) * par }; path.lineTo(cx + half * sv + sh(y), y) }
+        for (i in 0..steps) { val y = yTop + (hh - yTop) * i / steps; val sv = soft(Math.max(smin + y * (1f - smin) / hh, sTop)).let { val w0 = it + (adasW(y) - it) * adasE; w0 + (1f - w0) * par }; val x = cx - half * sv + sh(y); if (i == 0) path.moveTo(x, y) else path.lineTo(x, y) }
+        for (i in steps downTo 0) { val y = yTop + (hh - yTop) * i / steps; val sv = soft(Math.max(smin + y * (1f - smin) / hh, sTop)).let { val w0 = it + (adasW(y) - it) * adasE; w0 + (1f - w0) * par }; path.lineTo(cx + half * sv + sh(y), y) }
         path.close()
         p.shader = LinearGradient(0f, yTop, 0f, 0f, Color.argb(20, 200, 206, 216), Color.argb(48, 200, 206, 216), Shader.TileMode.CLAMP)
         p.color = Color.WHITE
@@ -980,7 +983,7 @@ class RoadView(ctx: Context) : View(ctx) {
                 y1 += ((hh - (z1 - 1f) * 150f) - y1) * dpar; y2 += ((hh - (z2 - 1f) * 150f) - y2) * dpar
                 y1 = Math.max(y1, yTop); y2 = Math.max(y2, yTop)
                 if (y1 - y2 < 0.3f) continue
-                val f1 = s1 + (adasW(y1) - s1) * adasE; val f2 = s2 + (adasW(y2) - s2) * adasE; val e1 = f1 + (1f - f1) * par; val e2 = f2 + (1f - f2) * par
+                val f1 = soft(s1) + (adasW(y1) - soft(s1)) * adasE; val f2 = soft(s2) + (adasW(y2) - soft(s2)) * adasE; val e1 = f1 + (1f - f1) * par; val e2 = f2 + (1f - f2) * par
                 val w1 = 3.4f * e1; val w2 = 3.4f * e2
                 val x1 = cx + side * half * e1 + sh(y1); val x2 = cx + side * half * e2 + sh(y2)
                 val fade = if (yTop < 0f) 0.3f + 0.7f * (((y1 + y2) / 2f - yTop) / (-yTop)).coerceIn(0f, 1f) else 1f
@@ -996,7 +999,7 @@ class RoadView(ctx: Context) : View(ctx) {
         if (cruiseA > 0.01f) {
             // the strip is our own car's width at the start (about 90 of the 172 road units), narrowing with the road, on the lane centre, from under the car to the top of the road; it follows the same bend and perspective as the road
             val y0 = 30f      // the car's nose (it is drawn over the strip), so the strip comes out from the front of the car whatever the view
-            fun sw(y: Float): Float { val sv0 = Math.max(smin + y * (1f - smin) / hh, sTop); val w0 = sv0 + (adasW(y) - sv0) * adasE; return w0 + (1f - w0) * par }
+            fun sw(y: Float): Float { val sv0 = soft(Math.max(smin + y * (1f - smin) / hh, sTop)); val w0 = sv0 + (adasW(y) - sv0) * adasE; return w0 + (1f - w0) * par }
             val n = 24; val hw = 44f
             path.reset()
             for (i in 0..n) { val y = y0 + (yTop - y0) * i / n; val x = cx - hw * sw(y) + sh(y); if (i == 0) path.moveTo(x, y) else path.lineTo(x, y) }

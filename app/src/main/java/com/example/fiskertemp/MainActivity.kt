@@ -4333,7 +4333,7 @@ class MainActivity : Activity() {
         val f = FrameLayout(this)
         f.visibility = View.GONE
         f.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Skins.look.bgTop, Skins.look.bgBottom))
-        roadView = RoadView(this).apply { visibility = View.GONE; onCurve = { b -> car3d?.setSteer(b) }; extraScale = { road3Scale() }; unmoved = { unmovedCarWin() } }        // Layout 2: the road, behind everything
+        roadView = RoadView(this).apply { visibility = View.GONE; onCurve = { b -> car3d?.setSteer(b) }; extraScale = { road3Scale() }; softNarrow = { curLayout() == 3 }; unmoved = { unmovedCarWin() } }        // Layout 2: the road, behind everything
         f.addView(roadView, FrameLayout.LayoutParams(-1, -1))
         val blue = Color.parseColor("#1E90FF")
         val violet = Color.parseColor("#8E5CFF")
