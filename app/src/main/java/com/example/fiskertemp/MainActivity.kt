@@ -6351,8 +6351,8 @@ class MainActivity : Activity() {
                 val q = IntArray(2); roadView.getLocationInWindow(q)
                 val ox = (q[0] - ra[0]).toFloat()
                 var lx = ox + e[0] - dp(8) - aw; var rx = ox + e[1] + dp(8)
-                if (!l2Applied) {
-                    // Layout 1: if an arrow would sit on the ADAS View button, both arrows move in toward the centre by the same amount until it clears
+                run {
+                    // Layouts 1 and 2: if an arrow would sit on the ADAS View button, both arrows move in toward the centre by the same amount until it clears
                     val bar = adasBar
                     if (bar != null && bar.isShown && bar.width > 0) {
                         val ba = IntArray(2); bar.getLocationInWindow(ba)
