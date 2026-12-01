@@ -6376,24 +6376,15 @@ class MainActivity : Activity() {
             // Layout 1, ADAS view on: the arrows go to the top corners, as in Layout 2 (right one just before the drive-mode tag, left one the same distance in from the other corner)
             val q = IntArray(2); dashMode.getLocationInWindow(q)
             val mx = (q[0] - ra[0]).toFloat(); val my = q[1] - ra[1] + dashMode.height / 2f - ah / 2f
-            // both arrows the same distance in from their screen edges: far enough in to clear the ADAS View button and the drive-mode tag
+            // both arrows the same distance in from their screen edges
             fun reach(v: View?): Float {
                 if (v == null || !v.isShown || v.width <= 0) return 0f
                 val a = IntArray(2); v.getLocationInWindow(a)
                 val l = (a[0] - ra[0]).toFloat(); val r = l + v.width
                 return if ((l + r) / 2f < dashRoot.width / 2f) r else dashRoot.width - l
             }
-            // the clock (the width of its text only, and only if it is at the arrows' height)
-            var clockReach = 0f
-            if (::dashClock.isInitialized && dashClock.isShown && dashClock.width > 0 && dashClock.alpha > 0.1f) {
-                val ca = IntArray(2); dashClock.getLocationInWindow(ca)
-                val ct = (ca[1] - ra[1]).toFloat()
-                if (ct < my + ah && ct + dashClock.height > my) {
-                    val clp = dashClock.layoutParams as FrameLayout.LayoutParams
-                    clockReach = (if (dashClock.alignRight) clp.rightMargin else clp.leftMargin) + dashClock.textW + dp(10)
-                }
-            }
-            val d = maxOf(dp(51).toFloat(), reach(adasBar) + dp(10), reach(dashMode) + dp(10), clockReach)
+            // right next to the drive-mode tag on its side, and the same distance in from the other edge (close to that corner)
+            val d = maxOf(dp(10).toFloat(), reach(dashMode) + dp(4))
             dashTurnL.translationX = d; dashTurnR.translationX = dashRoot.width - d - aw
             dashTurnL.translationY = my; dashTurnR.translationY = my
             return
