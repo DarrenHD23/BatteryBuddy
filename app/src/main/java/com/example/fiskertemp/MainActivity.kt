@@ -2745,7 +2745,7 @@ class MainActivity : Activity() {
     /** The car section was moved or resized: the road, sensors and 3D car follow it straight away (the turn signals and the light do not). */
     /** Layout 1 and 3: the word Ready at the very top, in the middle of the screen. In Layout 3 it sits inside the road column, so it is counter-scaled and shifted to stay put when that column is moved or resized. */
     private fun placeReadyTop() {
-        if (curLayout() == 3) return      // Layout 3: READY lives in the screen's own top centre (and can be moved by hand)
+        if (curLayout() == 3 || cardHasCustom(dashReady) || (cardMode >= 2 && cardView === dashReady)) return      // Layout 3: READY lives in the screen's own top centre; a hand-placed READY stays where it was put
         if (!(l1cApplied && !adasMode) || dashReady.width <= 0 || dashRoot.width <= 0 || !dashReady.isShown) return
         val sc = if (dashReady.parent === dashMid) road3Scale() else 1f
         dashReady.pivotX = dashReady.width / 2f; dashReady.pivotY = dashReady.height / 2f
@@ -2774,10 +2774,10 @@ class MainActivity : Activity() {
             // Layout 3: the whole road and car column and the combined gauge move and resize like the cards (listed first, so the cards over them are picked first)
             if (::dashMid.isInitialized && !road3Closed()) l.add("road" to dashMid)
             if (::dashSpeedGauge.isInitialized && dashSpeedGauge.combo && !gauge3Closed()) l.add("gauge" to dashSpeedGauge)
-            adasBar?.let { l.add("adasbtn" to it) }
-            if (::dashReady.isInitialized) l.add("ready" to dashReady)
-            if (::dashClock.isInitialized) l.add("clock" to dashClock)
-            if (::dashMode.isInitialized) { (dashMode.parent as? ViewGroup)?.clipChildren = false; (dashMode.parent as? ViewGroup)?.clipToPadding = false; l.add("mode" to dashMode) }
+        } else {
+            // Layouts 1 and 2: the gauges can be picked up too (listed first: the cards and small items over them are picked first)
+            if (::dashSpeedGauge.isInitialized) l.add("gaugeS" to dashSpeedGauge)
+            if (::dashPowerGauge.isInitialized && dashPowerGauge.visibility == View.VISIBLE) l.add("gaugeP" to dashPowerGauge)
         }
         if (l2Applied) {
             if (::leftPager.isInitialized) l.add("trip" to leftPager)
@@ -2786,8 +2786,25 @@ class MainActivity : Activity() {
         if (::mediaCard.isInitialized) l.add("media" to mediaCard)
         if (::climateView.isInitialized) l.add("climate" to climateView)      // last: it is on top, so it is picked first
         if (::mediaPopup.isInitialized) l.add("popup" to mediaPopup)       // the small Media pop-up card (split screen)
+        // every small element on the screen: hold to select, then drag (listed last, so they are picked before the cards behind them)
+        if (::dashClock.isInitialized) l.add("clock" to dashClock)
+        if (::dashHeading.isInitialized) { (dashHeading.parent as? ViewGroup)?.clipChildren = false; (dashHeading.parent as? ViewGroup)?.clipToPadding = false; l.add("heading" to dashHeading) }
+        if (::dashMode.isInitialized) l.add("mode" to dashMode)
+        if (::dashReady.isInitialized) l.add("ready" to dashReady)
+        if (::dashBrake.isInitialized) l.add("brake" to dashBrake)
+        if (::chargeBar.isInitialized) l.add("charge" to chargeBar)
+        if (::mediaBtn.isInitialized) l.add("mediaBtn" to mediaBtn)
+        if (::climateBtn.isInitialized) l.add("climBtn" to climateBtn)
+        if (::l2FlyBtn.isInitialized) l.add("flyBtn" to l2FlyBtn)
+        if (::testBtn.isInitialized) l.add("testBtn" to testBtn)
+        adasBar?.let { l.add("adasbtn" to it) }
         return l
     }
+    /** Elements the layout code places itself: until they have been moved by hand it leaves them alone; a hand-placed one is put back to the layout's own place when its saved position goes. */
+    private val cardCustomApplied = HashSet<View>()
+    private fun autoPlaced(v: View) = v === adasBar || v === dashClock || v === dashHeading || v === dashMode || v === dashReady || v === dashBrake ||
+        (::chargeBar.isInitialized && v === chargeBar) || (::mediaBtn.isInitialized && v === mediaBtn) || (::climateBtn.isInitialized && v === climateBtn) || (::l2FlyBtn.isInitialized && v === l2FlyBtn) ||
+        (::testBtn.isInitialized && v === testBtn) || (::dashSpeedGauge.isInitialized && v === dashSpeedGauge && !dashSpeedGauge.combo) || (::dashPowerGauge.isInitialized && v === dashPowerGauge)
     private fun cardCls(): String {
         val fr = try {
             if (android.os.Build.VERSION.SDK_INT >= 30) windowManager.currentWindowMetrics.bounds.height().toFloat() / windowManager.maximumWindowMetrics.bounds.height() else 1f
@@ -2817,9 +2834,9 @@ class MainActivity : Activity() {
         }
     }
     /** Cards with no visible grip (hold to move only). */
-    private fun noGrip(v: View) = curLayout() == 3 && (v === adasBar || v === dashReady || v === dashClock || v === dashMode || v === dashMid || (::dashSpeedGauge.isInitialized && v === dashSpeedGauge))      // the grip is drawn only while the card is held
+    private fun noGrip(v: View) = autoPlaced(v) || (curLayout() == 3 && (v === dashMid || (::dashSpeedGauge.isInitialized && v === dashSpeedGauge)))      // the grip is drawn only while the item is selected
     /** The small items that cannot be resized at all (their grip area does nothing). */
-    private fun noResize(v: View) = curLayout() == 3 && (v === adasBar || v === dashReady || v === dashMode)
+    private fun noResize(v: View) = autoPlaced(v) && v !== dashClock && !(::dashSpeedGauge.isInitialized && v === dashSpeedGauge) && !(::dashPowerGauge.isInitialized && v === dashPowerGauge)
     private fun cardGrip(box: RectF) = RectF(box.right - dp(34), box.bottom - dp(34), box.right + dp(2), box.bottom + dp(2))
     private fun cardsAllowed() = dashShown && ::dashRoot.isInitialized && viewerLayer == null      // (also in the ADAS view: the cards still showing there can be moved and resized)
     /** Is the climate screen drawn over this card? (then its grip is not shown) */
@@ -2835,9 +2852,10 @@ class MainActivity : Activity() {
     private fun applyCards() {
         if (!::dashRoot.isInitialized || cardMode >= 2) return
         val d = resources.displayMetrics.density
+        var needRelayout = false
         for ((name, v) in movableCards()) {
             val st = readCard(name)
-            v.pivotX = 0f; v.pivotY = 0f
+            if (!(autoPlaced(v) && st == null)) { v.pivotX = 0f; v.pivotY = 0f }
             if (v === climateView) {
                 val lp = v.layoutParams as? FrameLayout.LayoutParams
                 if (st != null && st.size == 5 && lp != null) {
@@ -2855,13 +2873,15 @@ class MainActivity : Activity() {
                     mediaSizedByUs = true
                 } else if (mediaSizedByUs) { mediaSizedByUs = false; relayoutDash() }       // the layout puts its own size back
             }
-            if (v === adasBar) {
-                // the ADAS View button places itself (placeAdasBar) until it has been moved
+            if (autoPlaced(v)) {
                 if (st != null) {
                     if (v.scaleX != st[2]) { v.scaleX = st[2]; v.scaleY = st[2] }
                     if (Math.abs(v.translationX - st[0] * d) > 0.5f) v.translationX = st[0] * d
                     if (Math.abs(v.translationY - st[1] * d) > 0.5f) v.translationY = st[1] * d
-                } else { if (v.scaleX != 1f) { v.scaleX = 1f; v.scaleY = 1f }; if (v.translationY != 0f) v.translationY = 0f }
+                    cardCustomApplied.add(v)
+                } else if (cardCustomApplied.remove(v)) {
+                    v.scaleX = 1f; v.scaleY = 1f; v.translationX = 0f; v.translationY = 0f; needRelayout = true
+                }
                 continue
             }
             if (v === tripPanel) {
@@ -2889,6 +2909,7 @@ class MainActivity : Activity() {
             }
         }
         if (curLayout() == 3) carSectionMoved()
+        if (needRelayout) ui.post { relayoutDash() }
         if (::cardOverlay.isInitialized) { val par = cardOverlay.parent as? ViewGroup; if (par != null && par.getChildAt(par.childCount - 1) !== cardOverlay) cardOverlay.bringToFront(); cardOverlay.invalidate() }
     }
     private fun cardHasCustom(v: View): Boolean {
@@ -3101,7 +3122,7 @@ class MainActivity : Activity() {
                 val heldView = cardView
                 val moved = cardSized || (heldView != null && (Math.abs(heldView.translationX - cardStartTx) > 1f || Math.abs(heldView.translationY - cardStartTy) > 1f))
                 val wasSel = cardSel === heldView
-                cardEnd(ev.actionMasked == android.view.MotionEvent.ACTION_UP)
+                cardEnd(ev.actionMasked == android.view.MotionEvent.ACTION_UP && (moved || was == 3))
                 // held and let go without moving: selected (a second tap on a selected card unselects it); moved or resized: unselected
                 cardSel = if (was == 2 && !moved && !wasSel && heldView != null && ev.actionMasked == android.view.MotionEvent.ACTION_UP) heldView else null
                 if (::cardOverlay.isInitialized) cardOverlay.invalidate()
@@ -3405,7 +3426,7 @@ class MainActivity : Activity() {
         b.visibility = if (show) View.VISIBLE else View.GONE
         if (!show) return
         b.text = if (adasMode) "ADAS View On" else "ADAS View Off"
-        if (curLayout() == 3 && cardHasCustom(b)) { b.pivotX = 0f; b.pivotY = 0f; b.bringToFront(); return }      // moved by hand: it stays where it was put
+        if (cardHasCustom(b)) { b.pivotX = 0f; b.pivotY = 0f; b.bringToFront(); return }      // moved by hand: it stays where it was put
         val r = IntArray(2); val ma = IntArray(2)
         root.getLocationInWindow(r); dashMid.getLocationInWindow(ma)
         if (curLayout() == 3) ma[0] = (ma[0] - dashMid.translationX).toInt()      // Layout 3: the button stays put when the road column is moved or resized
@@ -3435,7 +3456,7 @@ class MainActivity : Activity() {
         fade(adasSpdBox, hide); fade(adasPwrBox, hide); fade(adasClockBox, hide); fade(adasTempBox, hide)
         // Layouts 1 and 2: with the clock in the middle, "Ready" (and the brake-light note under it) moves down to clear the clock and date
         val readyShift = if (hide && (l2Applied || l1cApplied) && adasClockBox.height > 0) (adasClockBox.height + dp(10)).toFloat() else 0f
-        for (v in listOf<View>(dashReady, dashBrake)) if (v.translationY != readyShift && !(v === dashReady && curLayout() == 3 && (cardHasCustom(dashReady) || (cardMode >= 2 && cardView === dashReady)))) v.translationY = readyShift
+        for (v in listOf<View>(dashReady, dashBrake)) if (v.translationY != readyShift && !(cardHasCustom(v) || (cardMode >= 2 && cardView === v))) v.translationY = readyShift
         // Layout 1: the trip information (and the battery bar under it) move down until the road lines and sensor arcs, which run to the bottom of the car view, are clear of it;
         // never lower than the media player allows (with room kept for the word Ready when it sits under the panel)
         if (::tripPanel.isInitialized && ::carView.isInitialized) {
@@ -3457,13 +3478,13 @@ class MainActivity : Activity() {
             }
             val tripCustom = cardHasCustom(tripPanel)
             if (!tripCustom && curLayout() != 3 && Math.abs(tripPanel.translationY - dy) > 1f) tripPanel.translationY = dy
-            if (::chargeBar.isInitialized && Math.abs(chargeBar.translationY - dy) > 1f) chargeBar.translationY = dy
+            if (::chargeBar.isInitialized && !cardHasCustom(chargeBar) && Math.abs(chargeBar.translationY - dy) > 1f) chargeBar.translationY = dy
         }
         // Layout 1, ADAS view off: the word Ready sits at the very top, in the middle of the screen (a little smaller; the light is kept clear of it)
         if (l1cApplied && !adasMode && dashReady.visibility == View.VISIBLE && dashReady.isShown && dashReady.width > 0 && dashRoot.width > 0) {
             if (dashReady.textSize > 13f * resources.displayMetrics.scaledDensity + 0.5f) dashReady.textSize = 13f
             placeReadyTop()
-        } else if (curLayout() != 3 && (dashReady.translationX != 0f || dashReady.scaleX != 1f)) { dashReady.translationX = 0f; dashReady.scaleX = 1f; dashReady.scaleY = 1f }
+        } else if (curLayout() != 3 && !cardHasCustom(dashReady) && (dashReady.translationX != 0f || dashReady.scaleX != 1f)) { dashReady.translationX = 0f; dashReady.scaleX = 1f; dashReady.scaleY = 1f }
         val ta = if (hide) 0f else 1f
         if (::dashClock.isInitialized && dashClock.alpha != ta) dashClock.animate().alpha(ta).setDuration(150).start()      // the normal clock steps aside for the centred one
         if (hide || adasHideWas) dashRoot.post { placeL1Overlays(dashRoot) }      // also once more when it ends, so the sign and light go back
