@@ -1867,7 +1867,11 @@ class MainActivity : Activity() {
             dashMid.addView(dashBrake, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(4) })
             dashMid.addView(carView, LinearLayout.LayoutParams(-1, 0, 1f))
             dashMid.addView(tripSpacer, LinearLayout.LayoutParams(-1, 0, 0f))
-            dashMid.addView(tripPanel, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(4); bottomMargin = dp(3) })
+            if (curLayout() == 3) {
+                // Layout 3: the trip card is its own card on the screen (not inside the road and car column), so the two move separately; the spacer keeps room for it
+                dashRoot.addView(tripPanel, FrameLayout.LayoutParams(dp(300), dp(58), Gravity.TOP or Gravity.START))
+                tripPanel.translationX = 0f; tripPanel.translationY = 0f
+            } else dashMid.addView(tripPanel, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(4); bottomMargin = dp(3) })
             dashMid.addView(chargeBar, LinearLayout.LayoutParams(-1, dp(30)).apply { bottomMargin = dp(2) })
             dashRoot.addView(dashSlot, FrameLayout.LayoutParams(dp(72), dp(92), Gravity.TOP or Gravity.CENTER_HORIZONTAL))
             dashRoot.addView(dashLight, FrameLayout.LayoutParams(dp(42), dp(88), Gravity.TOP or Gravity.CENTER_HORIZONTAL))
@@ -2792,7 +2796,7 @@ class MainActivity : Activity() {
                 tripPanel.vsx = if (stretched) st!![3] else 1f; tripPanel.vsy = if (stretched) st!![4] else 1f
                 if (stretched) { if (v.scaleX != st!![3] || v.scaleY != st[4]) { v.scaleX = st[3]; v.scaleY = st[4] } }
                 else if (v.scaleX != (st?.get(2) ?: 1f)) { v.scaleX = st?.get(2) ?: 1f; v.scaleY = v.scaleX }
-                if (st == null) { if (v.translationX != 0f) v.translationX = 0f }
+                if (st == null) { if (v.translationX != 0f && curLayout() != 3) v.translationX = 0f }
                 else {
                     if (Math.abs(v.translationX - st[0] * d) > 0.5f) v.translationX = st[0] * d
                     if (Math.abs(v.translationY - st[1] * d) > 0.5f) v.translationY = st[1] * d
@@ -3337,7 +3341,7 @@ class MainActivity : Activity() {
                 dy = (carBottom - top0 + dp(4)).coerceAtLeast(0f).coerceAtMost(room)
             }
             val tripCustom = cardHasCustom(tripPanel)
-            if (!tripCustom && Math.abs(tripPanel.translationY - dy) > 1f) tripPanel.translationY = dy
+            if (!tripCustom && curLayout() != 3 && Math.abs(tripPanel.translationY - dy) > 1f) tripPanel.translationY = dy
             if (::chargeBar.isInitialized && Math.abs(chargeBar.translationY - dy) > 1f) chargeBar.translationY = dy
         }
         // Layout 1, ADAS view off: the word Ready sits at the very top, in the middle of the screen (a little smaller; the light is kept clear of it)
@@ -3517,6 +3521,17 @@ class MainActivity : Activity() {
         if (!(l1cApplied || l2Applied) || !::dashSlot.isInitialized || !::carView.isInitialized || !::dashSpeedGauge.isInitialized) return
         placeAdasBar(root)
         carView.translationY = (if (l1cApplied || l2Applied) dp(14).toFloat() else 0f) + adasDy        // Layouts 1 and 2: the car sits 14 dp lower (and lower still in the ADAS view)
+        if (curLayout() == 3 && tripPanel.parent === root && dashMid.width > 0 && tripSpacer.parent === dashMid) {
+            // Layout 3: the trip card's own place is under the car, in the room the spacer keeps (worked out from the layout, so it stays put when the road column is moved)
+            val gx = dashGaugeRow.left + dashMid.left
+            val gy = dashGaugeRow.top + dashMid.top + tripSpacer.top
+            val lp = tripPanel.layoutParams as FrameLayout.LayoutParams
+            if (lp.width != dashMid.width) { lp.width = dashMid.width; tripPanel.layoutParams = lp }
+            if (!cardHasCustom(tripPanel)) {
+                tripPanel.translationX = gx.toFloat()
+                tripPanel.translationY = gy.toFloat() + dp(3)
+            }
+        }
         val g = dashSpeedGauge
         if (g.width <= 0 || carView.width <= 0 || dashSlot.width <= 0) return
         val r = IntArray(2); val ga = IntArray(2); val ca = IntArray(2)
@@ -5018,7 +5033,8 @@ class MainActivity : Activity() {
         tripBtn.visibility = if (l1c || midRows > 0 || hideTrip) View.GONE else View.VISIBLE
         tripPanel.cols = if (l1c) 4 else 2
         tripPanel.title = if (l1c) null else "Trip Information"
-        (tripPanel.layoutParams as LinearLayout.LayoutParams).apply { if (l1c) { height = dp(58); weight = 0f; topMargin = dp(2) } else { height = 0; weight = 1f; topMargin = dp(4) } }
+        (tripPanel.layoutParams as? LinearLayout.LayoutParams)?.apply { if (l1c) { height = dp(58); weight = 0f; topMargin = dp(2) } else { height = 0; weight = 1f; topMargin = dp(4) } }
+        if (l3) (tripSpacer.layoutParams as LinearLayout.LayoutParams).apply { height = dp(64); weight = 0f }
         if (l1c) (carView.layoutParams as LinearLayout.LayoutParams).apply { width = -1; height = 0; weight = 1f; topMargin = 0 }
         tripPanel.requestLayout(); tripPanel.invalidate()
         if (!l2 && !l1c) {
