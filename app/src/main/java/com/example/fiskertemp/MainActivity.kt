@@ -7781,6 +7781,8 @@ class ArcGaugeView(ctx: Context, var mirrored: Boolean, private val zeroFrac: Fl
     var combo = false
     var kwNow: Float? = null
     var kwText = "--"
+    private var kwShown = 0f
+    private var kwLastMs = 0L
     private val cp = Paint(Paint.ANTI_ALIAS_FLAG)
     private fun cMix(a: Int, b: Int, t: Float): Int =
         Color.rgb((Color.red(a) + (Color.red(b) - Color.red(a)) * t).toInt(), (Color.green(a) + (Color.green(b) - Color.green(a)) * t).toInt(), (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * t).toInt())
@@ -7800,7 +7802,15 @@ class ArcGaugeView(ctx: Context, var mirrored: Boolean, private val zeroFrac: Fl
         fun ang(k: Float) = a0 + (k - kmin) / (kmax - kmin) * span
         fun px(r: Float, d: Float) = 320f + r * Math.sin(Math.toRadians(d.toDouble())).toFloat()
         fun py(r: Float, d: Float) = 320f - r * Math.cos(Math.toRadians(d.toDouble())).toFloat()
-        val kw = (kwNow ?: 0f).coerceIn(kmin, kmax)
+        // the kW readings arrive in steps; the needle, sweep and number glide to each new reading instead of jumping
+        val tgt = (kwNow ?: 0f).coerceIn(kmin, kmax)
+        val nowMs = android.os.SystemClock.uptimeMillis()
+        val dtS = if (kwLastMs == 0L) 0f else ((nowMs - kwLastMs) / 1000f).coerceIn(0f, 0.2f)
+        kwLastMs = nowMs
+        if (kwNow == null || Math.abs(tgt - kwShown) > 120f) kwShown = tgt
+        else kwShown += (tgt - kwShown) * (1f - Math.exp(-dtS / 0.30).toFloat())
+        if (Math.abs(tgt - kwShown) > 0.15f) postInvalidateOnAnimation() else kwShown = tgt
+        val kw = kwShown
         val have = kwNow != null
         val glow = comboColor(if (kw < 0f) -1f else kw)
         val ink = if (day) Color.parseColor("#14202E") else Color.parseColor("#F2F6FB")
@@ -7885,7 +7895,7 @@ class ArcGaugeView(ctx: Context, var mirrored: Boolean, private val zeroFrac: Fl
         c.drawText(unit.uppercase(), 320f, 360f, p)
         // power
         p.typeface = numTf(); p.textSize = 68f; p.letterSpacing = 0f; p.color = glow
-        c.drawText(kwText, 320f, 566f, p)
+        c.drawText(if (have) String.format("%.0f", kw) else kwText, 320f, 566f, p)
         p.typeface = uprightMed; p.textSize = 17f; p.letterSpacing = 0.2f; p.color = if (day) Color.argb(200, 20, 32, 46) else Color.parseColor("#CFE8FF")
         c.drawText(if (kw < 0f) "KW  \u00B7  REGEN" else "KW  \u00B7  POWER", 320f, 604f, p)
         p.letterSpacing = 0f
