@@ -7889,10 +7889,12 @@ class ArcGaugeView(ctx: Context, var mirrored: Boolean, private val zeroFrac: Fl
         if (overT > 0f) p.setShadowLayer(26f * overT, 0f, 0f, Color.argb((230 * overT).toInt(), 255, 30, 20))
         p.color = overInk(ink); p.textSize = 116f; p.letterSpacing = -0.02f
         val sw = p.measureText(valueText); if (sw > 250f) p.textSize = 116f * 250f / sw
-        c.drawText(valueText, 320f, 322f, p)
+        val nb = android.graphics.Rect(); p.getTextBounds(valueText, 0, valueText.length, nb)
+        val nBase = 320f - (nb.top + nb.bottom) / 2f            // the digits' own middle sits on the middle of the disc
+        c.drawText(valueText, 320f, nBase, p)
         p.clearShadowLayer()
         p.typeface = uprightMed; p.textSize = 19f; p.letterSpacing = 0.15f; p.color = if (day) Color.parseColor("#1F6FB0") else Color.parseColor("#8FD8FF")
-        c.drawText(unit.uppercase(), 320f, 360f, p)
+        c.drawText(unit.uppercase(), 320f, nBase + 44f, p)
         // power
         p.typeface = numTf(); p.textSize = 68f; p.letterSpacing = 0f; p.color = glow
         c.drawText(if (have) String.format("%.0f", kw) else kwText, 320f, 566f, p)
