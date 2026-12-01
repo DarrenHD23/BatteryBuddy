@@ -1464,9 +1464,18 @@ class MainActivity : Activity() {
             text = "Hide the trip information"; isChecked = prefs().getBoolean("hideTrip", false)
             setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("hideTrip", on).apply(); relayout() }
         }, 4)
+        box.add(TextView(this).apply { text = "LAYOUT 3 OPTIONS"; textSize = 15f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.parseColor("#6AA8FF")) }, 30)
         box.add(CheckBox(this).apply {
-            text = "Hide the road and car (Layout 3)"; isChecked = prefs().getBoolean("hideCar3", false)
-            setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("hideCar3", on).apply(); relayout() }
+            text = "Show the trip card"; isChecked = !prefs().getBoolean("hideTrip", false)
+            setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("hideTrip", !on).apply(); relayout() }
+        }, 4)
+        box.add(CheckBox(this).apply {
+            text = "Show the road and car"; isChecked = !prefs().getBoolean("hideCar3", false)
+            setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("hideCar3", !on).apply(); relayout() }
+        }, 4)
+        box.add(CheckBox(this).apply {
+            text = "Show the gauge"; isChecked = !prefs().getBoolean("hideGauge3", false)
+            setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("hideGauge3", !on).apply(); relayout() }
         }, 4)
         box.add(TextView(this).apply { text = "LAYOUT 2 OPTIONS"; textSize = 15f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.parseColor("#6AA8FF")) }, 30)
         box.add(CheckBox(this).apply {
@@ -2732,6 +2741,7 @@ class MainActivity : Activity() {
     /** The car section was moved or resized: the road, sensors and 3D car follow it straight away (the turn signals and the light do not). */
     /** Layout 1 and 3: the word Ready at the very top, in the middle of the screen. In Layout 3 it sits inside the road column, so it is counter-scaled and shifted to stay put when that column is moved or resized. */
     private fun placeReadyTop() {
+        if (curLayout() == 3) return      // Layout 3: READY lives in the screen's own top centre (and can be moved by hand)
         if (!(l1cApplied && !adasMode) || dashReady.width <= 0 || dashRoot.width <= 0 || !dashReady.isShown) return
         val sc = if (dashReady.parent === dashMid) road3Scale() else 1f
         dashReady.pivotX = dashReady.width / 2f; dashReady.pivotY = dashReady.height / 2f
@@ -2751,6 +2761,7 @@ class MainActivity : Activity() {
         if (::roadView.isInitialized) roadView.invalidate()
         if (::dashRoot.isInitialized) syncCar3d(dashRoot)
     }
+    private fun gauge3Closed() = curLayout() == 3 && prefs().getBoolean("hideGauge3", false)
     private fun road3Closed() = curLayout() == 3 && prefs().getBoolean("hideCar3", false)
     private fun movableCards(): List<Pair<String, View>> {
         val l = ArrayList<Pair<String, View>>()
@@ -2758,7 +2769,9 @@ class MainActivity : Activity() {
         if (curLayout() == 3) {
             // Layout 3: the whole road and car column and the combined gauge move and resize like the cards (listed first, so the cards over them are picked first)
             if (::dashMid.isInitialized && !road3Closed()) l.add("road" to dashMid)
-            if (::dashSpeedGauge.isInitialized && dashSpeedGauge.combo) l.add("gauge" to dashSpeedGauge)
+            if (::dashSpeedGauge.isInitialized && dashSpeedGauge.combo && !gauge3Closed()) l.add("gauge" to dashSpeedGauge)
+            adasBar?.let { l.add("adasbtn" to it) }
+            if (::dashReady.isInitialized) l.add("ready" to dashReady)
         }
         if (l2Applied) {
             if (::leftPager.isInitialized) l.add("trip" to leftPager)
@@ -2826,6 +2839,15 @@ class MainActivity : Activity() {
                     if (lp.width != w || lp.height != h) { lp.width = w; lp.height = h; v.layoutParams = lp }
                     mediaSizedByUs = true
                 } else if (mediaSizedByUs) { mediaSizedByUs = false; relayoutDash() }       // the layout puts its own size back
+            }
+            if (v === adasBar) {
+                // the ADAS View button places itself (placeAdasBar) until it has been moved
+                if (st != null) {
+                    if (v.scaleX != st[2]) { v.scaleX = st[2]; v.scaleY = st[2] }
+                    if (Math.abs(v.translationX - st[0] * d) > 0.5f) v.translationX = st[0] * d
+                    if (Math.abs(v.translationY - st[1] * d) > 0.5f) v.translationY = st[1] * d
+                } else { if (v.scaleX != 1f) { v.scaleX = 1f; v.scaleY = 1f }; if (v.translationY != 0f) v.translationY = 0f }
+                continue
             }
             if (v === tripPanel) {
                 val stretched = st != null && st.size == 5
@@ -3343,6 +3365,7 @@ class MainActivity : Activity() {
         b.visibility = if (show) View.VISIBLE else View.GONE
         if (!show) return
         b.text = if (adasMode) "ADAS View On" else "ADAS View Off"
+        if (curLayout() == 3 && cardHasCustom(b)) { b.pivotX = 0f; b.pivotY = 0f; b.bringToFront(); return }      // moved by hand: it stays where it was put
         val r = IntArray(2); val ma = IntArray(2)
         root.getLocationInWindow(r); dashMid.getLocationInWindow(ma)
         if (curLayout() == 3) ma[0] = (ma[0] - dashMid.translationX).toInt()      // Layout 3: the button stays put when the road column is moved or resized
@@ -3372,7 +3395,7 @@ class MainActivity : Activity() {
         fade(adasSpdBox, hide); fade(adasPwrBox, hide); fade(adasClockBox, hide); fade(adasTempBox, hide)
         // Layouts 1 and 2: with the clock in the middle, "Ready" (and the brake-light note under it) moves down to clear the clock and date
         val readyShift = if (hide && (l2Applied || l1cApplied) && adasClockBox.height > 0) (adasClockBox.height + dp(10)).toFloat() else 0f
-        for (v in listOf<View>(dashReady, dashBrake)) if (v.translationY != readyShift) v.translationY = readyShift
+        for (v in listOf<View>(dashReady, dashBrake)) if (v.translationY != readyShift && !(v === dashReady && curLayout() == 3 && cardHasCustom(dashReady))) v.translationY = readyShift
         // Layout 1: the trip information (and the battery bar under it) move down until the road lines and sensor arcs, which run to the bottom of the car view, are clear of it;
         // never lower than the media player allows (with room kept for the word Ready when it sits under the panel)
         if (::tripPanel.isInitialized && ::carView.isInitialized) {
@@ -3400,7 +3423,7 @@ class MainActivity : Activity() {
         if (l1cApplied && !adasMode && dashReady.visibility == View.VISIBLE && dashReady.isShown && dashReady.width > 0 && dashRoot.width > 0) {
             if (dashReady.textSize > 13f * resources.displayMetrics.scaledDensity + 0.5f) dashReady.textSize = 13f
             placeReadyTop()
-        } else if (dashReady.translationX != 0f || dashReady.scaleX != 1f) { dashReady.translationX = 0f; dashReady.scaleX = 1f; dashReady.scaleY = 1f }
+        } else if (curLayout() != 3 && (dashReady.translationX != 0f || dashReady.scaleX != 1f)) { dashReady.translationX = 0f; dashReady.scaleX = 1f; dashReady.scaleY = 1f }
         val ta = if (hide) 0f else 1f
         if (::dashClock.isInitialized && dashClock.alpha != ta) dashClock.animate().alpha(ta).setDuration(150).start()      // the normal clock steps aside for the centred one
         if (hide || adasHideWas) dashRoot.post { placeL1Overlays(dashRoot) }      // also once more when it ends, so the sign and light go back
@@ -5023,7 +5046,7 @@ class MainActivity : Activity() {
         val rhd = prefs().getBoolean("rhd", false)
         val l3 = !l2 && prefs().getInt("layout", 1) == 3
         val l1c = !l2 && (l3 || prefs().getBoolean("l1Car3d", false))
-        val key = "${road3Closed()}/$l3/$l1c/$hDp/$narrow/$ti/$midLevel/$third/$half/$tall/$midRows/$clockH/${gaugeWdp.toInt()}/$ovL/$ovR/$edgeL/$edgeR/$up/$rhd/$hideBar/$hideTrip/${prefs().getBoolean("fullMedia", true)}/${prefs().getBoolean("iconBtns", false)}/${prefs().getBoolean("moreBtns", false)}/${showSkinBtn()}/$l2/${prefs().getBoolean("l2Climate", true)}"
+        val key = "${road3Closed()}/${gauge3Closed()}/$l3/$l1c/$hDp/$narrow/$ti/$midLevel/$third/$half/$tall/$midRows/$clockH/${gaugeWdp.toInt()}/$ovL/$ovR/$edgeL/$edgeR/$up/$rhd/$hideBar/$hideTrip/${prefs().getBoolean("fullMedia", true)}/${prefs().getBoolean("iconBtns", false)}/${prefs().getBoolean("moreBtns", false)}/${showSkinBtn()}/$l2/${prefs().getBoolean("l2Climate", true)}"
         if (key == layoutKey) return
         layoutKey = key
         if (l2 != l2Applied || l1c != l1cApplied) { l2Applied = l2; l1cApplied = l1c; fillMid(l2); statusMode = null }
@@ -5098,13 +5121,14 @@ class MainActivity : Activity() {
         val readyBelow = tall && midLevel == 0 && !l1c
         // a third-height window with the battery bar hidden: READY goes directly under the trip panel
         val readyUnderPanel = midLevel == 1 && hideBar && !readyBelow && !l1c
-        val modeKey = "$midLevel/$readyBelow/$readyUnderPanel/$brakeUnder"
+        val modeKey = "$midLevel/$readyBelow/$readyUnderPanel/$brakeUnder/$l3"
         readyBeside = midLevel == 1 && brakeUnder && !readyBelow && !readyUnderPanel && !l1c
         if (l1c || l2) {
             if (l1c && statusMode != modeKey) {
                 statusMode = modeKey
                 for (v in listOf<View>(dashReady, dashBrake)) { (v.parent as? ViewGroup)?.removeView(v) }
-                dashMid.addView(dashReady, 0, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(2) })
+                if (l3) dashRoot.addView(dashReady, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(2) })      // Layout 3: READY is the screen's, not the road column's
+                else dashMid.addView(dashReady, 0, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(2) })
                 dashMid.addView(dashBrake, 1, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(4) })
             }
             // the speed sign is overlaid on the speed gauge, left of its reading, and the traffic light is overlaid above the car on the road;
@@ -5291,6 +5315,10 @@ class MainActivity : Activity() {
             gv.translationY = if (big) -dp(28).toFloat() else 0f
         }
         // Layout 2 in a 50/50 window: the grey road fades out upward to the top of the screen, under READY
+        val gaugeOff = gauge3Closed()
+        dashSpeedGauge.visibility = if (gaugeOff) View.INVISIBLE else View.VISIBLE
+        if (::dashSlot.isInitialized) dashSlot.visibility = if (gaugeOff) View.INVISIBLE else View.VISIBLE
+        dashCruise.visibility = if (gaugeOff) View.INVISIBLE else View.VISIBLE
         val carOff = road3Closed()
         roadView.car = carView; roadView.visibility = if ((l2 || l1c) && !carOff) View.VISIBLE else View.GONE; roadView.invalidate()
         if (carOff) carView.visibility = View.INVISIBLE else if (carView.visibility == View.INVISIBLE) carView.visibility = View.VISIBLE
