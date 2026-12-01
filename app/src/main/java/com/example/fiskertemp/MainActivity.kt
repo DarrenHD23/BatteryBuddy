@@ -2839,7 +2839,7 @@ class MainActivity : Activity() {
         } else {
             // Layouts 1 and 2: the gauges can be picked up too (listed first: the cards and small items over them are picked first)
             if (::dashSpeedGauge.isInitialized) l.add("gaugeS" to dashSpeedGauge)
-            if (::dashPowerGauge.isInitialized && dashPowerGauge.visibility == View.VISIBLE) l.add("gaugeP" to dashPowerGauge)
+            if (::dashPowerGauge.isInitialized && dashPowerGauge.visibility != View.GONE) l.add("gaugeP" to dashPowerGauge)
         }
         if (l2Applied) {
             if (::leftPager.isInitialized) l.add("trip" to leftPager)
@@ -2978,7 +2978,137 @@ class MainActivity : Activity() {
         }
         if (curLayout() == 3) carSectionMoved()
         if (needRelayout) ui.post { relayoutDash() }
+        applyTrash()
         if (::cardOverlay.isInitialized) { val par = cardOverlay.parent as? ViewGroup; if (par != null && par.getChildAt(par.childCount - 1) !== cardOverlay) cardOverlay.bringToFront(); cardOverlay.invalidate() }
+    }
+    // ---- the trash can: shown with the grid while an item is held, selected, or the screen has been long-pressed; drop an item in it to put it away, tap it to see what is in it, Undo takes the last one out again ----
+    private var gridEdit = false            // a long press on a blank part of the screen brings the grid and the trash can up
+    private var trashOpen = false
+    private var trashHot = false
+    private var trashTouch = false
+    private var blankDown = false
+    private var blankX = 0f; private var blankY = 0f
+    private val trashUndo = ArrayList<String>()
+    private val trashViews = HashMap<String, View>()
+    private val trashHidden = HashSet<View>()
+    private var trashPosted = false
+    private val blankLpRun = Runnable {
+        if (cardMode == 0 && cardsAllowed()) { gridEdit = true; if (::dashRoot.isInitialized) dashRoot.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); if (::cardOverlay.isInitialized) cardOverlay.invalidate() }
+    }
+    private fun cardGridUp() = cardMode >= 2 || cardSel != null || gridEdit
+    private fun trashUiShown() = cardsAllowed() && ::cardOverlay.isInitialized && cardGridUp()
+    private fun trashKey() = "trash_L${curLayout()}_${cardCls()}${if (adasMode) "_adas" else ""}"
+    private fun trashedNames(): LinkedHashSet<String> = LinkedHashSet((prefs().getString(trashKey(), "") ?: "").split(",").filter { it.isNotEmpty() })
+    private fun saveTrashed(set: Set<String>) { prefs().edit().putString(trashKey(), set.joinToString(",")).apply() }
+    private fun trashLabel(n: String) = when (n) {
+        "road" -> "Road and car"; "gauge" -> "Gauge"; "gaugeS" -> "Speed gauge"; "gaugeP" -> "Power gauge"; "trip" -> "Trip card"; "compass" -> "Compass card"
+        "media" -> "Media card"; "climate" -> "Climate card"; "popup" -> "Media pop-up"; "clock" -> "Clock"; "heading" -> "Compass heading"; "mode" -> "Drive mode"
+        "ready" -> "READY"; "brake" -> "Brake light note"; "charge" -> "Battery bar"; "mediaBtn" -> "Media button"; "climBtn" -> "Climate button"; "flyBtn" -> "Menu button"
+        "testBtn" -> "Test button"; "allBtn" -> "All Objects button"; "sign" -> "Speed sign"; "light" -> "Traffic light"; "cruise" -> "Cruise symbol"
+        "turnL" -> "Left turn arrow"; "turnR" -> "Right turn arrow"; "adasbtn" -> "ADAS View button"; else -> n
+    }
+    /** The trash can, the Undo button and (when open) the list of what is in the trash, in window coordinates. */
+    private fun trashRects(): Triple<RectF, RectF, List<Pair<RectF, String>>> {
+        val r = RectF(); cardScreenBox(dashRoot, r); r.set(r.left, r.top, r.left + dashRoot.width, r.top + dashRoot.height)
+        val ts = dp(60).toFloat()
+        val undo = RectF(r.right - dp(20) - ts, r.bottom - dp(14) - dp(26), r.right - dp(20), r.bottom - dp(14))
+        val trash = RectF(undo.left, undo.top - dp(8) - ts, undo.right, undo.top - dp(8))
+        val chips = ArrayList<Pair<RectF, String>>()
+        if (trashOpen) {
+            val ch = dp(34).toFloat(); val cw = dp(190).toFloat(); val gap = dp(6).toFloat()
+            var bottom = trash.top - dp(8)
+            for (n in trashedNames().toList()) { chips.add(RectF(trash.right - cw, bottom - ch, trash.right, bottom) to n); bottom -= ch + gap }
+        }
+        return Triple(trash, undo, chips)
+    }
+    private fun trashRestore(name: String) {
+        val set = trashedNames(); if (!set.remove(name)) return
+        saveTrashed(set); trashUndo.remove(name)
+        trashViews[name]?.let { it.visibility = View.VISIBLE; trashHidden.remove(it) }
+        if (name == "light" && ::dashLightDist.isInitialized) { dashLightDist.visibility = View.VISIBLE; trashHidden.remove(dashLightDist) }
+        applyCards()
+        if (::cardOverlay.isInitialized) cardOverlay.invalidate()
+        toast("${trashLabel(name)} is back on the screen")
+    }
+    private fun trashUndoLast() {
+        while (trashUndo.isNotEmpty()) {
+            val n = trashUndo.removeAt(trashUndo.size - 1)
+            if (n in trashedNames()) { trashRestore(n); return }
+        }
+        toast("Nothing to undo")
+    }
+    private fun trashDrop() {
+        val v = cardView ?: return
+        val name = cardName
+        v.translationX = cardStartTx; v.translationY = cardStartTy      // it goes in from where it was last placed, which is where Undo puts it back
+        if (v === dashMid) carSectionMoved()
+        val set = trashedNames(); set.add(name); saveTrashed(set)
+        trashUndo.remove(name); trashUndo.add(name); trashViews[name] = v
+        cardEnd(false); cardSel = null; trashHot = false
+        applyTrash(); applyCards()
+        toast("${trashLabel(name)} is in the trash can (open it to bring it back, or press Undo)")
+    }
+    /** Keeps the trashed items hidden (the layout code shows and hides some of them itself), and brings back what was hidden for another layout. */
+    private fun applyTrash() {
+        if (!::dashRoot.isInitialized) return
+        val set = trashedNames()
+        if (set.isEmpty() && trashHidden.isEmpty()) return
+        val keep = HashSet<View>()
+        for ((name, v) in movableCards()) {
+            if (name in set) {
+                trashViews[name] = v
+                if (v.visibility == View.VISIBLE) { v.visibility = View.INVISIBLE; trashHidden.add(v) }
+                keep.add(v)
+                if (name == "light" && ::dashLightDist.isInitialized) { if (dashLightDist.visibility == View.VISIBLE) { dashLightDist.visibility = View.INVISIBLE; trashHidden.add(dashLightDist) }; keep.add(dashLightDist) }
+            }
+        }
+        for ((name, v) in trashViews) if (name in set) { keep.add(v); if (name == "light" && ::dashLightDist.isInitialized) keep.add(dashLightDist) }
+        for (v in trashHidden.toList()) if (v !in keep) { v.visibility = View.VISIBLE; trashHidden.remove(v) }
+    }
+    private fun trashDraw(c: Canvas) {
+        if (!trashUiShown()) return
+        val oa = IntArray(2); cardOverlay.getLocationInWindow(oa)
+        val (tr0, un0, chips0) = trashRects()
+        val tr = RectF(tr0).apply { offset(-oa[0].toFloat(), -oa[1].toFloat()) }
+        val un = RectF(un0).apply { offset(-oa[0].toFloat(), -oa[1].toFloat()) }
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        val d = resources.displayMetrics.density
+        // chips (what is in the trash)
+        if (trashOpen) {
+            if (chips0.isEmpty()) {
+                val r = RectF(tr.right - dp(190), tr.top - dp(8) - dp(34), tr.right, tr.top - dp(8))
+                p.style = Paint.Style.FILL; p.color = Color.argb(225, 16, 22, 36); c.drawRoundRect(r, 10 * d, 10 * d, p)
+                p.color = Color.argb(200, 255, 255, 255); p.textSize = 13f * d; p.textAlign = Paint.Align.CENTER; c.drawText("The trash can is empty", r.centerX(), r.centerY() + 5 * d, p)
+            }
+            for ((rr0, n) in chips0) {
+                val rr = RectF(rr0).apply { offset(-oa[0].toFloat(), -oa[1].toFloat()) }
+                p.style = Paint.Style.FILL; p.color = Color.argb(235, 16, 22, 36); c.drawRoundRect(rr, 10 * d, 10 * d, p)
+                p.style = Paint.Style.STROKE; p.strokeWidth = 1.5f * d; p.color = Color.argb(200, 120, 190, 255); c.drawRoundRect(rr, 10 * d, 10 * d, p)
+                p.style = Paint.Style.FILL; p.color = Color.WHITE; p.textSize = 13f * d; p.textAlign = Paint.Align.LEFT; c.drawText(trashLabel(n), rr.left + 12 * d, rr.centerY() + 5 * d, p)
+                p.color = Color.argb(220, 120, 190, 255); p.textAlign = Paint.Align.RIGHT; c.drawText("put back", rr.right - 12 * d, rr.centerY() + 5 * d, p)
+            }
+        }
+        // the can
+        p.style = Paint.Style.FILL; p.color = if (trashHot) Color.argb(235, 200, 50, 50) else Color.argb(215, 20, 28, 44); c.drawRoundRect(tr, 16 * d, 16 * d, p)
+        p.style = Paint.Style.STROKE; p.strokeWidth = 2f * d; p.color = if (trashHot) Color.WHITE else Color.argb(220, 120, 190, 255); c.drawRoundRect(tr, 16 * d, 16 * d, p)
+        p.strokeCap = Paint.Cap.ROUND; p.strokeWidth = 2.2f * d; p.color = Color.WHITE
+        val cx = tr.centerX(); val cy = tr.centerY() + 2 * d
+        val lid = if (trashHot) -4 * d else 0f
+        c.drawLine(cx - 13 * d, cy - 10 * d + lid, cx + 13 * d, cy - 10 * d + lid, p)
+        c.drawLine(cx - 4 * d, cy - 14 * d + lid, cx + 4 * d, cy - 14 * d + lid, p)
+        val body = Path().apply { moveTo(cx - 10 * d, cy - 6 * d); lineTo(cx - 8 * d, cy + 14 * d); lineTo(cx + 8 * d, cy + 14 * d); lineTo(cx + 10 * d, cy - 6 * d) }
+        c.drawPath(body, p)
+        for (k in -1..1) c.drawLine(cx + k * 4 * d, cy - 2 * d, cx + k * 3.5f * d, cy + 10 * d, p)
+        val n = trashedNames().size
+        if (n > 0) {
+            p.style = Paint.Style.FILL; p.color = Color.argb(240, 255, 120, 60); c.drawCircle(tr.right - 6 * d, tr.top + 6 * d, 10 * d, p)
+            p.color = Color.WHITE; p.textSize = 12f * d; p.textAlign = Paint.Align.CENTER; p.typeface = android.graphics.Typeface.DEFAULT_BOLD; c.drawText("$n", tr.right - 6 * d, tr.top + 10.5f * d, p); p.typeface = android.graphics.Typeface.DEFAULT
+        }
+        // Undo
+        val canUndo = trashUndo.any { it in trashedNames() }
+        p.style = Paint.Style.FILL; p.color = if (canUndo) Color.argb(230, 40, 110, 200) else Color.argb(150, 20, 28, 44); c.drawRoundRect(un, 13 * d, 13 * d, p)
+        p.color = if (canUndo) Color.WHITE else Color.argb(130, 255, 255, 255); p.textSize = 13f * d; p.textAlign = Paint.Align.CENTER; p.typeface = android.graphics.Typeface.DEFAULT_BOLD
+        c.drawText("Undo", un.centerX(), un.centerY() + 4.5f * d, p); p.typeface = android.graphics.Typeface.DEFAULT
     }
     private fun cardHasCustom(v: View): Boolean {
         for ((name, c) in movableCards()) if (c === v) return readCard(name) != null
@@ -3036,9 +3166,13 @@ class MainActivity : Activity() {
     }
 
     private fun cardTouch(ev: android.view.MotionEvent): Boolean {
+        if (trashTouch) { if (ev.actionMasked == android.view.MotionEvent.ACTION_UP || ev.actionMasked == android.view.MotionEvent.ACTION_CANCEL) trashTouch = false; return true }
+        if (blankDown && ev.actionMasked == android.view.MotionEvent.ACTION_MOVE && Math.hypot((ev.x - blankX).toDouble(), (ev.y - blankY).toDouble()) > dp(12).toDouble()) { ui.removeCallbacks(blankLpRun); blankDown = false }
+        if (ev.actionMasked == android.view.MotionEvent.ACTION_UP || ev.actionMasked == android.view.MotionEvent.ACTION_CANCEL) { ui.removeCallbacks(blankLpRun); blankDown = false }
         when (ev.actionMasked) {
             android.view.MotionEvent.ACTION_DOWN -> {
                 cardEnd(false)
+                ui.removeCallbacks(blankLpRun); blankDown = false
                 // Layout 2: a swipe that starts anywhere on a swipe card changes its page (backed up here in case the card's own touch handling misses it)
                 swPager = null
                 if (l2Applied && ::leftPager.isInitialized && ::rightPager.isInitialized) for (pg in listOf(leftPager, rightPager)) {
@@ -3048,6 +3182,15 @@ class MainActivity : Activity() {
                 }
                 if (!cardsAllowed()) return false
                 val x = ev.x; val y = ev.y
+                // the trash can, Undo and the list of what is in the trash (shown with the grid)
+                if (trashUiShown()) {
+                    val (tr, un, chips) = trashRects()
+                    val chip = chips.firstOrNull { it.first.contains(x, y) }
+                    if (chip != null) { trashTouch = true; trashRestore(chip.second); if (trashedNames().isEmpty()) trashOpen = false; return true }
+                    if (tr.contains(x, y)) { trashTouch = true; trashOpen = !trashOpen; cardOverlay.invalidate(); return true }
+                    if (un.contains(x, y)) { trashTouch = true; trashUndoLast(); cardOverlay.invalidate(); return true }
+                    if (trashOpen) { trashOpen = false; cardOverlay.invalidate() }
+                }
                 val b = RectF()
                 val cards = movableCards().filter { cardShown(it.second) && !cardCovered(it.second) }
                 // a card that is selected: touching its body picks it up at once (letting go without moving unselects it); a touch anywhere else unselects it
@@ -3112,6 +3255,12 @@ class MainActivity : Activity() {
                     ui.postDelayed(cardLpRun, 600)
                     return false
                 }
+                // a blank part of the screen: a tap puts the grid away again; holding it brings the grid and the trash can up
+                if (gridEdit) { gridEdit = false; trashOpen = false; if (::cardOverlay.isInitialized) cardOverlay.invalidate() }
+                run {
+                    val rb = RectF(); cardScreenBox(dashRoot, rb); rb.set(rb.left, rb.top, rb.left + dashRoot.width, rb.top + dashRoot.height)
+                    if (rb.contains(x, y)) { blankDown = true; blankX = x; blankY = y; ui.postDelayed(blankLpRun, 700) }
+                }
                 return false
             }
             android.view.MotionEvent.ACTION_MOVE -> {
@@ -3142,6 +3291,7 @@ class MainActivity : Activity() {
                         sx = sx.coerceIn(root.left + keepX - cardBox0.right, root.right - keepX - cardBox0.left)
                         sy = sy.coerceIn(root.top + keepY - cardBox0.bottom, root.bottom - keepY - cardBox0.top)
                         v.translationX = cardStartTx + sx; v.translationY = cardStartTy + sy
+                        trashHot = trashUiShown() && trashRects().first.contains(ev.x, ev.y)
                         if (::cardOverlay.isInitialized) cardOverlay.invalidate()
                         if (v === dashMid) carSectionMoved()
                         return true
@@ -3188,6 +3338,8 @@ class MainActivity : Activity() {
                         ui.postDelayed({ if (sp.index == idx) sp.show(if (dx < 0) idx + 1 else idx - 1) }, 90)
                     }
                 }
+                if (was == 2 && ev.actionMasked == android.view.MotionEvent.ACTION_UP && cardView != null && trashUiShown() && trashRects().first.contains(ev.x, ev.y)) { trashDrop(); if (::cardOverlay.isInitialized) cardOverlay.invalidate(); return true }
+                trashHot = false
                 val heldView = cardView
                 val moved = cardSized || (heldView != null && (Math.abs(heldView.translationX - cardStartTx) > 1f || Math.abs(heldView.translationY - cardStartTy) > 1f))
                 val wasSel = cardSel === heldView
@@ -4548,13 +4700,14 @@ class MainActivity : Activity() {
         f.addView(objView, FrameLayout.LayoutParams(-1, -1))
         cardOverlay = CardGripOverlay(this) { cardOverlayInfo() }
         cardOverlay.gridProvider = {
-            if (cardMode >= 2 && ::dashRoot.isInitialized) {
+            if (cardGridUp() && cardsAllowed()) {
                 val oa = IntArray(2); cardOverlay.getLocationInWindow(oa)
                 val r = RectF(); cardScreenBox(dashRoot, r)
                 RectF(r.left - oa[0], r.top - oa[1], r.left - oa[0] + dashRoot.width, r.top - oa[1] + dashRoot.height)
             } else null
         }
         cardOverlay.gridStep = dp(GRID_DP.toInt()).toFloat()
+        cardOverlay.extraDraw = { c -> trashDraw(c) }
         cardOverlay.translationZ = dp(200).toFloat()       // above every elevated sibling, in any window size
         f.addView(cardOverlay, FrameLayout.LayoutParams(-1, -1))
         return f
@@ -6290,6 +6443,7 @@ class MainActivity : Activity() {
     private fun renderDash() {
         val s = if (allObjects) demoSnap(canSnap) else canSnap
         doorDuck(canSnap)
+        if (!trashPosted) { trashPosted = true; ui.post { trashPosted = false; applyTrash() } }
         val mph = speedMph()
         // the speedometer adjustment (Settings) is added to the speed shown, in the unit chosen; a stopped car stays at 0
         val spd = s.speedKmh?.let { k -> (if (mph) k * 0.621371 else k).let { v -> if (v >= 1.0) maxOf(0.0, v + speedAdjFor(v, mph)) else v } }
