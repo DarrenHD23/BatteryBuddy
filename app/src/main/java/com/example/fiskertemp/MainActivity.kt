@@ -2722,6 +2722,8 @@ class MainActivity : Activity() {
     private var cardGrabX = 0f; private var cardGrabY = 0f
     private lateinit var cardOverlay: CardGripOverlay
     private val cardLpRun = Runnable { cardStartDrag() }
+    /** The card that was held and let go without moving: it stays selected (outline, grip and close button shown) until it is moved or resized, or the screen is tapped elsewhere. */
+    private var cardSel: View? = null
     private val cardRaised = ArrayList<View>()
     private var swPager: PagerCardView? = null; private var swIdx = 0; private var swX = 0f; private var swY = 0f
     private var cardSized = false                  // the media card was resized in this gesture (its width and height change, instead of a scale)
@@ -2807,6 +2809,11 @@ class MainActivity : Activity() {
     private fun cardScreenBox(v: View, out: RectF) {
         val a = IntArray(2); v.getLocationInWindow(a)
         out.set(a[0].toFloat(), a[1].toFloat(), a[0] + v.width * v.scaleX, a[1] + v.height * v.scaleY)
+        if (v === dashClock && dashClock.textW > 0f) {
+            // the clock view is much wider than the time it draws: the box (outline, grip, touch area) hugs the drawn time
+            val tw = (dashClock.textW + dp(6)) * v.scaleX
+            if (dashClock.alignRight) out.left = out.right - tw else out.right = out.left + tw
+        }
     }
     /** Cards with no visible grip (hold to move only). */
     private fun noGrip(v: View) = curLayout() == 3 && (v === adasBar || v === dashReady || v === dashClock || v === dashMode || v === dashMid || (::dashSpeedGauge.isInitialized && v === dashSpeedGauge))      // the grip is drawn only while the card is held
@@ -2898,8 +2905,8 @@ class MainActivity : Activity() {
             b.offset(-oa[0].toFloat(), -oa[1].toFloat()); g.offset(-oa[0].toFloat(), -oa[1].toFloat())
             val sizing = cardMode == 3 && cardView === v
             val gs = dp(GRID_DP.toInt()).toFloat()
-            val closeR = if (curLayout() == 3 && (v === tripPanel || v === dashMid)) RectF(b.right - dp(36), b.top + dp(4), b.right - dp(6), b.top + dp(34)) else null
-            out.add(CardGripOverlay.Info(b, g, cardMode >= 2 && cardView === v, if (sizing) Math.max(1, Math.round((b.width()) / gs)) else 0, if (sizing) Math.max(1, Math.round((b.height()) / gs)) else 0, closeR, noGrip(v)))
+            val closeR = if (curLayout() == 3 && (v === tripPanel || v === dashMid) && cardSel === v && cardMode == 0) RectF(b.right - dp(36), b.top + dp(4), b.right - dp(6), b.top + dp(34)) else null
+            out.add(CardGripOverlay.Info(b, g, (cardMode >= 2 && cardView === v) || (cardMode == 0 && cardSel === v), if (sizing) Math.max(1, Math.round((b.width()) / gs)) else 0, if (sizing) Math.max(1, Math.round((b.height()) / gs)) else 0, closeR, noGrip(v)))
         }
         return out
     }
@@ -2953,8 +2960,25 @@ class MainActivity : Activity() {
                 val x = ev.x; val y = ev.y
                 val b = RectF()
                 val cards = movableCards().filter { cardShown(it.second) && !cardCovered(it.second) }
+                // a card that is selected: touching its body picks it up at once (letting go without moving unselects it); a touch anywhere else unselects it
+                val sel = cardSel
+                if (sel != null) {
+                    val selEntry = cards.firstOrNull { it.second === sel }
+                    if (selEntry == null) { cardSel = null; if (::cardOverlay.isInitialized) cardOverlay.invalidate() }
+                    else {
+                        cardScreenBox(sel, b)
+                        val onChip = (sel === tripPanel || sel === dashMid) && curLayout() == 3 && RectF(b.right - dp(40), b.top, b.right, b.top + dp(38)).contains(x, y)
+                        if (b.contains(x, y) && !onChip && !(!noResize(sel) && cardGrip(b).contains(x, y))) {
+                            cardMode = 1; cardName = selEntry.first; cardView = sel
+                            cardDownX = x; cardDownY = y; cardLastX = x; cardLastY = y; cardDownTime = ev.downTime
+                            cardStartDrag()
+                            return true
+                        }
+                        if (!b.contains(x, y) && !cardGrip(b).contains(x, y)) { cardSel = null; if (::cardOverlay.isInitialized) cardOverlay.invalidate() }
+                    }
+                }
                 // Layout 3: the cross on the trip card closes it (Settings brings it back)
-                if (curLayout() == 3 && ::tripPanel.isInitialized && cards.any { it.second === tripPanel }) {
+                if (curLayout() == 3 && ::tripPanel.isInitialized && cardSel === tripPanel && cards.any { it.second === tripPanel }) {
                     cardScreenBox(tripPanel, b)
                     if (RectF(b.right - dp(40), b.top, b.right, b.top + dp(38)).contains(x, y)) {
                         prefs().edit().putBoolean("hideTrip", true).apply(); relayoutDash()
@@ -2963,7 +2987,7 @@ class MainActivity : Activity() {
                     }
                 }
                 // Layout 3: the cross on the car section closes the road and car (Settings brings them back)
-                if (curLayout() == 3 && ::dashMid.isInitialized && cards.any { it.second === dashMid }) {
+                if (curLayout() == 3 && ::dashMid.isInitialized && cardSel === dashMid && cards.any { it.second === dashMid }) {
                     cardScreenBox(dashMid, b)
                     val onCross = RectF(b.right - dp(40), b.top, b.right, b.top + dp(38)).contains(x, y)
                     val other = cards.any { it.second !== dashMid && run { val ob = RectF(); cardScreenBox(it.second, ob); ob.contains(x, y) } }
@@ -3073,7 +3097,13 @@ class MainActivity : Activity() {
                         ui.postDelayed({ if (sp.index == idx) sp.show(if (dx < 0) idx + 1 else idx - 1) }, 90)
                     }
                 }
+                val heldView = cardView
+                val moved = cardSized || (heldView != null && (Math.abs(heldView.translationX - cardStartTx) > 1f || Math.abs(heldView.translationY - cardStartTy) > 1f))
+                val wasSel = cardSel === heldView
                 cardEnd(ev.actionMasked == android.view.MotionEvent.ACTION_UP)
+                // held and let go without moving: selected (a second tap on a selected card unselects it); moved or resized: unselected
+                cardSel = if (was == 2 && !moved && !wasSel && heldView != null && ev.actionMasked == android.view.MotionEvent.ACTION_UP) heldView else null
+                if (::cardOverlay.isInitialized) cardOverlay.invalidate()
                 if (was >= 2) { applyCards(); return true }
             }
         }
