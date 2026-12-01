@@ -2730,7 +2730,24 @@ class MainActivity : Activity() {
         return floatArrayOf(p[0] - dashMid.translationX + (c[0] - p[0]) / sc, p[1] - dashMid.translationY + (c[1] - p[1]) / sc)
     }
     /** The car section was moved or resized: the road, sensors and 3D car follow it straight away (the turn signals and the light do not). */
+    /** Layout 1 and 3: the word Ready at the very top, in the middle of the screen. In Layout 3 it sits inside the road column, so it is counter-scaled and shifted to stay put when that column is moved or resized. */
+    private fun placeReadyTop() {
+        if (!(l1cApplied && !adasMode) || dashReady.width <= 0 || dashRoot.width <= 0 || !dashReady.isShown) return
+        val sc = if (dashReady.parent === dashMid) road3Scale() else 1f
+        dashReady.pivotX = dashReady.width / 2f; dashReady.pivotY = dashReady.height / 2f
+        val inv = 1f / sc
+        if (Math.abs(dashReady.scaleX - inv) > 0.001f) { dashReady.scaleX = inv; dashReady.scaleY = inv }
+        val ra0 = IntArray(2); dashRoot.getLocationInWindow(ra0)
+        val rp = IntArray(2); dashReady.getLocationInWindow(rp)
+        val bx = rp[0] - dashReady.translationX * sc; val by = rp[1] - dashReady.translationY * sc
+        val w = dashReady.width.toFloat(); val h = dashReady.height.toFloat()
+        val dx = ((ra0[0] + dashRoot.width / 2f) - bx - sc * w / 2f) / sc
+        val dy = ((ra0[1] + dp(2) + h / 2f) - by - sc * h / 2f) / sc
+        if (Math.abs(dashReady.translationY - dy) > 0.5f) dashReady.translationY = dy
+        if (Math.abs(dashReady.translationX - dx) > 0.5f) dashReady.translationX = dx
+    }
     private fun carSectionMoved() {
+        placeReadyTop()
         if (::roadView.isInitialized) roadView.invalidate()
         if (::dashRoot.isInitialized) syncCar3d(dashRoot)
     }
@@ -3328,6 +3345,7 @@ class MainActivity : Activity() {
         b.text = if (adasMode) "ADAS View On" else "ADAS View Off"
         val r = IntArray(2); val ma = IntArray(2)
         root.getLocationInWindow(r); dashMid.getLocationInWindow(ma)
+        if (curLayout() == 3) ma[0] = (ma[0] - dashMid.translationX).toInt()      // Layout 3: the button stays put when the road column is moved or resized
         val cx = ma[0] - r[0] + dashMid.width / 2f
         val half = 86f * carView.height / 162f
         // just left of the road; right-hand drive: just right of it
@@ -3381,13 +3399,8 @@ class MainActivity : Activity() {
         // Layout 1, ADAS view off: the word Ready sits at the very top, in the middle of the screen (a little smaller; the light is kept clear of it)
         if (l1cApplied && !adasMode && dashReady.visibility == View.VISIBLE && dashReady.isShown && dashReady.width > 0 && dashRoot.width > 0) {
             if (dashReady.textSize > 13f * resources.displayMetrics.scaledDensity + 0.5f) dashReady.textSize = 13f
-            val ra0 = IntArray(2); dashRoot.getLocationInWindow(ra0)
-            val rp = IntArray(2); dashReady.getLocationInWindow(rp)
-            val dy = (ra0[1] + dp(2)) - (rp[1] - dashReady.translationY)
-            val dx = (ra0[0] + dashRoot.width / 2f) - (rp[0] - dashReady.translationX + dashReady.width / 2f)
-            if (Math.abs(dashReady.translationY - dy) > 1f) dashReady.translationY = dy
-            if (Math.abs(dashReady.translationX - dx) > 1f) dashReady.translationX = dx
-        } else if (dashReady.translationX != 0f) dashReady.translationX = 0f
+            placeReadyTop()
+        } else if (dashReady.translationX != 0f || dashReady.scaleX != 1f) { dashReady.translationX = 0f; dashReady.scaleX = 1f; dashReady.scaleY = 1f }
         val ta = if (hide) 0f else 1f
         if (::dashClock.isInitialized && dashClock.alpha != ta) dashClock.animate().alpha(ta).setDuration(150).start()      // the normal clock steps aside for the centred one
         if (hide || adasHideWas) dashRoot.post { placeL1Overlays(dashRoot) }      // also once more when it ends, so the sign and light go back
