@@ -1854,6 +1854,7 @@ class MainActivity : Activity() {
     }
 
     /** Layout 2 takes the middle column and the corners over; Original puts everything back where it was. */
+    private var l3Applied = false
     private fun fillMid(l2: Boolean) {
         for (v in listOf<View>(dashReady, dashSlot, dashCruise, dashLightDist, dashBrake, tripSpacer, tripPanel, chargeBar, l2Mid, carView, dashTurnL, dashTurnR, dashLight, mediaBtn, climateBtn, l2FlyBtn)) (v.parent as? ViewGroup)?.removeView(v)
         for (v in listOf<View>(dashSlot, dashLight, dashLightDist, carView)) { v.translationX = 0f; v.translationY = 0f }
@@ -5057,7 +5058,7 @@ class MainActivity : Activity() {
         val key = "${road3Closed()}/${gauge3Closed()}/$l3/$l1c/$hDp/$narrow/$ti/$midLevel/$third/$half/$tall/$midRows/$clockH/${gaugeWdp.toInt()}/$ovL/$ovR/$edgeL/$edgeR/$up/$rhd/$hideBar/$hideTrip/${prefs().getBoolean("fullMedia", true)}/${prefs().getBoolean("iconBtns", false)}/${prefs().getBoolean("moreBtns", false)}/${showSkinBtn()}/$l2/${prefs().getBoolean("l2Climate", true)}"
         if (key == layoutKey) return
         layoutKey = key
-        if (l2 != l2Applied || l1c != l1cApplied) { l2Applied = l2; l1cApplied = l1c; fillMid(l2); statusMode = null }
+        if (l2 != l2Applied || l1c != l1cApplied || l3 != l3Applied) { l2Applied = l2; l1cApplied = l1c; l3Applied = l3; fillMid(l2); statusMode = null }      // (Layout 1 <-> 3 changes where the trip card lives)
         compact = ti > 0 || third
         val short = midLevel > 0
         // a third-height window (1/3 split): the brake text goes back under the speed limit sign, with its full wording
