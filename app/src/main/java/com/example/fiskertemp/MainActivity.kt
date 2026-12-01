@@ -6485,6 +6485,7 @@ class MainActivity : Activity() {
         val kw = s.packKw?.let { it * (if (prefs().getBoolean("flipPower", false)) -1 else 1) }
         dashSpeedGauge.kwNow = kw?.toFloat()
         dashSpeedGauge.kwText = kw?.let { String.format("%.0f", it) } ?: "--"
+        dashSpeedGauge.climText = s.climateKw?.let { String.format("%.1f kW", it) } ?: "--"
         dashPowerGauge.valueText = kw?.let { String.format("%.1f", it) } ?: "--"
         if (::adasPwrNum.isInitialized) { adasPwrNum.text = dashPowerGauge.valueText; adasPwrTitle.text = "POWER  kW" }
         dashPowerGauge.setFraction(kw?.let {
@@ -7781,6 +7782,7 @@ class ArcGaugeView(ctx: Context, var mirrored: Boolean, private val zeroFrac: Fl
     var combo = false
     var kwNow: Float? = null
     var kwText = "--"
+    var climText = "--"
     private var kwShown = 0f
     private var kwLastMs = 0L
     private val cp = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -7906,9 +7908,12 @@ class ArcGaugeView(ctx: Context, var mirrored: Boolean, private val zeroFrac: Fl
         c.drawText(unit.uppercase(), 320f, nBase + 44f, p)
         // power
         p.typeface = numTf(); p.textSize = 68f; p.letterSpacing = 0f; p.color = glow
-        c.drawText(if (have) String.format("%.0f", kw) else kwText, 320f, 566f, p)
-        p.typeface = uprightMed; p.textSize = 17f; p.letterSpacing = 0.2f; p.color = if (day) Color.argb(200, 20, 32, 46) else Color.parseColor("#CFE8FF")
-        c.drawText(if (kw < 0f) "KW  \u00B7  REGEN" else "KW  \u00B7  POWER", 320f, 604f, p)
+        c.drawText(if (have) String.format("%.0f", kw) else kwText, 320f, 548f, p)
+        p.typeface = uprightMed; p.textSize = 21f; p.letterSpacing = 0.2f; p.color = if (day) Color.argb(200, 20, 32, 46) else Color.parseColor("#CFE8FF")
+        c.drawText(if (kw < 0f) "KW  \u00B7  REGEN" else "KW  \u00B7  POWER", 320f, 586f, p)
+        // the climate system's power, centred under it
+        p.textSize = 19f; p.letterSpacing = 0.08f; p.color = if (day) Color.argb(170, 20, 32, 46) else Color.argb(190, 207, 232, 255)
+        c.drawText("CLIMATE  $climText", 320f, 620f, p)
         p.letterSpacing = 0f
         c.restore()
     }
