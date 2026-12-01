@@ -1486,6 +1486,10 @@ class MainActivity : Activity() {
             setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("hideCar3", !on).apply(); relayout() }
         }, 4)
         box.add(CheckBox(this).apply {
+            text = "Gauge: speed on the ring, kW in the middle (swap)"; isChecked = prefs().getBoolean("swapGauge3", false)
+            setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("swapGauge3", on).apply(); if (::dashSpeedGauge.isInitialized) { dashSpeedGauge.swap = on; dashSpeedGauge.invalidate() } }
+        }, 4)
+        box.add(CheckBox(this).apply {
             text = "Show the gauge"; isChecked = !prefs().getBoolean("hideGauge3", false)
             setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("hideGauge3", !on).apply(); relayout() }
         }, 4)
@@ -6485,6 +6489,7 @@ class MainActivity : Activity() {
         val kw = s.packKw?.let { it * (if (prefs().getBoolean("flipPower", false)) -1 else 1) }
         dashSpeedGauge.kwNow = kw?.toFloat()
         dashSpeedGauge.kwText = kw?.let { String.format("%.0f", it) } ?: "--"
+        dashSpeedGauge.swap = prefs().getBoolean("swapGauge3", false); dashSpeedGauge.speedNow = spd?.toFloat()
         dashSpeedGauge.climText = s.climateKw?.let { String.format("%.1f kW", it) } ?: "--"
         dashPowerGauge.valueText = kw?.let { String.format("%.1f", it) } ?: "--"
         if (::adasPwrNum.isInitialized) { adasPwrNum.text = dashPowerGauge.valueText; adasPwrTitle.text = "POWER  kW" }
@@ -7783,6 +7788,9 @@ class ArcGaugeView(ctx: Context, var mirrored: Boolean, private val zeroFrac: Fl
     var kwNow: Float? = null
     var kwText = "--"
     var climText = "--"
+    /** Layout 3 option: speed on the ring, kW in the middle. */
+    var swap = false
+    var speedNow: Float? = null
     private var kwShown = 0f
     private var kwLastMs = 0L
     private val cp = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -7800,21 +7808,24 @@ class ArcGaugeView(ctx: Context, var mirrored: Boolean, private val zeroFrac: Fl
         c.save()
         c.translate((w - s) / 2f, (h - s) / 2f)
         c.scale(s / 640f, s / 640f)
-        val kmin = -60f; val kmax = 160f; val a0 = -135f; val span = 270f      // zero is exactly horizontal (9 o'clock): 45 degrees of dial for the 60 kW of regen, 225 degrees for 0 to 160 kW
-        fun ang(k: Float) = if (k < 0f) -90f + k * (45f / 60f) else -90f + k * (225f / 160f)
+        val mphU = unit.contains("mph", true)
+        val kmin = if (swap) 0f else -60f; val kmax = if (swap) (if (mphU) 120f else 200f) else 160f; val a0 = -135f; val span = 270f      // zero is exactly horizontal (9 o'clock): 45 degrees of dial for the 60 kW of regen, 225 degrees for 0 to 160 kW
+        fun col(k: Float): Int = if (swap) comboColor(k / kmax * 160f) else comboColor(if (k < 0f) -1f else k)
+        fun ang(k: Float) = if (swap) a0 + k / kmax * span else if (k < 0f) -90f + k * (45f / 60f) else -90f + k * (225f / 160f)
         fun px(r: Float, d: Float) = 320f + r * Math.sin(Math.toRadians(d.toDouble())).toFloat()
         fun py(r: Float, d: Float) = 320f - r * Math.cos(Math.toRadians(d.toDouble())).toFloat()
         // the kW readings arrive in steps; the needle, sweep and number glide to each new reading instead of jumping
-        val tgt = (kwNow ?: 0f).coerceIn(kmin, kmax)
+        val srcV = if (swap) speedNow else kwNow
+        val tgt = (srcV ?: 0f).coerceIn(kmin, kmax)
         val nowMs = android.os.SystemClock.uptimeMillis()
         val dtS = if (kwLastMs == 0L) 0f else ((nowMs - kwLastMs) / 1000f).coerceIn(0f, 0.2f)
         kwLastMs = nowMs
-        if (kwNow == null || Math.abs(tgt - kwShown) > 120f) kwShown = tgt
+        if (srcV == null || Math.abs(tgt - kwShown) > 120f) kwShown = tgt
         else kwShown += (tgt - kwShown) * (1f - Math.exp(-dtS / 0.30).toFloat())
         if (Math.abs(tgt - kwShown) > 0.15f) postInvalidateOnAnimation() else kwShown = tgt
         val kw = kwShown
-        val have = kwNow != null
-        val glow = comboColor(if (kw < 0f) -1f else kw)
+        val have = srcV != null
+        val glow = col(kw)
         val ink = if (day) Color.parseColor("#14202E") else Color.parseColor("#F2F6FB")
         val p = cp
         p.shader = null; p.style = Paint.Style.FILL; p.strokeCap = Paint.Cap.BUTT; p.pathEffect = null
@@ -7837,7 +7848,7 @@ class ArcGaugeView(ctx: Context, var mirrored: Boolean, private val zeroFrac: Fl
             p.style = Paint.Style.FILL; p.shader = null
             while (k < hi - 0.01f) {
                 val k2 = minOf(hi, k + 2f)
-                p.color = comboColor(if (kw < 0f) -1f else (k + k2) / 2f)
+                p.color = col((k + k2) / 2f)
                 val d1 = ang(k); val d2 = ang(k2) + (if (k2 < hi) 0.5f else 0f)
                 c.drawArc(rect, d1 - 90f, d2 - d1, true, p)
                 k = k2
@@ -7852,7 +7863,7 @@ class ArcGaugeView(ctx: Context, var mirrored: Boolean, private val zeroFrac: Fl
             k = lo
             while (k < hi - 0.01f) {
                 val k2 = minOf(hi, k + 2f)
-                p.color = comboColor(if (kw < 0f) -1f else (k + k2) / 2f)
+                p.color = col((k + k2) / 2f)
                 val d1 = ang(k); val d2 = ang(k2) + (if (k2 < hi) 0.5f else 0f)
                 c.drawArc(rim, d1 - 90f, d2 - d1, false, p)
                 k = k2
@@ -7862,16 +7873,18 @@ class ArcGaugeView(ctx: Context, var mirrored: Boolean, private val zeroFrac: Fl
         p.style = Paint.Style.STROKE; p.strokeCap = Paint.Cap.ROUND
         var kt = kmin
         while (kt <= kmax + 0.1f) {
-            val major = Math.round(kt) % 40 == 0 || Math.round(kt) == -60 || Math.round(kt) == -30
+            val lblStep = if (mphU) 20 else 40
+            val major = if (swap) Math.round(kt) % lblStep == 0 else (Math.round(kt) % 40 == 0 || Math.round(kt) == -60 || Math.round(kt) == -30)
             val lit = have && (if (kw >= 0f) (kt >= 0f && kt <= kw) else (kt <= 0f && kt >= kw))
             val d = ang(kt)
             p.strokeWidth = if (major) 3f else 1.6f
-            p.color = if (lit) comboColor(if (kt < 0f) -1f else kt) else if (day) Color.argb(100, 20, 32, 46) else Color.argb(97, 255, 255, 255)
+            p.color = if (lit) col(kt) else if (day) Color.argb(100, 20, 32, 46) else Color.argb(97, 255, 255, 255)
             c.drawLine(px(258f, d), py(258f, d), px(if (major) 276f else 267f, d), py(if (major) 276f else 267f, d), p)
-            kt += 10f
+            kt += if (swap && mphU) 5f else 10f
         }
         p.style = Paint.Style.FILL; p.textAlign = Paint.Align.CENTER; p.typeface = uprightMed; p.textSize = 25f; p.letterSpacing = 0f
-        for (kl in floatArrayOf(-60f, -30f, 0f, 40f, 80f, 120f, 160f)) {
+        val lbls = if (swap) { val st = if (mphU) 20 else 40; FloatArray((kmax / st).toInt() + 1) { it * st.toFloat() } } else floatArrayOf(-60f, -30f, 0f, 40f, 80f, 120f, 160f)
+        for (kl in lbls) {
             val d = ang(kl)
             p.color = if (kl < 0f) Color.parseColor("#7EF0A4") else if (day) Color.argb(200, 20, 32, 46) else Color.argb(200, 255, 255, 255)
             c.drawText(Math.round(kl).toString(), px(297f, d), py(297f, d) + 9f, p)
@@ -7899,18 +7912,19 @@ class ArcGaugeView(ctx: Context, var mirrored: Boolean, private val zeroFrac: Fl
         p.style = Paint.Style.FILL; p.textAlign = Paint.Align.CENTER; p.typeface = numTf()
         if (overT > 0f) p.setShadowLayer(26f * overT, 0f, 0f, Color.argb((230 * overT).toInt(), 255, 30, 20))
         p.color = overInk(ink); p.textSize = 116f; p.letterSpacing = -0.02f
-        val sw = p.measureText(valueText); if (sw > 250f) p.textSize = 116f * 250f / sw
-        val nb = android.graphics.Rect(); p.getTextBounds(valueText, 0, valueText.length, nb)
+        val ctrText = if (swap) (if (kwNow != null) kwText else "--") else valueText
+        val sw = p.measureText(ctrText); if (sw > 250f) p.textSize = 116f * 250f / sw
+        val nb = android.graphics.Rect(); p.getTextBounds(ctrText, 0, ctrText.length, nb)
         val nBase = 320f - (nb.top + nb.bottom) / 2f            // the digits' own middle sits on the middle of the disc
-        c.drawText(valueText, 320f, nBase, p)
+        c.drawText(ctrText, 320f, nBase, p)
         p.clearShadowLayer()
         p.typeface = uprightMed; p.textSize = 19f; p.letterSpacing = 0.15f; p.color = if (day) Color.parseColor("#1F6FB0") else Color.parseColor("#8FD8FF")
-        c.drawText(unit.uppercase(), 320f, nBase + 44f, p)
+        c.drawText(if (swap) "KW" else unit.uppercase(), 320f, nBase + 44f, p)
         // power
         p.typeface = numTf(); p.textSize = 68f; p.letterSpacing = 0f; p.color = glow
-        c.drawText(if (have) String.format("%.0f", kw) else kwText, 320f, 548f, p)
+        c.drawText(if (have) String.format("%.0f", kw) else (if (swap) "--" else kwText), 320f, 548f, p)
         p.typeface = uprightMed; p.textSize = 21f; p.letterSpacing = 0.2f; p.color = if (day) Color.argb(200, 20, 32, 46) else Color.parseColor("#CFE8FF")
-        c.drawText(if (kw < 0f) "KW  \u00B7  REGEN" else "KW  \u00B7  POWER", 320f, 586f, p)
+        c.drawText(if (swap) unit.uppercase() + "  \u00B7  SPEED" else if (kw < 0f) "KW  \u00B7  REGEN" else "KW  \u00B7  POWER", 320f, 586f, p)
         // the climate system's power, centred under it
         p.textSize = 19f; p.letterSpacing = 0.08f; p.color = if (day) Color.argb(170, 20, 32, 46) else Color.argb(190, 207, 232, 255)
         c.drawText("CLIMATE  $climText", 320f, 620f, p)
