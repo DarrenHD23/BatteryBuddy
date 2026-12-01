@@ -6383,13 +6383,11 @@ class MainActivity : Activity() {
                 val l = (a[0] - ra[0]).toFloat(); val r = l + v.width
                 return if ((l + r) / 2f < dashRoot.width / 2f) r else dashRoot.width - l
             }
-            // right next to the drive-mode tag on its side, and the same distance in from the other edge (close to that corner)
-            val d = maxOf(dp(10).toFloat(), reach(dashMode) + dp(4))
-            // the right arrow stays where it is; the left one is its mirror image about the middle of the whole screen (same gap from the screen edge, same height)
-            val rightX = dashRoot.width - d - aw
-            val screenW = window.decorView.width.toFloat().let { if (it > 0f) it else (ra[0] + dashRoot.width).toFloat() }
-            dashTurnR.translationX = rightX
-            dashTurnL.translationX = screenW - (ra[0] + rightX + aw) - ra[0]
+            // one arrow right next to the drive-mode tag; the other in the opposite top corner, as far in from its edge as the tag is from its own edge
+            val onRight = mx + dashMode.width / 2f > dashRoot.width / 2f
+            val margin = maxOf(dp(4).toFloat(), if (onRight) dashRoot.width - (mx + dashMode.width) else mx)
+            if (onRight) { dashTurnR.translationX = mx - dp(4) - aw; dashTurnL.translationX = margin }
+            else { dashTurnL.translationX = mx + dashMode.width + dp(4); dashTurnR.translationX = dashRoot.width - margin - aw }
             dashTurnL.translationY = my; dashTurnR.translationY = my
             return
         }
