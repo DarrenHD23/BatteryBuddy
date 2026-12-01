@@ -1378,6 +1378,14 @@ class MainActivity : Activity() {
             setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("onlyLead", on).apply() }
         }, 4)
         box.add(CheckBox(this).apply {
+            text = "Show the blind-spot warnings (and the door-opening traffic warnings) on the car"; isChecked = prefs().getBoolean("showBsd", true)
+            setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("showBsd", on).apply() }
+        }, 4)
+        box.add(CheckBox(this).apply {
+            text = "Show the parking proximity sensors around the car"; isChecked = prefs().getBoolean("showUss", true)
+            setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("showUss", on).apply() }
+        }, 4)
+        box.add(CheckBox(this).apply {
             text = "Hide the gauges in the ADAS view and show compact Speed and Power numbers in the top corners instead (the gauges show by default)"; isChecked = prefs().getBoolean("adasHideGauges", false)
             setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("adasHideGauges", on).apply() }
         }, 12)
@@ -6430,10 +6438,10 @@ class MainActivity : Activity() {
             run {
                 val alerts = prefs().getBoolean("l2Alerts", true); val nowMs = System.currentTimeMillis()
                 val showObj = prefs().getBoolean("showObjects", alerts)       // ADAS options: the car in front and the other objects the camera sees
-                val bFresh = alerts && nowMs - s.bsdAt < 2500
+                val bFresh = alerts && prefs().getBoolean("showBsd", true) && nowMs - s.bsdAt < 2500
                 carView.bsdL = if (bFresh && s.bsdLeft in 1..3) s.bsdLeft else 0; carView.bsdR = if (bFresh && s.bsdRight in 1..3) s.bsdRight else 0
                 carView.dowL = if (bFresh && s.dowLeft in 1..4) s.dowLeft else 0; carView.dowR = if (bFresh && s.dowRight in 1..4) s.dowRight else 0
-                carView.uss = if (alerts && s.uss != null && nowMs - s.ussAt < 3000) s.uss.toIntArray() else null
+                carView.uss = if (alerts && prefs().getBoolean("showUss", true) && s.uss != null && nowMs - s.ussAt < 3000) s.uss.toIntArray() else null
                 carView.hatchPct = -1; carView.doorBits = -1      // (the orange door and hatch warnings are gone: the 3D car shows open doors and the hatch itself)
                 val ld = s.lead
                 if (showObj && ld != null && nowMs - s.leadAt < 1500) { roadView.setLead(ld.gapM.toFloat(), ld.latM.toFloat(), ld.widthM.toFloat(), ld.cls, ld.brake, ld.src); leadHoldUntil = nowMs + 4000L } else roadView.clearLead()
