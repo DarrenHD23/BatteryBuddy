@@ -2808,7 +2808,9 @@ class MainActivity : Activity() {
         out.set(a[0].toFloat(), a[1].toFloat(), a[0] + v.width * v.scaleX, a[1] + v.height * v.scaleY)
     }
     /** Cards with no visible grip (hold to move only). */
-    private fun noGrip(v: View) = curLayout() == 3 && (v === adasBar || v === dashReady || v === dashClock || v === dashMode)
+    private fun noGrip(v: View) = curLayout() == 3 && (v === adasBar || v === dashReady || v === dashClock || v === dashMode || v === dashMid || (::dashSpeedGauge.isInitialized && v === dashSpeedGauge))      // the grip is drawn only while the card is held
+    /** The small items that cannot be resized at all (their grip area does nothing). */
+    private fun noResize(v: View) = curLayout() == 3 && (v === adasBar || v === dashReady || v === dashMode)
     private fun cardGrip(box: RectF) = RectF(box.right - dp(34), box.bottom - dp(34), box.right + dp(2), box.bottom + dp(2))
     private fun cardsAllowed() = dashShown && ::dashRoot.isInitialized && viewerLayer == null      // (also in the ADAS view: the cards still showing there can be moved and resized)
     /** Is the climate screen drawn over this card? (then its grip is not shown) */
@@ -2973,7 +2975,7 @@ class MainActivity : Activity() {
                 // the grip resizes straight away
                 for ((name, v) in cards.asReversed()) {
                     cardScreenBox(v, b)
-                    if (!noGrip(v) && cardGrip(b).contains(x, y)) {
+                    if (!noResize(v) && cardGrip(b).contains(x, y)) {
                         cardMode = 3; cardName = name; cardView = v
                         cardStartS = v.scaleX; cardBox0.set(b); cardGrabX = x - b.right; cardGrabY = y - b.bottom
                         dashRoot.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
@@ -3399,7 +3401,7 @@ class MainActivity : Activity() {
         fade(adasSpdBox, hide); fade(adasPwrBox, hide); fade(adasClockBox, hide); fade(adasTempBox, hide)
         // Layouts 1 and 2: with the clock in the middle, "Ready" (and the brake-light note under it) moves down to clear the clock and date
         val readyShift = if (hide && (l2Applied || l1cApplied) && adasClockBox.height > 0) (adasClockBox.height + dp(10)).toFloat() else 0f
-        for (v in listOf<View>(dashReady, dashBrake)) if (v.translationY != readyShift && !(v === dashReady && curLayout() == 3 && cardHasCustom(dashReady))) v.translationY = readyShift
+        for (v in listOf<View>(dashReady, dashBrake)) if (v.translationY != readyShift && !(v === dashReady && curLayout() == 3 && (cardHasCustom(dashReady) || (cardMode >= 2 && cardView === dashReady)))) v.translationY = readyShift
         // Layout 1: the trip information (and the battery bar under it) move down until the road lines and sensor arcs, which run to the bottom of the car view, are clear of it;
         // never lower than the media player allows (with room kept for the word Ready when it sits under the panel)
         if (::tripPanel.isInitialized && ::carView.isInitialized) {
