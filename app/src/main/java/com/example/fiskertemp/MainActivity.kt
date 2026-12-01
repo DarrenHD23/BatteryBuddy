@@ -2511,6 +2511,30 @@ class MainActivity : Activity() {
     private var lightShown = false
     private lateinit var testBtn: TextView
     private val SHOW_TEST_BUTTON = false
+    // the "All Objects ON/OFF" test button (Developer options): shows everything that can possibly be displayed, with made-up readings, so the layouts can be checked parked
+    private lateinit var allBtn: TextView
+    private var allObjects = false
+    private val allTick = object : Runnable { override fun run() { if (allObjects) { renderDash(); ui.postDelayed(this, 500) } } }
+    private fun demoSnap(b: CanSnapshot): CanSnapshot {
+        val now = System.currentTimeMillis()
+        val blink = (now / 500L) % 2L == 0L
+        fun car(id: Int, gap: Double, lat: Double, cls: Int, src: Int, brake: Boolean = false) = LeadCar(id, gap, lat, 1.9, cls, brake, src, 0.0, 0.0)
+        return b.copy(
+            ready = true, brakeBcm = true, brakeVcu = true,
+            lightColor = 1 + ((now / 3000L) % 3L).toInt(), lightDistM = 120,
+            limit = 50, limitMph = false, tsrMode = 2,
+            ccSts = 3, ccSet = 100, ccMph = false, ccIcon = 1, ccAt = now,
+            leftInd = blink, rightInd = blink,
+            bsdLeft = 3, bsdRight = 3, dowLeft = 4, dowRight = 4, bsdAt = now,
+            uss = List(16) { 4 }, ussAt = now,
+            hatchOpen = true, hatchPos = 60, hatchAt = now, doorBits = 15, doorAt = now,
+            lead = car(1, 14.0, 0.0, 1, 2, true), others = listOf(car(2, 24.0, -3.6, 1, 3), car(3, 30.0, 3.6, 2, 3), car(4, 8.0, -3.6, 1, 3), car(5, 6.0, 3.6, 3, 3)), leadAt = now,
+            headlights = true, beamsOn = true, highBeamOn = true,
+            hold = true, holdEsp = true,
+            solarW = 300, solarAt = now,
+            chg = ChgInfo(gunAc = 2, sts = 2, mode = 4, obcV = 240.0, obcA = 32.0, lamp = 2, setSoc = 80, nowSoc = 80, acMin = 95, at = now),
+        )
+    }
     private var signTest = false                          // the Test sign button: shows a speed limit sign and a cycling traffic light so they can be checked parked
     private lateinit var exitBtn: Button
     private lateinit var dashStrip: StatusStripView
@@ -2797,6 +2821,7 @@ class MainActivity : Activity() {
         if (::climateBtn.isInitialized) l.add("climBtn" to climateBtn)
         if (::l2FlyBtn.isInitialized) l.add("flyBtn" to l2FlyBtn)
         if (::testBtn.isInitialized) l.add("testBtn" to testBtn)
+        if (::allBtn.isInitialized && allBtn.visibility == View.VISIBLE) l.add("allBtn" to allBtn)
         adasBar?.let { l.add("adasbtn" to it) }
         return l
     }
@@ -2804,7 +2829,7 @@ class MainActivity : Activity() {
     private val cardCustomApplied = HashSet<View>()
     private fun autoPlaced(v: View) = v === adasBar || v === dashClock || v === dashHeading || v === dashMode || v === dashReady || v === dashBrake ||
         (::chargeBar.isInitialized && v === chargeBar) || (::mediaBtn.isInitialized && v === mediaBtn) || (::climateBtn.isInitialized && v === climateBtn) || (::l2FlyBtn.isInitialized && v === l2FlyBtn) ||
-        (::testBtn.isInitialized && v === testBtn) || (::dashSpeedGauge.isInitialized && v === dashSpeedGauge && !dashSpeedGauge.combo) || (::dashPowerGauge.isInitialized && v === dashPowerGauge)
+        (::testBtn.isInitialized && v === testBtn) || (::allBtn.isInitialized && v === allBtn) || (::dashSpeedGauge.isInitialized && v === dashSpeedGauge && !dashSpeedGauge.combo) || (::dashPowerGauge.isInitialized && v === dashPowerGauge)
     private fun cardCls(): String {
         val fr = try {
             if (android.os.Build.VERSION.SDK_INT >= 30) windowManager.currentWindowMetrics.bounds.height().toFloat() / windowManager.maximumWindowMetrics.bounds.height() else 1f
@@ -3304,6 +3329,14 @@ class MainActivity : Activity() {
             text = "Charging test window: always show it"; isChecked = prefs().getBoolean("chgAlways", false)
             setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("chgAlways", on).apply(); chgClosed = false }
         }, 0)
+        devBox.add(CheckBox(this).apply {
+            text = "Show the \"All Objects ON / OFF\" button on the dashboard (test: turns every possible object on or off; the button can be moved)"; isChecked = prefs().getBoolean("devAllObjects", false)
+            setOnCheckedChangeListener { _, on ->
+                prefs().edit().putBoolean("devAllObjects", on).apply()
+                if (::allBtn.isInitialized) allBtn.visibility = if (on) View.VISIBLE else View.GONE
+                if (!on && allObjects) { allObjects = false; allBtn.text = "All Objects ON"; ui.removeCallbacks(allTick); renderDash() }
+            }
+        }, 8)
         fun ink(v: View) {
             if (v is android.widget.CompoundButton) { v.background = null; v.setTextColor(Color.WHITE) }
             if (v is ViewGroup) for (k in 0 until v.childCount) ink(v.getChildAt(k))
@@ -4437,6 +4470,19 @@ class MainActivity : Activity() {
         // Set SHOW_TEST_BUTTON to true to bring it back.
         testBtn.visibility = if (SHOW_TEST_BUTTON) View.VISIBLE else View.INVISIBLE
         f.addView(testBtn, FrameLayout.LayoutParams(-2, dp(30), Gravity.TOP or Gravity.START).apply { setMargins(dp(176), dp(14), 0, 0) })
+        allBtn = TextView(this).apply {
+            text = "All Objects ON"; textSize = 12f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            setPadding(dp(10), 0, dp(10), 0); background = chipBg(12)
+            visibility = if (prefs().getBoolean("devAllObjects", false)) View.VISIBLE else View.GONE
+            setOnClickListener {
+                allObjects = !allObjects
+                text = if (allObjects) "All Objects OFF" else "All Objects ON"
+                ui.removeCallbacks(allTick)
+                if (allObjects) ui.postDelayed(allTick, 500)
+                renderDash()
+            }
+        }
+        f.addView(allBtn, FrameLayout.LayoutParams(-2, dp(30), Gravity.TOP or Gravity.START).apply { setMargins(dp(14), dp(110), 0, 0) })
         updateBtn = TextView(this).apply {
             text = "Update Available"; textSize = 11f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
             setPadding(dp(12), 0, dp(12), 0); visibility = View.GONE
@@ -6192,7 +6238,7 @@ class MainActivity : Activity() {
     }
 
     private fun renderDash() {
-        val s = canSnap
+        val s = if (allObjects) demoSnap(canSnap) else canSnap
         val mph = speedMph()
         // the speedometer adjustment (Settings) is added to the speed shown, in the unit chosen; a stopped car stays at 0
         val spd = s.speedKmh?.let { k -> (if (mph) k * 0.621371 else k).let { v -> if (v >= 1.0) maxOf(0.0, v + speedAdjFor(v, mph)) else v } }
