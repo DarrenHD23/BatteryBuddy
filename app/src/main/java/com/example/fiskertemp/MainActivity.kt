@@ -2524,7 +2524,7 @@ class MainActivity : Activity() {
             lightColor = 1 + ((now / 3000L) % 3L).toInt(), lightDistM = 120,
             limit = 50, limitMph = false, tsrMode = 2,
             ccSts = 3, ccSet = 100, ccMph = false, ccIcon = 1, ccAt = now,
-            leftInd = blink, rightInd = blink,
+            leftInd = true, rightInd = true,
             bsdLeft = 3, bsdRight = 3, dowLeft = 4, dowRight = 4, bsdAt = now,
             uss = List(16) { 4 }, ussAt = now,
             hatchOpen = true, hatchPos = 60, hatchAt = now, doorBits = 15, doorAt = now,
@@ -2822,6 +2822,10 @@ class MainActivity : Activity() {
         if (::l2FlyBtn.isInitialized) l.add("flyBtn" to l2FlyBtn)
         if (::testBtn.isInitialized) l.add("testBtn" to testBtn)
         if (::allBtn.isInitialized && allBtn.visibility == View.VISIBLE) l.add("allBtn" to allBtn)
+        if (::dashSlot.isInitialized) l.add("sign" to dashSlot)
+        if (::dashLight.isInitialized && dashLight.parent === dashRoot) l.add("light" to dashLight)
+        if (::dashCruise.isInitialized) l.add("cruise" to dashCruise)
+        if (::dashTurnL.isInitialized) { l.add("turnL" to dashTurnL); l.add("turnR" to dashTurnR) }
         adasBar?.let { l.add("adasbtn" to it) }
         return l
     }
@@ -2829,7 +2833,7 @@ class MainActivity : Activity() {
     private val cardCustomApplied = HashSet<View>()
     private fun autoPlaced(v: View) = v === adasBar || v === dashClock || v === dashHeading || v === dashMode || v === dashReady || v === dashBrake ||
         (::chargeBar.isInitialized && v === chargeBar) || (::mediaBtn.isInitialized && v === mediaBtn) || (::climateBtn.isInitialized && v === climateBtn) || (::l2FlyBtn.isInitialized && v === l2FlyBtn) ||
-        (::testBtn.isInitialized && v === testBtn) || (::allBtn.isInitialized && v === allBtn) || (::dashSpeedGauge.isInitialized && v === dashSpeedGauge && !dashSpeedGauge.combo) || (::dashPowerGauge.isInitialized && v === dashPowerGauge)
+        (::testBtn.isInitialized && v === testBtn) || (::allBtn.isInitialized && v === allBtn) || (::dashSlot.isInitialized && v === dashSlot) || (::dashLight.isInitialized && v === dashLight) || (::dashCruise.isInitialized && v === dashCruise) || (::dashTurnL.isInitialized && (v === dashTurnL || v === dashTurnR)) || (::dashSpeedGauge.isInitialized && v === dashSpeedGauge && !dashSpeedGauge.combo) || (::dashPowerGauge.isInitialized && v === dashPowerGauge)
     private fun cardCls(): String {
         val fr = try {
             if (android.os.Build.VERSION.SDK_INT >= 30) windowManager.currentWindowMetrics.bounds.height().toFloat() / windowManager.maximumWindowMetrics.bounds.height() else 1f
@@ -2861,7 +2865,8 @@ class MainActivity : Activity() {
     /** Cards with no visible grip (hold to move only). */
     private fun noGrip(v: View) = autoPlaced(v) || (curLayout() == 3 && (v === dashMid || (::dashSpeedGauge.isInitialized && v === dashSpeedGauge)))      // the grip is drawn only while the item is selected
     /** The small items that cannot be resized at all (their grip area does nothing). */
-    private fun noResize(v: View) = autoPlaced(v) && v !== dashClock && !(::dashSpeedGauge.isInitialized && v === dashSpeedGauge) && !(::dashPowerGauge.isInitialized && v === dashPowerGauge)
+    private fun noResize(v: View) = autoPlaced(v) && v !== dashClock && !(::dashSpeedGauge.isInitialized && v === dashSpeedGauge) && !(::dashPowerGauge.isInitialized && v === dashPowerGauge) &&
+        !(::dashSlot.isInitialized && v === dashSlot) && !(::dashLight.isInitialized && v === dashLight) && !(::dashCruise.isInitialized && v === dashCruise) && !(::dashTurnL.isInitialized && (v === dashTurnL || v === dashTurnR))
     private fun cardGrip(box: RectF) = RectF(box.right - dp(34), box.bottom - dp(34), box.right + dp(2), box.bottom + dp(2))
     private fun cardsAllowed() = dashShown && ::dashRoot.isInitialized && viewerLayer == null      // (also in the ADAS view: the cards still showing there can be moved and resized)
     /** Is the climate screen drawn over this card? (then its grip is not shown) */
@@ -3711,6 +3716,8 @@ class MainActivity : Activity() {
         // the sign sits on the inner side of the speed reading (toward the middle of the screen): right of it when the speed gauge is on the left,
         // left of it when the speed gauge is on the right. Same in Layout 1 and 2, with gauges swapped or in right-hand drive.
         val inward = if (gcx < root.width / 2f) 1f else -1f
+        val signKeep = cardHasCustom(dashSlot) || (cardMode >= 2 && cardView === dashSlot)      // a hand-placed sign stays where it was put
+        val sk = floatArrayOf(dashSlot.translationX, dashSlot.translationY, dashSlot.scaleX, dashSlot.scaleY, dashSlot.pivotX, dashSlot.pivotY)
         dashSlot.translationX = gcx + inward * 0.30f * diam - dashSlot.width / 2f - inward * dp(16)       // 16 dp toward the reading
         dashSlot.translationY = gcy - 0.02f * diam - (if (dashSign.height > 0) dashSign.height else dashSlot.height) / 2f + dp(8)
         if (l2Applied) {
@@ -3741,6 +3748,7 @@ class MainActivity : Activity() {
             dashSlot.translationX = gcx + 0.075f * sD - dashSlot.width / 2f
             dashSlot.translationY = gcy + 0.20f * sD - dashSlot.height / 2f
         } else if (dashSlot.scaleX != 1f) { dashSlot.scaleX = 1f; dashSlot.scaleY = 1f }
+        if (signKeep) { dashSlot.translationX = sk[0]; dashSlot.translationY = sk[1]; dashSlot.scaleX = sk[2]; dashSlot.scaleY = sk[3]; dashSlot.pivotX = sk[4]; dashSlot.pivotY = sk[5] }
         val u = carView.height * carView.scaleY / 162f
         val cxc = ca[0] - r[0] + carView.width * carView.scaleX / 2f
         // the light stays put when the car is nudged down; with the centred clock showing it is kept below the clock and date
@@ -3768,16 +3776,19 @@ class MainActivity : Activity() {
                     if (overX && ly < barBottom + dp(4)) ly = barBottom + dp(4)
                 }
             }
-            dashLight.translationX = lx
-            dashLight.translationY = ly
-            dashLightDist.translationX = lx + dashLight.width / 2f - dashLightDist.width / 2f
-            dashLightDist.translationY = ly + dashLight.height
+            putLight(lx, ly, true)
             return
         }
-        dashLight.translationX = cxc - dashLight.width / 2f
-        dashLight.translationY = lightY
-        dashLightDist.translationX = cxc + dashLight.width / 2f + dp(6)
-        dashLightDist.translationY = lightY + dashLight.height / 2f - dashLightDist.height / 2f
+        putLight(cxc - dashLight.width / 2f, lightY, false)
+    }
+    /** Puts the traffic light (unless it has been placed by hand) and its distance, which follows the light wherever it is and however big it has been made. */
+    private fun putLight(x: Float, y: Float, distBelow: Boolean) {
+        val keep = cardHasCustom(dashLight) || (cardMode >= 2 && cardView === dashLight)
+        if (!keep) { dashLight.translationX = x; dashLight.translationY = y }
+        val sc = dashLight.scaleX
+        val lx = dashLight.translationX; val ly = dashLight.translationY
+        if (distBelow) { dashLightDist.translationX = lx + dashLight.width * sc / 2f - dashLightDist.width / 2f; dashLightDist.translationY = ly + dashLight.height * sc }
+        else { dashLightDist.translationX = lx + dashLight.width * sc + dp(6); dashLightDist.translationY = ly + dashLight.height * sc / 2f - dashLightDist.height / 2f }
     }
 
     /** Today's lowest (while producing) and highest solar roof power, kept across restarts; a new day starts afresh. */
@@ -6391,8 +6402,7 @@ class MainActivity : Activity() {
                 carView.bsdL = if (bFresh && s.bsdLeft in 1..3) s.bsdLeft else 0; carView.bsdR = if (bFresh && s.bsdRight in 1..3) s.bsdRight else 0
                 carView.dowL = if (bFresh && s.dowLeft in 1..4) s.dowLeft else 0; carView.dowR = if (bFresh && s.dowRight in 1..4) s.dowRight else 0
                 carView.uss = if (alerts && s.uss != null && nowMs - s.ussAt < 3000) s.uss.toIntArray() else null
-                carView.hatchPct = if (alerts && s.hatchOpen != null && nowMs - s.hatchAt < 3000) (if ((s.hatchPos ?: 0) > 0) s.hatchPos!!.coerceAtMost(100) else if (s.hatchOpen == true) 4 else 0) else -1
-                carView.doorBits = if (alerts && s.doorBits != null && nowMs - s.doorAt < 3000) s.doorBits else -1
+                carView.hatchPct = -1; carView.doorBits = -1      // (the orange door and hatch warnings are gone: the 3D car shows open doors and the hatch itself)
                 val ld = s.lead
                 if (showObj && ld != null && nowMs - s.leadAt < 1500) { roadView.setLead(ld.gapM.toFloat(), ld.latM.toFloat(), ld.widthM.toFloat(), ld.cls, ld.brake, ld.src); leadHoldUntil = nowMs + 4000L } else roadView.clearLead()
                 if (showObj && !prefs().getBoolean("onlyLead", false) && nowMs - s.leadAt < 1500) roadView.setObjects(s.others) else roadView.setObjects(emptyList())
@@ -6591,6 +6601,14 @@ class MainActivity : Activity() {
         if (l != turnL) { turnL = l; dashTurnL.alpha = if (l) 1f else 0f }
         if (r != turnR) { turnR = r; dashTurnR.alpha = if (r) 1f else 0f }
         if (!l && !r) return
+        // an arrow placed by hand stays where it was put; the other still places itself
+        val keepL = cardHasCustom(dashTurnL) || (cardMode >= 2 && cardView === dashTurnL); val keepR = cardHasCustom(dashTurnR) || (cardMode >= 2 && cardView === dashTurnR)
+        val tl = floatArrayOf(dashTurnL.translationX, dashTurnL.translationY); val tr = floatArrayOf(dashTurnR.translationX, dashTurnR.translationY)
+        turnArrowsPlace(l, r)
+        if (keepL) { dashTurnL.translationX = tl[0]; dashTurnL.translationY = tl[1] }
+        if (keepR) { dashTurnR.translationX = tr[0]; dashTurnR.translationY = tr[1] }
+    }
+    private fun turnArrowsPlace(l: Boolean, r: Boolean) {
         val ra = IntArray(2); dashRoot.getLocationInWindow(ra)
         val aw = dp(30).toFloat(); val ah = dp(24).toFloat()
         if (l2Applied) {
@@ -6703,6 +6721,7 @@ class MainActivity : Activity() {
      */
     private fun placeCruiseSymbol() {
         if (!::dashRoot.isInitialized || dashRoot.width <= 0) return
+        if (cardHasCustom(dashCruise) || (cardMode >= 2 && cardView === dashCruise)) return      // placed by hand: it stays where it was put
         val r = IntArray(2); dashRoot.getLocationInWindow(r)
         val lp = dashCruise.layoutParams as FrameLayout.LayoutParams
         fun size(sz: Int) { val h = (sz * 1.55f).toInt(); if (lp.width != sz || lp.height != h) { lp.width = sz; lp.height = h; dashCruise.layoutParams = lp } }
