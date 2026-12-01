@@ -3059,6 +3059,7 @@ class MainActivity : Activity() {
                         if (::cardOverlay.isInitialized) cardOverlay.invalidate()
                         return true
                     }
+                    if (b.contains(x, y)) break      // a card on top covers the grips of the cards under it (the media card over the road column's corner, say)
                 }
                 // a long press on the card moves it
                 for ((name, v) in cards.asReversed()) {
