@@ -389,7 +389,6 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         EventLog.init(this)
         Root.blocked = getSharedPreferences("prefs", MODE_PRIVATE).getBoolean("testNoCan", false)
-        startStallWatch()
         val tStart = android.os.SystemClock.uptimeMillis()
         EventLog.add("app start (" + (try { packageManager.getPackageInfo(packageName, 0).versionName } catch (e: Exception) { "?" }) + ")")
         // a preset ticked "Load on startup" is put in place before the screen is built, once per start of the app (not again when the screen is only rebuilt)
@@ -403,14 +402,12 @@ class MainActivity : Activity() {
         }
         InApp.init(this); InApp.log = { m -> EventLog.add(m) }; InApp.onChange = { refreshMediaCards() }
         logLastExits()
-        logBootInfo()
         // a crash writes its stack trace to the event log before the app goes down
         val prevHandler = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { th, ex ->
             try { EventLog.add("CRASH in thread '${th.name}':\n" + ex.stackTraceToString().lines().take(16).joinToString("\n")) } catch (_: Throwable) {}
             prevHandler?.uncaughtException(th, ex)
         }
-        startHeartbeat()
         title = "Fisker Battery Buddy"
         useFahrenheit = getSharedPreferences("prefs", MODE_PRIVATE).getBoolean("fahrenheit", false)
         val tUi0 = android.os.SystemClock.uptimeMillis()
@@ -426,7 +423,6 @@ class MainActivity : Activity() {
         // the auto-save listener is not needed in the first seconds (it ignores changes while the app starts up), so it is put in place after the first screen is up
         ui.postDelayed({ if (!isFinishing && !isDestroyed) registerPresetAutoSave() }, 3000)
         initClimateRestore()
-        EventLog.add("startup on the main thread: before the screen ${tUi0 - tStart} ms, screen ${tUi1 - tUi0} ms, source ${tSrc - tUi1} ms, dashboard ${tDash - tSrc} ms, total ${android.os.SystemClock.uptimeMillis() - tStart} ms")
         ui.postDelayed({ checkDongleHint() }, 20000)
         // optionally go into split screen right after a fresh start (not when the screen is only being rebuilt)
         val startSplit = prefs().getString("startSplit", "")
@@ -1565,35 +1561,7 @@ class MainActivity : Activity() {
             setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("legacyCan", on).apply() }
         }, 0)
         box.add(CheckBox(this).apply {
-            text = "TEST 1: run no root commands at all (no filter reading or writing, no restart evidence). Takes effect the next time the app starts"; isChecked = prefs().getBoolean("testNoCan", false)
-            setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("testNoCan", on).apply(); toast("Takes effect the next time the app starts") }
-        }, 0)
-        box.add(CheckBox(this).apply {
-            text = "TEST 3: read the CAN bus with the short ID lists of build 676 (no cruise, charging or 0x610; the CAN filters are not touched). Takes effect the next time the app starts"; isChecked = prefs().getBoolean("testOldIds", false)
-            setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("testOldIds", on).apply(); toast("Takes effect the next time the app starts") }
-        }, 0)
-        box.add(CheckBox(this).apply {
-            text = "3a: with TEST 3 on, also read the cruise message (0x358). Takes effect the next time the app starts"; isChecked = prefs().getBoolean("testCruise", false)
-            setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("testCruise", on).apply(); toast("Takes effect the next time the app starts") }
-        }, 0)
-        box.add(CheckBox(this).apply {
-            text = "3b: with TEST 3 on, also read the first bus charging messages (0x4F8, 0x610). Takes effect the next time the app starts"; isChecked = prefs().getBoolean("testChgB1", false)
-            setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("testChgB1", on).apply(); toast("Takes effect the next time the app starts") }
-        }, 0)
-        box.add(CheckBox(this).apply {
-            text = "3c: with TEST 3 on, also read the second bus charging messages (0x236, 0x269, 0x511, 0x630). Takes effect the next time the app starts"; isChecked = prefs().getBoolean("testChgB2", false)
-            setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("testChgB2", on).apply(); toast("Takes effect the next time the app starts") }
-        }, 0)
-        box.add(CheckBox(this).apply {
-            text = "3d: with TEST 3 on, also allow sending 0x610 (charge target). Takes effect the next time the app starts"; isChecked = prefs().getBoolean("testTx610", false)
-            setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("testTx610", on).apply(); toast("Takes effect the next time the app starts") }
-        }, 0)
-        box.add(CheckBox(this).apply {
-            text = "TEST 2: do not start the CAN reader (most readings show --). Takes effect the next time the app starts"; isChecked = prefs().getBoolean("testNoReader", false)
-            setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("testNoReader", on).apply(); toast("Takes effect the next time the app starts") }
-        }, 0)
-        box.add(CheckBox(this).apply {
-            text = "Safe mode: never write the CAN chip filters, only read them (climate kW and the heat pump may show --)"; isChecked = prefs().getBoolean("canSafe", false)
+            text = "Safe mode: never write the CAN chip filters, only read them (climate kW and the heat pump may show --)"; isChecked = prefs().getBoolean("canSafe", true)
             setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("canSafe", on).apply(); pulse?.safeMode = on; toast("Takes effect the next time the app starts") }
         }, 4)
         box.add(CheckBox(this).apply {
@@ -1601,14 +1569,10 @@ class MainActivity : Activity() {
             setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("pauseHidden", on).apply() }
         }, 0)
         box.add(TextView(this).apply { text = "TOOLS AND TESTS"; textSize = 15f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.parseColor("#6AA8FF")) }, 30)
-        box.add(CheckBox(this).apply {
-            text = "Charging test window: show it when the car is plugged in or charging (and for 15 s after the app starts)"; isChecked = prefs().getBoolean("chgWin", true)
-            setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("chgWin", on).apply(); chgClosed = false }
+        box.add(Button(this).apply {
+            text = "Developer options"; isAllCaps = false
+            setOnClickListener { askDevPassword() }
         }, 8)
-        box.add(CheckBox(this).apply {
-            text = "Charging test window: always show it"; isChecked = prefs().getBoolean("chgAlways", false)
-            setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("chgAlways", on).apply(); chgClosed = false }
-        }, 0)
         box.add(Button(this).apply {
             text = "Pulse hardware health"; isAllCaps = false
             setOnClickListener { showHealth() }
@@ -3129,6 +3093,69 @@ class MainActivity : Activity() {
                     try { requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), 4712) } catch (e: Throwable) {}
             }
         }.start()
+    }
+
+    // ---- developer options: the test switches, behind a password
+    private fun askDevPassword() {
+        val pw = EditText(this).apply {
+            hint = "Password"; setTextColor(Color.WHITE); setHintTextColor(Color.parseColor("#8893A3"))
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setSingleLine(true)
+        }
+        val holder = LinearLayout(this).apply { setPadding(dp(24), dp(8), dp(24), 0); addView(pw, LinearLayout.LayoutParams(-1, -2)) }
+        val d = darkDialog().setTitle("Developer options").setMessage("Enter the password.").setView(holder)
+            .setPositiveButton("OK", null).setNegativeButton("Cancel", null).showDark()
+        d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            if (pw.text.toString().trim() == "Amiga") { d.dismiss(); showDevOptions() }
+            else { pw.setText(""); pw.error = "Wrong password" }
+        }
+    }
+
+    private fun showDevOptions() {
+        val devBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(8), dp(4), dp(8), dp(4)) }
+        devBox.add(TextView(this).apply { text = "Test switches for finding problems. Most take effect the next time the app starts."; textSize = 12f; setTextColor(Color.parseColor("#B8C2D0")) }, 0)
+        devBox.add(CheckBox(this).apply {
+            text = "TEST 1: run no root commands at all (no filter reading or writing, no restart evidence). Takes effect the next time the app starts"; isChecked = prefs().getBoolean("testNoCan", false)
+            setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("testNoCan", on).apply(); toast("Takes effect the next time the app starts") }
+        }, 0)
+        devBox.add(CheckBox(this).apply {
+            text = "TEST 3: read the CAN bus with the short ID lists of build 676 (no cruise, charging or 0x610; the CAN filters are not touched). Takes effect the next time the app starts"; isChecked = prefs().getBoolean("testOldIds", false)
+            setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("testOldIds", on).apply(); toast("Takes effect the next time the app starts") }
+        }, 0)
+        devBox.add(CheckBox(this).apply {
+            text = "3a: with TEST 3 on, also read the cruise message (0x358). Takes effect the next time the app starts"; isChecked = prefs().getBoolean("testCruise", false)
+            setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("testCruise", on).apply(); toast("Takes effect the next time the app starts") }
+        }, 0)
+        devBox.add(CheckBox(this).apply {
+            text = "3b: with TEST 3 on, also read the first bus charging messages (0x4F8, 0x610). Takes effect the next time the app starts"; isChecked = prefs().getBoolean("testChgB1", false)
+            setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("testChgB1", on).apply(); toast("Takes effect the next time the app starts") }
+        }, 0)
+        devBox.add(CheckBox(this).apply {
+            text = "3c: with TEST 3 on, also read the second bus charging messages (0x236, 0x269, 0x511, 0x630). Takes effect the next time the app starts"; isChecked = prefs().getBoolean("testChgB2", false)
+            setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("testChgB2", on).apply(); toast("Takes effect the next time the app starts") }
+        }, 0)
+        devBox.add(CheckBox(this).apply {
+            text = "3d: with TEST 3 on, also allow sending 0x610 (charge target). Takes effect the next time the app starts"; isChecked = prefs().getBoolean("testTx610", false)
+            setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("testTx610", on).apply(); toast("Takes effect the next time the app starts") }
+        }, 0)
+        devBox.add(CheckBox(this).apply {
+            text = "TEST 2: do not start the CAN reader (most readings show --). Takes effect the next time the app starts"; isChecked = prefs().getBoolean("testNoReader", false)
+            setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("testNoReader", on).apply(); toast("Takes effect the next time the app starts") }
+        }, 0)
+        devBox.add(CheckBox(this).apply {
+            text = "Charging test window: show it when the car is plugged in or charging (and for 15 s after the app starts)"; isChecked = prefs().getBoolean("chgWin", false)
+            setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("chgWin", on).apply(); chgClosed = false }
+        }, 8)
+        devBox.add(CheckBox(this).apply {
+            text = "Charging test window: always show it"; isChecked = prefs().getBoolean("chgAlways", false)
+            setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("chgAlways", on).apply(); chgClosed = false }
+        }, 0)
+        fun ink(v: View) {
+            if (v is android.widget.CompoundButton) { v.background = null; v.setTextColor(Color.WHITE) }
+            if (v is ViewGroup) for (k in 0 until v.childCount) ink(v.getChildAt(k))
+        }
+        ink(devBox)
+        darkDialog().setTitle("Developer options").setView(ScrollView(this).apply { addView(devBox) }).setPositiveButton("Close", null).showDark()
     }
 
     private fun showBetaGate() {
@@ -6253,7 +6280,7 @@ class MainActivity : Activity() {
         if (pulseMode) {
             close()                                   // let go of the dongle
             val p = pulse ?: PulseCan(this, { m -> log(m) }, { snap -> canSnap = snap }).also { pulse = it; it.flipPower = prefs().getBoolean("flipPower", false) }
-            p.safeMode = prefs().getBoolean("canSafe", false)
+            p.safeMode = prefs().getBoolean("canSafe", true)
             p.start()
             Thread { rootCheck()?.let { w -> ui.post { toast(w) } } }.start()
             ui.post(canTick)
@@ -6332,10 +6359,15 @@ class MainActivity : Activity() {
             // Layout 1, ADAS view on: the arrows go to the top corners, as in Layout 2 (right one just before the drive-mode tag, left one the same distance in from the other corner)
             val q = IntArray(2); dashMode.getLocationInWindow(q)
             val mx = (q[0] - ra[0]).toFloat(); val my = q[1] - ra[1] + dashMode.height / 2f - ah / 2f
-            val onRight = mx + dashMode.width / 2f > dashRoot.width / 2f
-            val inner = dp(51).toFloat()
-            if (onRight) { dashTurnR.translationX = mx - dp(10) - aw; dashTurnL.translationX = inner }
-            else { dashTurnL.translationX = mx + dashMode.width + dp(10); dashTurnR.translationX = dashRoot.width - inner - aw }
+            // both arrows the same distance in from their screen edges: far enough in to clear the ADAS View button and the drive-mode tag
+            fun reach(v: View?): Float {
+                if (v == null || !v.isShown || v.width <= 0) return 0f
+                val a = IntArray(2); v.getLocationInWindow(a)
+                val l = (a[0] - ra[0]).toFloat(); val r = l + v.width
+                return if ((l + r) / 2f < dashRoot.width / 2f) r else dashRoot.width - l
+            }
+            val d = maxOf(dp(51).toFloat(), reach(adasBar) + dp(10), reach(dashMode) + dp(10))
+            dashTurnL.translationX = d; dashTurnR.translationX = dashRoot.width - d - aw
             dashTurnL.translationY = my; dashTurnR.translationY = my
             return
         }
@@ -6418,7 +6450,7 @@ class MainActivity : Activity() {
         chgPrevPlugged = plugged
         val always = prefs().getBoolean("chgAlways", false)
         val intro = android.os.SystemClock.uptimeMillis() - chgWinStart < 15000L
-        val want = prefs().getBoolean("chgWin", true) && !chgClosed && (plugged || always || intro)
+        val want = prefs().getBoolean("chgWin", false) && !chgClosed && (plugged || always || intro)
         var v = chgWin
         if (!want) { if (v != null && v.visibility == View.VISIBLE) v.visibility = View.INVISIBLE; return }
         if (v == null || v.parent !== edgeBox) {
