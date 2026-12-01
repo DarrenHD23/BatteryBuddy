@@ -756,6 +756,28 @@ class RoadView(ctx: Context) : View(ctx) {
         drawObj(c, x, y, wU, lCls, lBrake, a0, tilt * (1f - par), Math.round(lGap).toString() + " m")      // stopped behind it (road lines parallel) it is seen from above, like our own car
     }
 
+    /** A little red hat with a white brim and pompom, sitting with its base at [by]; [a] is the same alpha as the object under it. */
+    private fun seasonHat(c: Canvas, cx: Float, by: Float, hw: Float, a: Int) {
+        val hh = hw * 1.6f
+        lp.shader = null; lp.style = Paint.Style.FILL
+        lPath.reset()
+        lPath.moveTo(cx - hw, by)
+        lPath.quadTo(cx - hw * 0.5f, by - hh * 1.0f, cx + hw * 0.7f, by - hh * 0.8f)
+        lPath.quadTo(cx + hw * 0.5f, by - hh * 0.35f, cx + hw, by)
+        lPath.close()
+        lp.color = Color.argb(a, 214, 40, 48); c.drawPath(lPath, lp)
+        lp.color = Color.argb(a, 245, 245, 245)
+        lr.set(cx - hw * 1.1f, by - hw * 0.3f, cx + hw * 1.1f, by + hw * 0.14f); c.drawRoundRect(lr, hw * 0.2f, hw * 0.2f, lp)
+        c.drawCircle(cx + hw * 0.72f, by - hh * 0.8f, hw * 0.26f, lp)
+    }
+    /** The same hat seen from above (a red disc with a white ring and pompom). */
+    private fun seasonHatTop(c: Canvas, cx: Float, cy: Float, r: Float, a: Int) {
+        lp.shader = null; lp.style = Paint.Style.FILL
+        lp.color = Color.argb(a, 245, 245, 245); c.drawCircle(cx, cy, r * 1.15f, lp)
+        lp.color = Color.argb(a, 214, 40, 48); c.drawCircle(cx, cy, r * 0.85f, lp)
+        lp.color = Color.argb(a, 245, 245, 245); c.drawCircle(cx + r * 0.2f, cy - r * 0.1f, r * 0.3f, lp)
+    }
+
     /** One vehicle (or bike, or person) from behind, standing with its rear edge on (x, y); fades from top-down to the rear view with [tilt]. */
     private fun drawObj(c: Canvas, x: Float, y: Float, wU: Float, cls: Int, brake: Boolean, a0: Int, tilt: Float, label: String?) {
         val truck = cls == 1 || cls == 8
@@ -825,6 +847,21 @@ class RoadView(ctx: Context) : View(ctx) {
                 lp.color = if (brake) Color.argb(a, 255, 74, 58) else Color.argb(a, 150, 34, 34)
                 c.drawLine(x - half, ly, x + half, ly, lp)
                 lp.style = Paint.Style.FILL
+            }
+        }
+        if (Seasonal.active) {
+            val aTop = (a0 * (1f - tilt)).toInt()
+            if (vru) {
+                val k = wU / 48f
+                val g = when (cls) { 3 -> 57f; 5 -> 52f; else -> 56f }
+                val headTop = when (cls) { 3, 4 -> 64f; else -> 51f }
+                if (a > 2) seasonHat(c, x, y - (g + headTop - 3f) * k, 11f * k, a)
+            } else {
+                if (a > 2) seasonHat(c, x, y - hU * 0.96f, wU * (if (truck) 0.14f else if (small) 0.2f else 0.15f), a)
+                if (aTop > 2) {
+                    val len = wU * (if (truck) 2.8f else if (small) 2.2f else 2.4f)
+                    seasonHatTop(c, x, y - len * (if (truck) 0.42f else 0.5f), wU * 0.2f, aTop)
+                }
             }
         }
         // distance under it
