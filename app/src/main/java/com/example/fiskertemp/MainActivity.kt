@@ -6575,15 +6575,6 @@ class MainActivity : Activity() {
         toast("Merry Christmas! Look ahead on the road, and open the 3D car view")
     }
 
-    override fun onStop() {
-        // leaving the app ends the seasonal extra; the small picture has to be found and tapped again
-        ui.removeCallbacks(extraShow); ui.removeCallbacks(extraHide)
-        extraView?.let { it.animate().cancel(); it.visibility = View.GONE; it.alpha = 0f }
-        if (Seasonal.active) { Seasonal.active = false; if (::roadView.isInitialized) roadView.invalidate() }
-        extraDriven = false
-        super.onStop()
-    }
-
     override fun onPause() {
         super.onPause()
         ui.removeCallbacks(extraShow); ui.removeCallbacks(extraHide)
@@ -6848,6 +6839,11 @@ class MainActivity : Activity() {
     override fun onStop() {
         super.onStop()
         EventLog.add("stopped")
+        // leaving the app ends the seasonal extra; the small picture has to be found and tapped again
+        ui.removeCallbacks(extraShow); ui.removeCallbacks(extraHide)
+        extraView?.let { it.animate().cancel(); it.visibility = View.GONE; it.alpha = 0f }
+        if (Seasonal.active) { Seasonal.active = false; if (::roadView.isInitialized) roadView.invalidate() }
+        extraDriven = false
         if (useCan && prefs().getBoolean("pauseHidden", true) && pulse != null) {
             pulse?.stop(); pausedHidden = true
             EventLog.add("hidden: CAN reading paused")
