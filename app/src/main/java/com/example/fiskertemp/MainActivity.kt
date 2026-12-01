@@ -1464,6 +1464,10 @@ class MainActivity : Activity() {
             text = "Hide the trip information"; isChecked = prefs().getBoolean("hideTrip", false)
             setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("hideTrip", on).apply(); relayout() }
         }, 4)
+        box.add(CheckBox(this).apply {
+            text = "Hide the road and car (Layout 3)"; isChecked = prefs().getBoolean("hideCar3", false)
+            setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("hideCar3", on).apply(); relayout() }
+        }, 4)
         box.add(TextView(this).apply { text = "LAYOUT 2 OPTIONS"; textSize = 15f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.parseColor("#6AA8FF")) }, 30)
         box.add(CheckBox(this).apply {
             text = "Layout 2: show the climate screen under the cards"; isChecked = prefs().getBoolean("l2Climate", true)
@@ -2715,12 +2719,28 @@ class MainActivity : Activity() {
     private fun cardFreeSize(v: View) = v === mediaCard || v === climateView
     private var mediaSizedByUs = false             // the media card's layout size is ours right now
 
+    /** Layout 3: the road column's own scale (the car section can be resized like a card); 1 in the other layouts. */
+    private fun road3Scale(): Float = if (curLayout() == 3 && ::dashMid.isInitialized) dashMid.scaleY.coerceAtLeast(0.05f) else 1f
+    /** Layout 3: where the car view would be (window pixels) if the road column had not been moved or resized, so the turn signals and the traffic light stay put. Null when not Layout 3. */
+    private fun unmovedCarWin(): FloatArray? {
+        if (curLayout() != 3 || !::dashMid.isInitialized || !::carView.isInitialized || carView.width <= 0 || dashMid.width <= 0) return null
+        val sc = road3Scale()
+        val p = IntArray(2); dashMid.getLocationInWindow(p)
+        val c = IntArray(2); carView.getLocationInWindow(c)
+        return floatArrayOf(p[0] - dashMid.translationX + (c[0] - p[0]) / sc, p[1] - dashMid.translationY + (c[1] - p[1]) / sc)
+    }
+    /** The car section was moved or resized: the road, sensors and 3D car follow it straight away (the turn signals and the light do not). */
+    private fun carSectionMoved() {
+        if (::roadView.isInitialized) roadView.invalidate()
+        if (::dashRoot.isInitialized) syncCar3d(dashRoot)
+    }
+    private fun road3Closed() = curLayout() == 3 && prefs().getBoolean("hideCar3", false)
     private fun movableCards(): List<Pair<String, View>> {
         val l = ArrayList<Pair<String, View>>()
         if (!::dashRoot.isInitialized) return l
         if (curLayout() == 3) {
             // Layout 3: the whole road and car column and the combined gauge move and resize like the cards (listed first, so the cards over them are picked first)
-            if (::dashMid.isInitialized) l.add("road" to dashMid)
+            if (::dashMid.isInitialized && !road3Closed()) l.add("road" to dashMid)
             if (::dashSpeedGauge.isInitialized && dashSpeedGauge.combo) l.add("gauge" to dashSpeedGauge)
         }
         if (l2Applied) {
@@ -2814,6 +2834,7 @@ class MainActivity : Activity() {
                 if (Math.abs(v.translationY - st[1] * d) > 0.5f) v.translationY = st[1] * d
             }
         }
+        if (curLayout() == 3) carSectionMoved()
         if (::cardOverlay.isInitialized) { val par = cardOverlay.parent as? ViewGroup; if (par != null && par.getChildAt(par.childCount - 1) !== cardOverlay) cardOverlay.bringToFront(); cardOverlay.invalidate() }
     }
     private fun cardHasCustom(v: View): Boolean {
@@ -2831,7 +2852,7 @@ class MainActivity : Activity() {
             b.offset(-oa[0].toFloat(), -oa[1].toFloat()); g.offset(-oa[0].toFloat(), -oa[1].toFloat())
             val sizing = cardMode == 3 && cardView === v
             val gs = dp(GRID_DP.toInt()).toFloat()
-            val closeR = if (curLayout() == 3 && v === tripPanel) RectF(b.right - dp(36), b.top + dp(4), b.right - dp(6), b.top + dp(34)) else null
+            val closeR = if (curLayout() == 3 && (v === tripPanel || v === dashMid)) RectF(b.right - dp(36), b.top + dp(4), b.right - dp(6), b.top + dp(34)) else null
             out.add(CardGripOverlay.Info(b, g, cardMode >= 2 && cardView === v, if (sizing) Math.max(1, Math.round((b.width()) / gs)) else 0, if (sizing) Math.max(1, Math.round((b.height()) / gs)) else 0, closeR))
         }
         return out
@@ -2895,6 +2916,17 @@ class MainActivity : Activity() {
                         return true
                     }
                 }
+                // Layout 3: the cross on the car section closes the road and car (Settings brings them back)
+                if (curLayout() == 3 && ::dashMid.isInitialized && cards.any { it.second === dashMid }) {
+                    cardScreenBox(dashMid, b)
+                    val onCross = RectF(b.right - dp(40), b.top, b.right, b.top + dp(38)).contains(x, y)
+                    val other = cards.any { it.second !== dashMid && run { val ob = RectF(); cardScreenBox(it.second, ob); ob.contains(x, y) } }
+                    if (onCross && !other) {
+                        prefs().edit().putBoolean("hideCar3", true).apply(); relayoutDash()
+                        toast("Road and car closed. Turn them back on in Settings.")
+                        return true
+                    }
+                }
                 // the grip resizes straight away
                 for ((name, v) in cards.asReversed()) {
                     cardScreenBox(v, b)
@@ -2948,6 +2980,7 @@ class MainActivity : Activity() {
                         sy = sy.coerceIn(root.top + keep - cardBox0.bottom, root.bottom - keep - cardBox0.top)
                         v.translationX = cardStartTx + sx; v.translationY = cardStartTy + sy
                         if (::cardOverlay.isInitialized) cardOverlay.invalidate()
+                        if (v === dashMid) carSectionMoved()
                         return true
                     }
                     3 -> {
@@ -2976,6 +3009,7 @@ class MainActivity : Activity() {
                             val s = (((nw / v.width) + (nh / v.height)) / 2f).coerceIn(0.4f, 2.6f)
                             v.scaleX = s; v.scaleY = s
                         }
+                        if (v === dashMid) carSectionMoved()
                         if (::cardOverlay.isInitialized) cardOverlay.invalidate()
                         return true
                     }
@@ -3536,6 +3570,7 @@ class MainActivity : Activity() {
         if (g.width <= 0 || carView.width <= 0 || dashSlot.width <= 0) return
         val r = IntArray(2); val ga = IntArray(2); val ca = IntArray(2)
         root.getLocationInWindow(r); g.getLocationInWindow(ga); carView.getLocationInWindow(ca)
+        unmovedCarWin()?.let { ca[0] = it[0].toInt(); ca[1] = it[1].toInt() }      // Layout 3: the light stays where it was when the car section is moved or resized
         val diam = minOf(g.width, g.height) * g.scaleX           // Layout 2 draws the gauges 10% bigger (scale about the centre)
         val gcx = ga[0] - r[0] + g.width * g.scaleX / 2f; val gcy = ga[1] - r[1] + g.height * g.scaleY / 2f
         // the sign sits on the inner side of the speed reading (toward the middle of the screen): right of it when the speed gauge is on the left,
@@ -3717,11 +3752,12 @@ class MainActivity : Activity() {
             if (::objView.isInitialized) objView.bringToFront()
         }
         if (failed3d) return
-        val u = carView.height * carView.scaleY / 162f
+        val es = road3Scale()
+        val u = carView.height * carView.scaleY * es / 162f
         val a = IntArray(2); val b = IntArray(2)
         root.getLocationInWindow(a); carView.getLocationInWindow(b)
         val side = (150f * u).toInt().coerceAtLeast(1)
-        val x = b[0] - a[0] + ((carView.width * carView.scaleX - 302f * u) / 2f + 76f * u).toInt()
+        val x = b[0] - a[0] + ((carView.width * carView.scaleX * es - 302f * u) / 2f + 76f * u).toInt()
         val extra = (120f * u).toInt()         // room above the nose for the headlight beams
         val y = b[1] - a[1] + (3f * u).toInt() - extra
         val lp = v.layoutParams as FrameLayout.LayoutParams
@@ -3751,7 +3787,7 @@ class MainActivity : Activity() {
         val c = car3d ?: return null
         if (!c.live || c.width <= 0 || !c.isShown) return null
         val loc = IntArray(2); c.getLocationOnScreen(loc)
-        val side = c.height - 120f * (carView.height * carView.scaleY / 162f)       // the square the car sits in (the view has room above the nose for the beams)
+        val side = c.height - 120f * (carView.height * carView.scaleY * road3Scale() / 162f)       // the square the car sits in (the view has room above the nose for the beams)
         val cx = loc[0] + c.width / 2f
         return RectF(cx - side * 0.28f, loc[1] + c.height - side, cx + side * 0.28f, loc[1] + c.height.toFloat())
     }
@@ -3945,7 +3981,7 @@ class MainActivity : Activity() {
         val f = FrameLayout(this)
         f.visibility = View.GONE
         f.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Skins.look.bgTop, Skins.look.bgBottom))
-        roadView = RoadView(this).apply { visibility = View.GONE; onCurve = { b -> car3d?.setSteer(b) } }        // Layout 2: the road, behind everything
+        roadView = RoadView(this).apply { visibility = View.GONE; onCurve = { b -> car3d?.setSteer(b) }; extraScale = { road3Scale() }; unmoved = { unmovedCarWin() } }        // Layout 2: the road, behind everything
         f.addView(roadView, FrameLayout.LayoutParams(-1, -1))
         val blue = Color.parseColor("#1E90FF")
         val violet = Color.parseColor("#8E5CFF")
@@ -4974,7 +5010,7 @@ class MainActivity : Activity() {
         val rhd = prefs().getBoolean("rhd", false)
         val l3 = !l2 && prefs().getInt("layout", 1) == 3
         val l1c = !l2 && (l3 || prefs().getBoolean("l1Car3d", false))
-        val key = "$l3/$l1c/$hDp/$narrow/$ti/$midLevel/$third/$half/$tall/$midRows/$clockH/${gaugeWdp.toInt()}/$ovL/$ovR/$edgeL/$edgeR/$up/$rhd/$hideBar/$hideTrip/${prefs().getBoolean("fullMedia", true)}/${prefs().getBoolean("iconBtns", false)}/${prefs().getBoolean("moreBtns", false)}/${showSkinBtn()}/$l2/${prefs().getBoolean("l2Climate", true)}"
+        val key = "${road3Closed()}/$l3/$l1c/$hDp/$narrow/$ti/$midLevel/$third/$half/$tall/$midRows/$clockH/${gaugeWdp.toInt()}/$ovL/$ovR/$edgeL/$edgeR/$up/$rhd/$hideBar/$hideTrip/${prefs().getBoolean("fullMedia", true)}/${prefs().getBoolean("iconBtns", false)}/${prefs().getBoolean("moreBtns", false)}/${showSkinBtn()}/$l2/${prefs().getBoolean("l2Climate", true)}"
         if (key == layoutKey) return
         layoutKey = key
         if (l2 != l2Applied || l1c != l1cApplied) { l2Applied = l2; l1cApplied = l1c; fillMid(l2); statusMode = null }
@@ -5242,7 +5278,9 @@ class MainActivity : Activity() {
             gv.translationY = if (big) -dp(28).toFloat() else 0f
         }
         // Layout 2 in a 50/50 window: the grey road fades out upward to the top of the screen, under READY
-        roadView.car = carView; roadView.visibility = if (l2 || l1c) View.VISIBLE else View.GONE; roadView.invalidate()
+        val carOff = road3Closed()
+        roadView.car = carView; roadView.visibility = if ((l2 || l1c) && !carOff) View.VISIBLE else View.GONE; roadView.invalidate()
+        if (carOff) carView.visibility = View.INVISIBLE else if (carView.visibility == View.INVISIBLE) carView.visibility = View.VISIBLE
         l2Mid.clipChildren = false; dashRoot.clipChildren = false; dashGaugeRow.clipChildren = false
         // everything between the car view and the dashboard root must let the car's glow and sensor arcs draw above the view
         run { var pv: android.view.ViewParent? = carView.parent; while (pv is ViewGroup) { pv.clipChildren = false; pv.clipToPadding = false; if (pv === dashRoot) break; pv = pv.parent } }

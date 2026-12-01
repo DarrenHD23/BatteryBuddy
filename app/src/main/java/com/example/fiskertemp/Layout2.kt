@@ -442,6 +442,9 @@ class CarView(ctx: Context) : View(ctx) {
  */
 class RoadView(ctx: Context) : View(ctx) {
     var car: View? = null
+    /** Layout 3: the road column's own scale, and where the car view would be unmoved (window pixels), so everything drawn here stays glued to the car while the turn arrows do not follow it. */
+    var extraScale: () -> Float = { 1f }
+    var unmoved: (() -> FloatArray?)? = null
     /** ADAS view, car moved down under the media player: nothing (road, lines, cars) is drawn above this y. */
     var clipTop = 0f
     var speedKmh = 0f
@@ -598,6 +601,12 @@ class RoadView(ctx: Context) : View(ctx) {
     fun laneEdgesX(): FloatArray? {
         if (mapU <= 0f) return null
         val half = 86f      // always the driving-view width, so the turn arrows stay put when the view switches between driving and overhead
+        val cvv = car; val un = unmoved?.invoke()
+        if (un != null && cvv != null) {
+            val u0 = mapU / extraScale().coerceAtLeast(0.05f)
+            val left0 = (un[0] - la[0]) + (cvv.width * cvv.scaleX - 302f * u0) / 2f
+            return floatArrayOf(left0 + (151f - half) * u0, left0 + (151f + half) * u0)
+        }
         return floatArrayOf(mapLeft + (151f - half) * mapU, mapLeft + (151f + half) * mapU)
     }
     private var extNow = 0f; private var adasNow = 0f
@@ -878,13 +887,15 @@ class RoadView(ctx: Context) : View(ctx) {
         val adasAnimNow = adasE != adasT
         val leadAnim = lAlpha > 0f && (!lOn || lAlpha < 1f || Math.abs(lGap - lGapS) > 0.05f || Math.abs(lLat - lLatS) > 0.01f)
         getLocationInWindow(la); cv.getLocationInWindow(lb)
-        val u = cv.height * cv.scaleY / 162f           // (the ADAS view scales the car view up)
+        val es = extraScale()                           // Layout 3: the road column may be resized; the road, sensors and cars scale with the car
+        val cvW = cv.width * cv.scaleX * es
+        val u = cv.height * cv.scaleY * es / 162f           // (the ADAS view scales the car view up)
         val carTop = (lb[1] - la[1]).toFloat()
         val carLeft = (lb[0] - la[0]).toFloat()
         c.save()
         if (clipTop > 0f) c.clipRect(0f, clipTop, width.toFloat(), height.toFloat())
-        mapU = u; mapLeft = carLeft + (cv.width * cv.scaleX - 302f * u) / 2f; mapTop = carTop; parNow = par; tiltNow = (car as? CarView)?.tilt ?: 1f; bendFn = { 0f }
-        c.translate(carLeft + (cv.width * cv.scaleX - 302f * u) / 2f, carTop)
+        mapU = u; mapLeft = carLeft + (cvW - 302f * u) / 2f; mapTop = carTop; parNow = par; tiltNow = (car as? CarView)?.tilt ?: 1f; bendFn = { 0f }
+        c.translate(carLeft + (cvW - 302f * u) / 2f, carTop)
         c.scale(u, u)
         // seen from straight above (parked) the road is two straight parallel lines either side of the car; as the car gets going the view tips back
         // and the road narrows toward the horizon. The two are cross-faded by the car's tilt (0 = parked, 1 = driving).
