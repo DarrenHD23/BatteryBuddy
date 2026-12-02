@@ -2531,18 +2531,21 @@ class MainActivity : Activity() {
         // a new drive begins when the car goes from not ready to ready: the notice must be agreed to again
         if (s.ready != null) lastReadySeen = s.ready
         p.flipPower = prefs().getBoolean("flipPower", false)
+        if (s.avgTempC != lastTempC) { lastTempC = s.avgTempC; showTemp(s.avgTempC, useFahrenheit) }
+        if (::climateView.isInitialized && climateView.visibility == View.VISIBLE) { climateView.fahrenheit = useFahrenheit; climateView.snap = s }
+        // the dashboard covers the status text, heat-pump lines and statistics below: skip building them while it is on screen
+        // (they are refreshed within half a second of leaving the dashboard)
+        if (dashShown && ::dashRoot.isInitialized && dashRoot.isShown) return
         val live = System.currentTimeMillis() - p.lastChangeAt < 3000
         canDot.background = dotDrawable(live)
         canInfoView.text = if (!live) "No changing frames from the car yet (car asleep, or the reader isn't running)"
             else if (s.packKw == null) "Car awake. Battery power not received (the Pulse's CAN filters may need root)"
             else "Car awake: frames are updating"
-        if (s.avgTempC != lastTempC) { lastTempC = s.avgTempC; showTemp(s.avgTempC, useFahrenheit) }
         val demand = when (s.thermalDemand) { 0 -> "starting up"; 1 -> "heating"; 2 -> "cooling"; 3 -> "cycling"; else -> "--" }
         fun tc(c: Double?) = if (c == null) "--" else fmt(c, "\u00B0C", 1)
         resultView.textSize = 16f
         resultView.text = heatLine(s)
         renderStats(canStats(s).toMap())
-        if (::climateView.isInitialized && climateView.visibility == View.VISIBLE) { climateView.fahrenheit = useFahrenheit; climateView.snap = s }
     }
 
     private fun heatLine(s: CanSnapshot): String {
@@ -3131,7 +3134,7 @@ class MainActivity : Activity() {
         magOn = true; magFine = false; trashOpen = false; magTM = 0
         dashRoot.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
     }
-    private fun closeMag() { magOn = false; magFine = false; magTM = 0; if (::cardOverlay.isInitialized) cardOverlay.invalidate() }
+    private fun closeMag() { magOn = false; magFine = false; magTM = 0; magBmp = null; if (::cardOverlay.isInitialized) cardOverlay.invalidate() }
     private fun magTouch(ev: android.view.MotionEvent): Boolean {
         val sel = cardSel
         val z = magZ; val r = magRadius()

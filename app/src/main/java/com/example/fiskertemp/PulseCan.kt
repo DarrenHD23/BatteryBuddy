@@ -165,7 +165,7 @@ class PulseCan(
     @Volatile var frames = 0L          // frames received, for the event log
     /** Safe mode: never touch the CAN chips' filters (power and climate may then not show). Set by the app. */
     @Volatile var safeMode = false
-    private val lastSeen = HashMap<String, Long>()
+    private val lastSeen = LongArray(3 * 0x800)      // bus * 0x800 + id -> when a frame of it was last used (reader thread only)
     @Volatile private var filterReadback = ""
     @Volatile private var proc: Process? = null
     @Volatile private var snap = CanSnapshot()
@@ -205,9 +205,9 @@ class PulseCan(
         snap = snap.copy(regenKwh = 0.0, tripKm = 0.0, tripKwh = 0.0, tripMoveSecs = 0.0, tripStartMs = tripStartMs)
     }
 
-    private val seenFirst = HashSet<String>()      // "bus/id" of the uncommon IDs already reported (reader thread only)
+    private val seenFirst = BooleanArray(3 * 0x800)   // bus * 0x800 + id of the uncommon IDs already reported (reader thread only)
 
-    private val held = HashMap<String, String>()   // "bus/id" -> last payload (reader thread only)
+    private val held = arrayOfNulls<String>(3 * 0x800)   // bus * 0x800 + id -> last payload (reader thread only)
 
     companion object {
         private const val TAG = "FiskerBuddyCAN"
@@ -777,38 +777,56 @@ class PulseCan(
             else if (line.startsWith("# tx") && !(line.endsWith(" ok") && (line.contains(" can1 52 ") || line.contains(" can1 4E ")))) onStatus("Helper " + line.removePrefix("# "))
             return
         }
-        val parts = line.trim().split(' ')
-        if (parts.size != 3) return
-        val bus = when (parts[0]) {
-            b1 -> 1
-            b2 -> 2
+        // "<iface> <id> <hex>": cut apart in place, no list or substrings, since this runs for every frame
+        val s1 = line.indexOf(' ')
+        val s2 = if (s1 > 0) line.indexOf(' ', s1 + 1) else -1
+        if (s2 < 0 || line.indexOf(' ', s2 + 1) >= 0) return
+        val bus = when {
+            s1 == b1.length && line.startsWith(b1) -> 1
+            s1 == b2.length && line.startsWith(b2) -> 2
             else -> return
         }
-        val id = parts[1].toIntOrNull(16) ?: return
-        val hex = parts[2]
-        if (hex.length % 2 != 0) return
-        val bytes = IntArray(hex.length / 2)
-        for (i in bytes.indices) bytes[i] = hex.substring(i * 2, i * 2 + 2).toIntOrNull(16) ?: return
+        var id = 0
+        if (s2 - s1 - 1 !in 1..3) return
+        for (i in s1 + 1 until s2) { val d = Character.digit(line[i], 16); if (d < 0) return; id = (id shl 4) or d }
+        val hexLen = line.length - s2 - 1
+        if (hexLen % 2 != 0 || hexLen > 16) return
 
         frames++
-        if (id == 0x530 && bytes.size == 8) { last530[bus] = bytes; last530At[bus] = System.currentTimeMillis() }
-        if (id == 0x534 && bytes.size == 8) { last534[bus] = bytes; last534At[bus] = System.currentTimeMillis() }
-        if (id == 0x528 && bytes.size == 8) { last528[bus] = bytes; last528At[bus] = System.currentTimeMillis() }
-        // note once where the less common IDs turn up (they may be on either bus)
-        if ((id == 0x1A9 || id == 0x5EA || id == 0x505 || id == 0x491 || id == 0x373 || id == 0x471 || id == 0x386 || id == 0x313 || id == 0x358 || id == 0x236 || id == 0x269 || id == 0x511 || id == 0x630 || id == 0x610 || id == 0x4F8 || id == 0x554 || id == 0x530 || id == 0x534) && seenFirst.add("$bus/$id"))
-            onStatus("First frame of 0x" + Integer.toHexString(id).uppercase() + " seen on IBUS$bus")
-        val key = "$bus/$id"
-        // keep the load down: a frame of the same ID is used at most every 90 ms (40 ms for brake and drive mode)
+        // keep the load down: a frame of the same ID is used at most every 90 ms (40 ms for brake and drive mode).
+        // Checked before the payload is parsed, so a frame that will be dropped costs almost nothing.
+        val slot = bus * 0x800 + id
         val tnow = System.currentTimeMillis()
         val gap = if (id == 0x234 || id == 0x335) 40L else 90L
-        val prev = lastSeen[key]
-        if (prev != null && tnow - prev < gap) return
-        lastSeen[key] = tnow
-        if (held.put(key, hex) != hex) {
-            val now = System.currentTimeMillis()
+        val prev = lastSeen[slot]
+        val limited = prev != 0L && tnow - prev < gap
+        // the latest 0x528/0x530/0x534 are always kept (the fan and climate senders read them)
+        if (limited && id != 0x530 && id != 0x534 && id != 0x528) return
+
+        val bytes = IntArray(hexLen / 2)
+        for (i in bytes.indices) {
+            val h = Character.digit(line[s2 + 1 + i * 2], 16); val l = Character.digit(line[s2 + 2 + i * 2], 16)
+            if (h < 0 || l < 0) return
+            bytes[i] = (h shl 4) or l
+        }
+
+        if (id == 0x530 && bytes.size == 8) { last530[bus] = bytes; last530At[bus] = tnow }
+        if (id == 0x534 && bytes.size == 8) { last534[bus] = bytes; last534At[bus] = tnow }
+        if (id == 0x528 && bytes.size == 8) { last528[bus] = bytes; last528At[bus] = tnow }
+        if (limited) return
+        // note once where the less common IDs turn up (they may be on either bus)
+        if ((id == 0x1A9 || id == 0x5EA || id == 0x505 || id == 0x491 || id == 0x373 || id == 0x471 || id == 0x386 || id == 0x313 || id == 0x358 || id == 0x236 || id == 0x269 || id == 0x511 || id == 0x630 || id == 0x610 || id == 0x4F8 || id == 0x554 || id == 0x530 || id == 0x534) && !seenFirst[slot]) {
+            seenFirst[slot] = true
+            onStatus("First frame of 0x" + Integer.toHexString(id).uppercase() + " seen on IBUS$bus")
+        }
+        lastSeen[slot] = tnow
+        val hex = line.substring(s2 + 1)
+        val before = held[slot]
+        held[slot] = hex
+        if (before != hex) {
             // nothing changed for 10 minutes: the car slept, so this is a new drive
-            if (lastChangeAt != 0L && now - lastChangeAt > 600_000L) resetDrive()
-            lastChangeAt = now
+            if (lastChangeAt != 0L && tnow - lastChangeAt > 600_000L) resetDrive()
+            lastChangeAt = tnow
         }
 
         val next = decode(snap, bus, id, bytes) ?: return
