@@ -3100,7 +3100,7 @@ class MainActivity : Activity() {
     private val blankLpRun = Runnable {
         if (cardMode == 0 && cardsAllowed()) { gridEdit = true; if (::dashRoot.isInitialized) dashRoot.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); if (::cardOverlay.isInitialized) cardOverlay.invalidate() }
     }
-    private fun cardGridUp() = cardMode >= 2 || cardSel != null || gridEdit
+    private fun cardGridUp() = cardMode >= 2 || cardSel != null || gridEdit || magOn
 
     // ---- the magnifier: with an object selected and the grid up, a button above the trash can opens a round lens (about a fifth of the screen) that shows the area under it enlarged; tap the selected object in the lens, then drag in the lens to move it in fine steps or drag its corner grip to resize it ----
     private var magOn = false
@@ -3110,23 +3110,23 @@ class MainActivity : Activity() {
     private var magTM = 0                  // 0 none, 1 moving the lens, 2 touch outside the lens, 3 fine move, 4 fine resize, 5 touch inside the lens (not yet fine)
     private var magSx = 0f; private var magSy = 0f; private var magStartX = 0f; private var magStartY = 0f
     private var magBmp: Bitmap? = null
-    private fun magShown() = trashUiShown() && (cardSel != null || magOn)
+    private fun magShown() = trashUiShown()
     private fun magBtnRect(): RectF { val tr = trashRects().first; return RectF(tr.left, tr.top - dp(8) - tr.height(), tr.right, tr.top - dp(8)) }
-    private fun magRadius(): Float = Math.sqrt(0.2 * dashRoot.width * dashRoot.height / Math.PI).toFloat()
+    private fun magRadius(): Float = Math.sqrt(0.16 * dashRoot.width * dashRoot.height / Math.PI).toFloat()
     private fun magClamp() {
         val r = RectF(); cardScreenBox(dashRoot, r); r.set(r.left, r.top, r.left + dashRoot.width, r.top + dashRoot.height)
         magX = magX.coerceIn(r.left, r.right); magY = magY.coerceIn(r.top, r.bottom)
     }
     private fun openMag() {
-        val sel = cardSel ?: return
-        val b = RectF(); cardScreenBox(sel, b)
+        val sel = cardSel
+        val b = RectF(); if (sel != null) cardScreenBox(sel, b) else { cardScreenBox(dashRoot, b); b.set(b.left, b.top, b.left + dashRoot.width, b.top + dashRoot.height) }
         magX = b.centerX(); magY = b.centerY(); magClamp()
         magOn = true; magFine = false; trashOpen = false; magTM = 0
         dashRoot.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
     }
     private fun closeMag() { magOn = false; magFine = false; magTM = 0; if (::cardOverlay.isInitialized) cardOverlay.invalidate() }
     private fun magTouch(ev: android.view.MotionEvent): Boolean {
-        val sel = cardSel ?: return false
+        val sel = cardSel
         val z = magZ; val r = magRadius()
         val x = ev.x; val y = ev.y
         when (ev.actionMasked) {
@@ -3138,7 +3138,7 @@ class MainActivity : Activity() {
                 }
                 magSx = x; magSy = y; magStartX = magX; magStartY = magY
                 if (Math.hypot((x - magX).toDouble(), (y - magY).toDouble()) <= r) {
-                    if (magFine) {
+                    if (magFine && sel != null) {
                         val name = movableCards().firstOrNull { it.second === sel }?.first
                         if (name == null) { magTM = -1; return true }
                         val b = RectF(); cardScreenBox(sel, b); val g = cardGrip(b)
@@ -3189,8 +3189,10 @@ class MainActivity : Activity() {
                 when (tm) {
                     2 -> if (up) { closeMag(); return true }
                     5 -> if (up) {
-                        val b = RectF(); cardScreenBox(sel, b)
-                        if (b.contains(magX + (x - magX) / z, magY + (y - magY) / z)) { magFine = true; dashRoot.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS) }
+                        // a tap on an object in the lens selects it (the topmost one under the tap) and switches to fine mode
+                        val px = magX + (x - magX) / z; val py = magY + (y - magY) / z
+                        val hit = movableCards().filter { cardShown(it.second) && !cardCovered(it.second) }.asReversed().firstOrNull { val bb = RectF(); cardScreenBox(it.second, bb); bb.contains(px, py) }
+                        if (hit != null) { cardSel = hit.second; magFine = true; dashRoot.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS) }
                     }
                     3, 4 -> { cardEnd(true); applyCards() }
                 }
@@ -3217,7 +3219,7 @@ class MainActivity : Activity() {
     private fun magDrawLens(c: Canvas) {
         if (!magOn) return
         val sel = cardSel
-        if (sel == null || !cardsAllowed() || dashRoot.width <= 0) return
+        if (!cardsAllowed() || dashRoot.width <= 0) return
         val d = resources.displayMetrics.density
         val z = magZ; val r = magRadius()
         val oa = IntArray(2); cardOverlay.getLocationInWindow(oa)
@@ -3248,11 +3250,11 @@ class MainActivity : Activity() {
         k = Math.floor(((magY - r / z) - rootT) / gs.toDouble()).toInt()
         while (rootT + k * gs <= magY + r / z) { val ly = cy + (rootT + k * gs - magY) * z; c.drawLine(cx - r, ly, cx + r, ly, p); k++ }
         // the selected object's outline and grip
-        val b = RectF(); cardScreenBox(sel, b)
+        val b = RectF(); if (sel != null) cardScreenBox(sel, b)
         val mb = RectF(cx + (b.left - magX) * z, cy + (b.top - magY) * z, cx + (b.right - magX) * z, cy + (b.bottom - magY) * z)
-        p.style = Paint.Style.STROKE; p.strokeWidth = 2f * d; p.color = if (magFine) Color.argb(255, 38, 198, 218) else Color.argb(230, 120, 190, 255)
-        p.pathEffect = android.graphics.DashPathEffect(floatArrayOf(10 * d, 6 * d), 0f); c.drawRoundRect(mb, 14 * d * z, 14 * d * z, p); p.pathEffect = null
-        if (!noResize(sel)) {
+        if (sel != null) { p.style = Paint.Style.STROKE; p.strokeWidth = 2f * d; p.color = if (magFine) Color.argb(255, 38, 198, 218) else Color.argb(230, 120, 190, 255)
+        p.pathEffect = android.graphics.DashPathEffect(floatArrayOf(10 * d, 6 * d), 0f); c.drawRoundRect(mb, 14 * d * z, 14 * d * z, p); p.pathEffect = null }
+        if (sel != null && !noResize(sel)) {
             val gr = RectF(mb.right - 30 * d, mb.bottom - 30 * d, mb.right - 4 * d, mb.bottom - 4 * d)
             p.style = Paint.Style.FILL; p.color = Color.argb(235, 20, 28, 44); c.drawRoundRect(gr, 8 * d, 8 * d, p)
             p.style = Paint.Style.STROKE; p.strokeWidth = 1.8f * d; p.strokeCap = Paint.Cap.ROUND; p.color = Color.WHITE
@@ -3270,7 +3272,7 @@ class MainActivity : Activity() {
         p.strokeWidth = 4f * d; p.color = Color.argb(110, 255, 255, 255)
         c.drawArc(RectF(cx - r * 0.85f, cy - r * 0.85f, cx + r * 0.85f, cy + r * 0.85f), 200f, 50f, false, p)
         // what to do, and the exact figures
-        val txt1 = if (magFine) String.format("X %+.1f   Y %+.1f   W %d   H %d", sel.translationX / d, sel.translationY / d, Math.round(b.width() / d), Math.round(b.height() / d)) else "Tap the selected object in the lens"
+        val txt1 = if (magFine && sel != null) String.format("X %+.1f   Y %+.1f   W %d   H %d", sel.translationX / d, sel.translationY / d, Math.round(b.width() / d), Math.round(b.height() / d)) else "Tap an object in the lens to select it"
         val txt2 = if (magFine) "Drag in the lens to nudge, the corner grip resizes" else "Drag to move the lens, tap outside to close"
         p.style = Paint.Style.FILL; p.textAlign = Paint.Align.CENTER; p.typeface = Typeface.DEFAULT_BOLD
         p.textSize = 13f * d; val w1 = p.measureText(txt1); p.typeface = Typeface.DEFAULT; p.textSize = 11f * d; val w2 = p.measureText(txt2)
@@ -3303,7 +3305,7 @@ class MainActivity : Activity() {
         val chips = ArrayList<Pair<RectF, String>>()
         if (trashOpen) {
             val ch = dp(34).toFloat(); val cw = dp(190).toFloat(); val gap = dp(6).toFloat()
-            var bottom = trash.top - dp(8) - (if (cardSel != null || magOn) ts + dp(8) else 0f)      // (the magnifier button sits just above the can)
+            var bottom = trash.top - dp(8) - (ts + dp(8))      // (the magnifier button sits just above the can)
             for (n in trashedNames().toList()) { chips.add(RectF(trash.right - cw, bottom - ch, trash.right, bottom) to n); bottom -= ch + gap }
         }
         return Triple(trash, undo, chips)
@@ -3363,7 +3365,7 @@ class MainActivity : Activity() {
         // chips (what is in the trash)
         if (trashOpen) {
             if (chips0.isEmpty()) {
-                val mo = if (cardSel != null || magOn) tr.height() + dp(8) else 0f
+                val mo = tr.height() + dp(8)
                 val r = RectF(tr.right - dp(190), tr.top - mo - dp(8) - dp(34), tr.right, tr.top - mo - dp(8))
                 p.style = Paint.Style.FILL; p.color = Color.argb(225, 16, 22, 36); c.drawRoundRect(r, 10 * d, 10 * d, p)
                 p.color = Color.argb(200, 255, 255, 255); p.textSize = 13f * d; p.textAlign = Paint.Align.CENTER; c.drawText("The trash can is empty", r.centerX(), r.centerY() + 5 * d, p)
@@ -3475,7 +3477,7 @@ class MainActivity : Activity() {
     }
     private fun cardTouch(ev: android.view.MotionEvent): Boolean {
         if (trashTouch) { if (ev.actionMasked == android.view.MotionEvent.ACTION_UP || ev.actionMasked == android.view.MotionEvent.ACTION_CANCEL) trashTouch = false; return true }
-        if (magOn) { if (cardSel == null || !cardsAllowed()) closeMag() else if (magTouch(ev)) return true }
+        if (magOn) { if (!cardsAllowed()) closeMag() else if (magTouch(ev)) return true }
         if (blankDown && ev.actionMasked == android.view.MotionEvent.ACTION_MOVE && Math.hypot((ev.x - blankX).toDouble(), (ev.y - blankY).toDouble()) > dp(12).toDouble()) { ui.removeCallbacks(blankLpRun); blankDown = false }
         if (ev.actionMasked == android.view.MotionEvent.ACTION_UP || ev.actionMasked == android.view.MotionEvent.ACTION_CANCEL) { ui.removeCallbacks(blankLpRun); blankDown = false }
         when (ev.actionMasked) {
