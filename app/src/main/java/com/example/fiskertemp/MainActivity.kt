@@ -3552,7 +3552,7 @@ class MainActivity : Activity() {
                 // the grip resizes straight away
                 for ((name, v) in cards.asReversed()) {
                     cardScreenBox(v, b)
-                    if (!noResize(v) && cardGrip(b).contains(x, y)) {
+                    if (!noResize(v) && cardSel === v && cardGrip(b).contains(x, y)) {      // (the grip is only there once the card is selected)
                         cardMode = 3; cardName = name; cardView = v
                         cardStartS = v.scaleX; cardBox0.set(b); cardGrabX = x - b.right; cardGrabY = y - b.bottom
                         dashRoot.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)

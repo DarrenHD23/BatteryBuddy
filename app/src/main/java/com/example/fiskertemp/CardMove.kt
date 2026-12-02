@@ -69,7 +69,7 @@ class CardGripOverlay(ctx: Context, private val provider: () -> List<Info>) : Vi
                 c.drawLine(cr.centerX() - q, cr.centerY() - q, cr.centerX() + q, cr.centerY() + q, p)
                 c.drawLine(cr.centerX() + q, cr.centerY() - q, cr.centerX() - q, cr.centerY() + q, p)
             }
-            if (g.noGrip && !g.active) continue
+            if (!g.active) continue      // the grip shows only on the card that is selected (held) for moving or resizing
             // the grip: a small dark chip with three diagonal strokes
             val r = RectF(g.grip.right - 24 * d, g.grip.bottom - 24 * d, g.grip.right - 4 * d, g.grip.bottom - 4 * d)
             p.style = Paint.Style.FILL; p.color = Color.argb(if (g.active) 210 else 120, 20, 28, 44); c.drawRoundRect(r, 7 * d, 7 * d, p)
