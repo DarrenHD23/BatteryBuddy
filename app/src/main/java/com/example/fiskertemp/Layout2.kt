@@ -818,6 +818,26 @@ class RoadView(ctx: Context) : View(ctx) {
             if (small) {
                 lp.color = Color.argb(a, 150, 162, 176)
                 lr.set(x - wU / 2f, y - hU, x + wU / 2f, y); c.drawRoundRect(lr, wU / 2f, wU / 2f, lp)
+            } else if (L4.theme >= 0 && truck) {
+                // Layout 4 truck: a tall light-grey box with a pale roof edge, a dark bumper and two red lamps
+                val k = wU / 220f
+                lp.color = Color.argb(a, 154, 167, 182); lr.set(x - 110f * k, y - 230f * k, x + 110f * k, y - 4f * k); c.drawRoundRect(lr, 14f * k, 14f * k, lp)
+                lp.color = Color.argb(a, 198, 208, 219); lr.set(x - 110f * k, y - 230f * k, x + 110f * k, y - 216f * k); c.drawRoundRect(lr, 7f * k, 7f * k, lp)
+                lp.color = Color.argb(a, 22, 30, 41); lr.set(x - 96f * k, y - 34f * k, x + 96f * k, y - 8f * k); c.drawRoundRect(lr, 6f * k, 6f * k, lp)
+                lp.color = if (brake) Color.argb(a, 255, 74, 58) else Color.argb(a, 216, 58, 50)
+                lr.set(x - 98f * k, y - 60f * k, x - 64f * k, y - 46f * k); c.drawRoundRect(lr, 5f * k, 5f * k, lp)
+                lr.set(x + 64f * k, y - 60f * k, x + 98f * k, y - 46f * k); c.drawRoundRect(lr, 5f * k, 5f * k, lp)
+            } else if (L4.theme >= 0 && !truck) {
+                // Layout 4 car seen from behind: pale rounded body, domed cabin, dark rear glass and a red lamp bar
+                val k = wU / 192f
+                lp.color = Color.argb(a, 174, 185, 198); lr.set(x - 96f * k, y - 118f * k, x + 96f * k, y - 6f * k); c.drawRoundRect(lr, 48f * k, 48f * k, lp)
+                lPath.reset(); lPath.moveTo(x - 72f * k, y - 104f * k); lPath.quadTo(x - 56f * k, y - 146f * k, x, y - 146f * k); lPath.quadTo(x + 56f * k, y - 146f * k, x + 72f * k, y - 104f * k); lPath.close()
+                lp.color = Color.argb(a, 207, 216, 226); c.drawPath(lPath, lp)
+                lPath.reset(); lPath.moveTo(x - 60f * k, y - 98f * k); lPath.quadTo(x - 48f * k, y - 134f * k, x, y - 134f * k); lPath.quadTo(x + 48f * k, y - 134f * k, x + 60f * k, y - 98f * k); lPath.quadTo(x, y - 88f * k, x - 60f * k, y - 98f * k); lPath.close()
+                lp.color = Color.argb(a, 26, 38, 52); c.drawPath(lPath, lp)
+                if (brake) { lp.color = Color.argb(a * 5 / 10, 255, 59, 48); lr.set(x - 90f * k, y - 66f * k, x + 90f * k, y - 46f * k); c.drawRoundRect(lr, 10f * k, 10f * k, lp) }
+                lp.color = if (brake) Color.argb(a, 255, 74, 58) else Color.argb(a, 180, 50, 58)
+                lr.set(x - 82f * k, y - 62f * k, x + 82f * k, y - 53f * k); c.drawRoundRect(lr, 4.5f * k, 4.5f * k, lp)
             } else if (truck) {
                 lp.shader = LinearGradient(0f, y - hU, 0f, y, Color.argb(a, 168, 180, 194), Color.argb(a, 124, 136, 151), Shader.TileMode.CLAMP)
                 lr.set(x - wU / 2f, y - hU, x + wU / 2f, y - hU * 0.04f); c.drawRoundRect(lr, wU * 0.1f, wU * 0.1f, lp); lp.shader = null
@@ -850,7 +870,7 @@ class RoadView(ctx: Context) : View(ctx) {
                 lr.set(x - wU * 0.34f, y - hU * 0.16f, x + wU * 0.34f, y - hU * 0.05f); c.drawRoundRect(lr, wU * 0.05f, wU * 0.05f, lp)
             }
             // tail lamps: a thin light bar across the back, dim red normally, bright with a glow when its brake lights are on
-            if (!small) {
+            if (!small && L4.theme < 0) {
                 val ly = y - (if (truck) hU * 0.30f else hU * 0.285f)
                 val half = wU * (if (truck) 0.40f else 0.37f)
                 if (brake) {

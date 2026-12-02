@@ -8824,6 +8824,20 @@ class TrafficLightView(ctx: Context) : View(ctx) {
     override fun onDraw(c: Canvas) {
         val w = width.toFloat()
         val h = height.toFloat()
+        if (L4.theme >= 0) {
+            // Layout 4: a slim pill in the style's card colour with three round lamps
+            p.style = Paint.Style.FILL
+            p.color = when (L4.theme) { 0 -> Color.argb(160, 18, 34, 56); 1 -> Color.argb(200, 22, 24, 30); else -> Color.argb(170, 255, 255, 255) }
+            rect.set(0f, 0f, w, h); c.drawRoundRect(rect, w / 2f, w / 2f, p)
+            val dim = intArrayOf(Color.parseColor("#6A2020"), Color.parseColor("#5A4A1A"), Color.parseColor("#1F4A2A"))
+            val rr = w * 0.25f
+            for (i in 0..2) {
+                val cy = h * (0.2f + 0.3f * i); val on = lit == i + 1
+                if (on) { p.color = Color.argb(80, Color.red(cols[i]), Color.green(cols[i]), Color.blue(cols[i])); c.drawCircle(w / 2, cy, rr * 1.5f, p) }
+                p.color = if (on) cols[i] else dim[i]; c.drawCircle(w / 2, cy, rr, p)
+            }
+            return
+        }
         p.style = Paint.Style.FILL
         p.color = Color.argb(235, 18, 22, 30)
         rect.set(0f, 0f, w, h)
@@ -9618,7 +9632,7 @@ class SpeedSignView(ctx: Context) : View(ctx) {
         val h = height.toFloat()
         val bold = Typeface.create("sans-serif", Typeface.BOLD)
         val cond = Typeface.create("sans-serif-condensed", Typeface.BOLD)
-        if (euro) {
+        if (euro || L4.theme >= 0) {
             val d = minOf(w, h)
             val cx = w / 2
             val cy = h / 2
