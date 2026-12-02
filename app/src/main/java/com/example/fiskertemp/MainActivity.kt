@@ -1967,7 +1967,7 @@ class MainActivity : Activity() {
         dashRoot.addView(dashCruise, FrameLayout.LayoutParams(dp(40), dp(62), Gravity.TOP or Gravity.START))      // last, so it is over everything
         dashCruise.translationX = 0f; dashCruise.translationY = 0f; cruisePlacedAt = 0L
         for (tv in listOf(dashTurnL, dashTurnR)) { dashRoot.addView(tv, FrameLayout.LayoutParams(dp(30), dp(24), Gravity.TOP or Gravity.START)); tv.translationX = 0f; tv.translationY = 0f }
-        for (tv in listOf(dashBatPct, dashRange)) { dashRoot.addView(tv, FrameLayout.LayoutParams(dp(110), dp(60), Gravity.TOP or Gravity.START)); tv.translationX = 0f; tv.translationY = 0f }
+        for (tv in listOf(dashBatPct, dashRange)) { (tv.parent as? ViewGroup)?.removeView(tv); dashRoot.addView(tv, FrameLayout.LayoutParams(dp(110), dp(60), Gravity.TOP or Gravity.START)); tv.translationX = 0f; tv.translationY = 0f }
         dashMid.requestLayout(); dashRoot.requestLayout()
     }
 
