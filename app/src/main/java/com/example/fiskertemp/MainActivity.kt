@@ -1398,6 +1398,10 @@ class MainActivity : Activity() {
             text = "Lower the music while any door is open (back to normal 2 s after the doors close)"; isChecked = prefs().getBoolean("duckDoors", true)
             setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("duckDoors", on).apply() }
         }, 12)
+        box.add(TextView(this).apply {
+            text = "Warning: turn this on in only one app at a time. If another app (for example Coastplay) also lowers the music when a door opens and has it on at the same time, the two will fight over the volume."
+            textSize = 12f; setTextColor(Color.parseColor("#FFB74D"))
+        }, 4)
         box.add(TextView(this).apply { text = "ADAS OPTIONS"; textSize = 15f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.parseColor("#6AA8FF")) }, 30)
         box.add(CheckBox(this).apply {
             text = "Road bends with the curves of the road (off: the road always stays straight, from neither the camera nor the GPS / compass)"; isChecked = prefs().getBoolean("roadCurve", true)
@@ -6870,12 +6874,15 @@ class MainActivity : Activity() {
                 else -> "HYPER" to "#FF8A1F"
             }
             dashMode.text = name
-            dashMode.background = if (dm == 1) {
-                // FUN: a deep violet glass pill with a bright gloss across the top half and a light rim
-                val body = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.parseColor("#7A4FF0"), Color.parseColor("#3F1C9E"))).apply { shape = GradientDrawable.RECTANGLE; cornerRadius = dp(60).toFloat(); setStroke(dp(1), Color.argb(140, 185, 160, 255)) }
-                val gloss = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.argb(128, 255, 255, 255), Color.argb(10, 255, 255, 255))).apply { shape = GradientDrawable.RECTANGLE; cornerRadius = dp(60).toFloat() }
-                android.graphics.drawable.LayerDrawable(arrayOf(body, gloss)).apply { setLayerInset(1, dp(4), dp(2), dp(4), 0); setLayerHeight(1, (dashMode.height * 0.46f).toInt().coerceAtLeast(dp(8))) ; setLayerGravity(1, Gravity.TOP) }
-            } else GradientDrawable().apply { shape = GradientDrawable.RECTANGLE; setColor(Color.parseColor(col)) }
+            // the same glossy 3D pill for all three modes: a graded glass body, a bright gloss across the top half and a light rim
+            val (top, bot, rim) = when (dm) {
+                0 -> Triple("#5CCBF8", "#1769A8", Color.argb(140, 190, 235, 255))       // EARTH
+                1 -> Triple("#7A4FF0", "#3F1C9E", Color.argb(140, 185, 160, 255))       // FUN
+                else -> Triple("#FFA64D", "#C45A00", Color.argb(140, 255, 215, 170))    // HYPER
+            }
+            val body = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.parseColor(top), Color.parseColor(bot))).apply { shape = GradientDrawable.RECTANGLE; cornerRadius = dp(60).toFloat(); setStroke(dp(1), rim) }
+            val gloss = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.argb(128, 255, 255, 255), Color.argb(10, 255, 255, 255))).apply { shape = GradientDrawable.RECTANGLE; cornerRadius = dp(60).toFloat() }
+            dashMode.background = android.graphics.drawable.LayerDrawable(arrayOf(body, gloss)).apply { setLayerInset(1, dp(4), dp(2), dp(4), 0); setLayerHeight(1, (dashMode.height * 0.46f).toInt().coerceAtLeast(dp(8))); setLayerGravity(1, Gravity.TOP) }
             dashMode.visibility = View.VISIBLE
         }
         val hd = s.headingDeg ?: gpsHeadingNow()      // the car's heading, or the Pulse's GPS heading when the car sends none
