@@ -1330,7 +1330,7 @@ class MainActivity : Activity() {
         }
         box.add(ssg, 4)
         box.add(ssPick, 4)
-        box.add(label("Gauge arcs", 13f), 8)
+        box.add(label("Gauge arcs (Layouts 1 and 2)", 13f), 8)
         val arcMirror = RadioButton(this).apply { text = "Mirrored (the two arcs curve toward each other)"; id = View.generateViewId() }
         val arcLeft = RadioButton(this).apply { text = "Both arcs the same: curved like ("; id = View.generateViewId() }
         val arcRight = RadioButton(this).apply { text = "Both arcs the same: curved like )"; id = View.generateViewId() }
@@ -1347,11 +1347,11 @@ class MainActivity : Activity() {
         }
         box.add(arcG, 4)
         box.add(CheckBox(this).apply {
-            text = "Speed gauge on the left (power on the right)"; isChecked = prefs().getBoolean("speedLeft", false)
+            text = "Layouts 1 and 2: speed gauge on the left (power on the right)"; isChecked = prefs().getBoolean("speedLeft", false)
             setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("speedLeft", on).apply(); applyGaugeSides() }
         }, 4)
         box.add(CheckBox(this).apply {
-            text = "Hide the battery bar under the trip information (small windows give the space to the trip information)"; isChecked = prefs().getBoolean("hideBatteryBar", false)
+            text = "Layouts 1 and 2: hide the battery bar under the trip information (small windows give the space to the trip information)"; isChecked = prefs().getBoolean("hideBatteryBar", false)
             setOnCheckedChangeListener { _, on ->
                 prefs().edit().putBoolean("hideBatteryBar", on).apply()
                 layoutKey = ""
@@ -1394,6 +1394,10 @@ class MainActivity : Activity() {
             text = "Speedometer Adjustment"; isAllCaps = false
             setOnClickListener { showSpeedAdjust() }
         }, 8)
+        box.add(CheckBox(this).apply {
+            text = "Lower the music while any door is open (back to normal 2 s after the doors close)"; isChecked = prefs().getBoolean("duckDoors", true)
+            setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("duckDoors", on).apply() }
+        }, 12)
         box.add(TextView(this).apply { text = "ADAS OPTIONS"; textSize = 15f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.parseColor("#6AA8FF")) }, 30)
         box.add(CheckBox(this).apply {
             text = "Road bends with the curves of the road (off: the road always stays straight, from neither the camera nor the GPS / compass)"; isChecked = prefs().getBoolean("roadCurve", true)
@@ -1479,6 +1483,7 @@ class MainActivity : Activity() {
         sgp.setOnCheckedChangeListener { _, checkedId -> prefs().edit().putString("signStyle", if (checkedId == seu.id) "eu" else "us").apply() }
         box.add(sgp, 6)
         box.add(TextView(this).apply { text = "LAYOUT 1 OPTIONS"; textSize = 15f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.parseColor("#6AA8FF")) }, 30)
+        box.add(TextView(this).apply { text = "Used only while Layout 1 is selected."; textSize = 12f; setTextColor(Color.parseColor("#B8C2D0")) }, 2)
         box.add(CheckBox(this).apply {
             text = "Show the 3D car in the middle instead of the Trip Information (small trip readouts go under the car; the Climate screen uses the 3D car too)"; isChecked = prefs().getBoolean("l1Car3d", false)
             setOnCheckedChangeListener { _, on ->
@@ -1488,7 +1493,7 @@ class MainActivity : Activity() {
             }
         }, 4)
         box.add(CheckBox(this).apply {
-            text = "Layout 1: turn the 3D car to match the curve of the road"; isChecked = prefs().getBoolean("l1CarFollow", true)
+            text = "Turn the 3D car to match the curve of the road"; isChecked = prefs().getBoolean("l1CarFollow", true)
             setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("l1CarFollow", on).apply() }
         }, 4)
         box.add(Button(this).apply {
@@ -1510,49 +1515,25 @@ class MainActivity : Activity() {
             text = "Hide the trip information"; isChecked = prefs().getBoolean("hideTrip", false)
             setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("hideTrip", on).apply(); relayout() }
         }, 4)
-        box.add(CheckBox(this).apply {
-            text = "Lower the music while any door is open (back to normal 2 s after the doors close)"; isChecked = prefs().getBoolean("duckDoors", true)
-            setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("duckDoors", on).apply() }
-        }, 12)
-        box.add(TextView(this).apply { text = "LAYOUT 3 OPTIONS"; textSize = 15f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.parseColor("#6AA8FF")) }, 30)
-        box.add(CheckBox(this).apply {
-            text = "Show the trip card"; isChecked = !prefs().getBoolean("hideTrip", false)
-            setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("hideTrip", !on).apply(); relayout() }
-        }, 4)
-        box.add(CheckBox(this).apply {
-            text = "Show the road and car"; isChecked = !prefs().getBoolean("hideCar3", false)
-            setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("hideCar3", !on).apply(); relayout() }
-        }, 4)
-        box.add(CheckBox(this).apply {
-            text = "Gauge: speed on the ring, kW in the middle (swap)"; isChecked = prefs().getBoolean("swapGauge3", false)
-            setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("swapGauge3", on).apply(); if (::dashSpeedGauge.isInitialized) { dashSpeedGauge.swap = on; dashSpeedGauge.invalidate() } }
-        }, 4)
-        box.add(Button(this).apply {
-            text = "Gauge 3D effect\u2026"; isAllCaps = false
-            setOnClickListener { chooseGauge3d() }
-        }, 8)
-        box.add(CheckBox(this).apply {
-            text = "Show the gauge"; isChecked = !prefs().getBoolean("hideGauge3", false)
-            setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("hideGauge3", !on).apply(); relayout() }
-        }, 4)
         box.add(TextView(this).apply { text = "LAYOUT 2 OPTIONS"; textSize = 15f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.parseColor("#6AA8FF")) }, 30)
+        box.add(TextView(this).apply { text = "Used only while Layout 2 is selected."; textSize = 12f; setTextColor(Color.parseColor("#B8C2D0")) }, 2)
         box.add(CheckBox(this).apply {
-            text = "Layout 2: show the climate screen under the cards"; isChecked = prefs().getBoolean("l2Climate", true)
+            text = "Show the climate screen under the cards"; isChecked = prefs().getBoolean("l2Climate", true)
             setOnCheckedChangeListener { _, on ->
                 prefs().edit().putBoolean("l2Climate", on).apply()
                 relayoutDash(); refreshLowerLabels(); paintLowerTabs()
             }
         }, 4)
         box.add(CheckBox(this).apply {
-            text = "Layout 2: show blind-spot, door-open and parking-sensor warnings on the car"; isChecked = prefs().getBoolean("l2Alerts", true)
+            text = "Show blind-spot, door-open and parking-sensor warnings on the car"; isChecked = prefs().getBoolean("l2Alerts", true)
             setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("l2Alerts", on).apply() }
         }, 4)
         box.add(CheckBox(this).apply {
-            text = "Layout 2: turn the 3D car to match the curve of the road"; isChecked = prefs().getBoolean("l2CarFollow", true)
+            text = "Turn the 3D car to match the curve of the road"; isChecked = prefs().getBoolean("l2CarFollow", true)
             setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("l2CarFollow", on).apply() }
         }, 4)
         box.add(CheckBox(this).apply {
-            text = "Layout 2: live 3D car (turn off to use the still-image car instead)"; isChecked = prefs().getBoolean("l2Live3d", true)
+            text = "Live 3D car (turn off to use the still-image car instead)"; isChecked = prefs().getBoolean("l2Live3d", true)
             setOnCheckedChangeListener { _, on ->
                 prefs().edit().putBoolean("l2Live3d", on).apply()
                 failed3d = false
@@ -1560,7 +1541,7 @@ class MainActivity : Activity() {
             }
         }, 4)
         box.add(CheckBox(this).apply {
-            text = "Layout 2: show Media and Climate buttons under the gauge in the 50/50 and 2/3 splits"; isChecked = prefs().getBoolean("l2SplitBtns", false)
+            text = "Show Media and Climate buttons under the gauge in the 50/50 and 2/3 splits"; isChecked = prefs().getBoolean("l2SplitBtns", false)
             setOnCheckedChangeListener { _, on ->
                 prefs().edit().putBoolean("l2SplitBtns", on).apply()
                 layoutKey = ""
@@ -1579,11 +1560,11 @@ class MainActivity : Activity() {
             }
         }, 8)
         box.add(CheckBox(this).apply {
-            text = "Layout 2: hide the \"Brake light on\" message"; isChecked = prefs().getBoolean("hideBrakeNote", false)
+            text = "Hide the \"Brake light on\" message"; isChecked = prefs().getBoolean("hideBrakeNote", false)
             setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("hideBrakeNote", on).apply() }
         }, 4)
         box.add(CheckBox(this).apply {
-            text = "Layout 2: 3D car in the Climate screen (turn off to use the original drawn car)"; isChecked = prefs().getBoolean("l2ClimateCar3d", true)
+            text = "3D car in the Climate screen (turn off to use the original drawn car)"; isChecked = prefs().getBoolean("l2ClimateCar3d", true)
             setOnCheckedChangeListener { _, on ->
                 prefs().edit().putBoolean("l2ClimateCar3d", on).apply()
                 if (::climateView.isInitialized) { climateView.car3d = on; climateView.invalidate() }
@@ -1595,6 +1576,32 @@ class MainActivity : Activity() {
                 prefs().edit().putBoolean("hideSeatIcons", on).apply()
                 if (::climateView.isInitialized) climateView.hideSeatIcons = on
             }
+        }, 4)
+        box.add(TextView(this).apply { text = "LAYOUT 3 OPTIONS"; textSize = 15f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.parseColor("#6AA8FF")) }, 30)
+        box.add(TextView(this).apply { text = "Used only while Layout 3 is selected. Layout 3 has one combined gauge, so the gauge arcs, speed-side and battery-bar options in Dashboard do not apply to it."; textSize = 12f; setTextColor(Color.parseColor("#B8C2D0")) }, 2)
+        box.add(CheckBox(this).apply {
+            text = "Show the trip card"; isChecked = !prefs().getBoolean("hideTrip", false)
+            setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("hideTrip", !on).apply(); relayout() }
+        }, 4)
+        box.add(CheckBox(this).apply {
+            text = "Show the road and car"; isChecked = !prefs().getBoolean("hideCar3", false)
+            setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("hideCar3", !on).apply(); relayout() }
+        }, 4)
+        box.add(CheckBox(this).apply {
+            text = "Gauge: speed on the ring, kW in the middle (swap)"; isChecked = prefs().getBoolean("swapGauge3", false)
+            setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("swapGauge3", on).apply(); if (::dashSpeedGauge.isInitialized) { dashSpeedGauge.swap = on; dashSpeedGauge.invalidate() } }
+        }, 4)
+        box.add(Button(this).apply {
+            text = "Gauge 3D effect\u2026"; isAllCaps = false
+            setOnClickListener { chooseGauge3d() }
+        }, 8)
+        box.add(CheckBox(this).apply {
+            text = "Show the battery percentage and range under the gauge"; isChecked = prefs().getBoolean("gaugeStats", true)
+            setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("gaugeStats", on).apply(); relayout() }
+        }, 4)
+        box.add(CheckBox(this).apply {
+            text = "Show the gauge"; isChecked = !prefs().getBoolean("hideGauge3", false)
+            setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("hideGauge3", !on).apply(); relayout() }
         }, 4)
         box.add(TextView(this).apply { text = "CAR AND DATA"; textSize = 15f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.parseColor("#6AA8FF")) }, 30)
         box.add(TextView(this).apply { text = "Data source"; textSize = 14f; setTextColor(Color.parseColor("#B8C2D0")) }, 20)
