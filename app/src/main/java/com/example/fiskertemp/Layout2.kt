@@ -31,19 +31,6 @@ import kotlin.math.sin
 private fun drawCardBg(c: Canvas, p: Paint, r: RectF, rad: Float, day: Boolean, u: Float) {
     // the same look as the Trip Information card: a translucent fill and a 1.5 dp outline in the skin's accent colour
     val look = Skins.look
-    if (L4.theme >= 0) {
-        // Layout 4: frosted glass, carbon or soft white cards
-        p.shader = null; p.style = Paint.Style.FILL
-        val rr4 = RectF(r.left + 1f, r.top + 1f, r.right - 1f, r.bottom - 1f); val rad = rad * 1.25f
-        when (L4.theme) {
-            0 -> { p.color = Color.argb(120, 150, 200, 255).let { Color.argb(70, 170, 215, 255) }; c.drawRoundRect(rr4, rad, rad, p); p.style = Paint.Style.STROKE; p.strokeWidth = 1.5f * u; p.color = Color.argb(110, 190, 230, 255) }
-            1 -> { p.color = Color.argb(205, 14, 14, 17); c.drawRoundRect(rr4, rad, rad, p); p.style = Paint.Style.STROKE; p.strokeWidth = 1.5f * u; p.color = Color.argb(200, 255, 90, 30) }
-            else -> { p.color = Color.argb(215, 255, 255, 255); c.drawRoundRect(rr4, rad, rad, p); p.style = Paint.Style.STROKE; p.strokeWidth = 1.5f * u; p.color = Color.argb(110, 90, 130, 180) }
-        }
-        c.drawRoundRect(rr4, rad, rad, p)
-        p.shader = null; p.style = Paint.Style.FILL
-        return
-    }
     val accent = if (day) look.accentDay else look.accent
     p.shader = null; p.style = Paint.Style.FILL
     p.color = if (day) Color.argb(170, (Color.red(accent) * 0.4f + 255 * 0.6f).toInt(), (Color.green(accent) * 0.4f + 255 * 0.6f).toInt(), (Color.blue(accent) * 0.4f + 255 * 0.6f).toInt()) else Color.argb(100, 8, 14, 34)
@@ -818,26 +805,6 @@ class RoadView(ctx: Context) : View(ctx) {
             if (small) {
                 lp.color = Color.argb(a, 150, 162, 176)
                 lr.set(x - wU / 2f, y - hU, x + wU / 2f, y); c.drawRoundRect(lr, wU / 2f, wU / 2f, lp)
-            } else if (L4.theme >= 0 && truck) {
-                // Layout 4 truck: a tall light-grey box with a pale roof edge, a dark bumper and two red lamps
-                val k = wU / 220f
-                lp.color = Color.argb(a, 154, 167, 182); lr.set(x - 110f * k, y - 230f * k, x + 110f * k, y - 4f * k); c.drawRoundRect(lr, 14f * k, 14f * k, lp)
-                lp.color = Color.argb(a, 198, 208, 219); lr.set(x - 110f * k, y - 230f * k, x + 110f * k, y - 216f * k); c.drawRoundRect(lr, 7f * k, 7f * k, lp)
-                lp.color = Color.argb(a, 22, 30, 41); lr.set(x - 96f * k, y - 34f * k, x + 96f * k, y - 8f * k); c.drawRoundRect(lr, 6f * k, 6f * k, lp)
-                lp.color = if (brake) Color.argb(a, 255, 74, 58) else Color.argb(a, 216, 58, 50)
-                lr.set(x - 98f * k, y - 60f * k, x - 64f * k, y - 46f * k); c.drawRoundRect(lr, 5f * k, 5f * k, lp)
-                lr.set(x + 64f * k, y - 60f * k, x + 98f * k, y - 46f * k); c.drawRoundRect(lr, 5f * k, 5f * k, lp)
-            } else if (L4.theme >= 0 && !truck) {
-                // Layout 4 car seen from behind: pale rounded body, domed cabin, dark rear glass and a red lamp bar
-                val k = wU / 192f
-                lp.color = Color.argb(a, 174, 185, 198); lr.set(x - 96f * k, y - 118f * k, x + 96f * k, y - 6f * k); c.drawRoundRect(lr, 48f * k, 48f * k, lp)
-                lPath.reset(); lPath.moveTo(x - 72f * k, y - 104f * k); lPath.quadTo(x - 56f * k, y - 146f * k, x, y - 146f * k); lPath.quadTo(x + 56f * k, y - 146f * k, x + 72f * k, y - 104f * k); lPath.close()
-                lp.color = Color.argb(a, 207, 216, 226); c.drawPath(lPath, lp)
-                lPath.reset(); lPath.moveTo(x - 60f * k, y - 98f * k); lPath.quadTo(x - 48f * k, y - 134f * k, x, y - 134f * k); lPath.quadTo(x + 48f * k, y - 134f * k, x + 60f * k, y - 98f * k); lPath.quadTo(x, y - 88f * k, x - 60f * k, y - 98f * k); lPath.close()
-                lp.color = Color.argb(a, 26, 38, 52); c.drawPath(lPath, lp)
-                if (brake) { lp.color = Color.argb(a * 5 / 10, 255, 59, 48); lr.set(x - 90f * k, y - 66f * k, x + 90f * k, y - 46f * k); c.drawRoundRect(lr, 10f * k, 10f * k, lp) }
-                lp.color = if (brake) Color.argb(a, 255, 74, 58) else Color.argb(a, 180, 50, 58)
-                lr.set(x - 82f * k, y - 62f * k, x + 82f * k, y - 53f * k); c.drawRoundRect(lr, 4.5f * k, 4.5f * k, lp)
             } else if (truck) {
                 lp.shader = LinearGradient(0f, y - hU, 0f, y, Color.argb(a, 168, 180, 194), Color.argb(a, 124, 136, 151), Shader.TileMode.CLAMP)
                 lr.set(x - wU / 2f, y - hU, x + wU / 2f, y - hU * 0.04f); c.drawRoundRect(lr, wU * 0.1f, wU * 0.1f, lp); lp.shader = null
@@ -870,7 +837,7 @@ class RoadView(ctx: Context) : View(ctx) {
                 lr.set(x - wU * 0.34f, y - hU * 0.16f, x + wU * 0.34f, y - hU * 0.05f); c.drawRoundRect(lr, wU * 0.05f, wU * 0.05f, lp)
             }
             // tail lamps: a thin light bar across the back, dim red normally, bright with a glow when its brake lights are on
-            if (!small && L4.theme < 0) {
+            if (!small) {
                 val ly = y - (if (truck) hU * 0.30f else hU * 0.285f)
                 val half = wU * (if (truck) 0.40f else 0.37f)
                 if (brake) {
@@ -1010,8 +977,7 @@ class RoadView(ctx: Context) : View(ctx) {
         for (i in 0..steps) { val y = yTop + (hh - yTop) * i / steps; val sv = soft(Math.max(smin + y * (1f - smin) / hh, sTop)).let { val w0 = it + (adasW(y) - it) * adasE; w0 + (1f - w0) * par }; val x = cx - half * sv + sh(y); if (i == 0) path.moveTo(x, y) else path.lineTo(x, y) }
         for (i in steps downTo 0) { val y = yTop + (hh - yTop) * i / steps; val sv = soft(Math.max(smin + y * (1f - smin) / hh, sTop)).let { val w0 = it + (adasW(y) - it) * adasE; w0 + (1f - w0) * par }; path.lineTo(cx + half * sv + sh(y), y) }
         path.close()
-        val rc = when (L4.theme) { 0 -> intArrayOf(159, 216, 255); 1 -> intArrayOf(255, 122, 89); 2 -> intArrayOf(91, 122, 153); else -> null }
-        p.shader = if (rc != null) LinearGradient(0f, yTop, 0f, 0f, Color.argb(0, rc[0], rc[1], rc[2]), Color.argb(if (L4.theme == 2) 120 else 100, rc[0], rc[1], rc[2]), Shader.TileMode.CLAMP) else LinearGradient(0f, yTop, 0f, 0f, Color.argb(20, 200, 206, 216), Color.argb(48, 200, 206, 216), Shader.TileMode.CLAMP)
+        p.shader = LinearGradient(0f, yTop, 0f, 0f, Color.argb(20, 200, 206, 216), Color.argb(48, 200, 206, 216), Shader.TileMode.CLAMP)
         p.color = Color.WHITE
         p.alpha = (255 * roadA).toInt()
         if (roadA > 0.01f) c.drawPath(path, p)
@@ -1378,7 +1344,7 @@ object LayoutThumbs {
             p.style = Paint.Style.FILL
         }
         val W = w.toFloat(); val H = h.toFloat()
-        if (id == 3 || id == 4) {
+        if (id == 3) {
             arc(W * 0.27f, H * 0.42f, H * 0.33f, false)
             p.color = Color.parseColor("#2A3446"); c.drawRoundRect(RectF(W * 0.72f, H * 0.10f, W * 0.82f, H * 0.38f), 14f, 14f, p)
             p.color = Color.parseColor("#C8161E"); c.drawRect(W * 0.73f, H * 0.34f, W * 0.81f, H * 0.35f, p)
@@ -1405,7 +1371,6 @@ object LayoutThumbs {
             box(W * 0.37f, H * 0.66f, W * 0.63f, H * 0.74f, 90)
             box(W * 0.04f, H * 0.82f, W * 0.96f, H * 0.95f, 50)
         }
-        if (id == 4) { p.style = Paint.Style.FILL; p.color = Color.argb(60, 255, 90, 30); c.drawRoundRect(RectF(W * 0.03f, H * 0.04f, W * 0.52f, H * 0.14f), 14f, 14f, p); p.color = Color.argb(60, 90, 200, 255); c.drawRoundRect(RectF(W * 0.52f, H * 0.04f, W * 0.97f, H * 0.14f), 14f, 14f, p) }
         return bmp
     }
 }

@@ -1184,7 +1184,7 @@ class MainActivity : Activity() {
         box.add(TextView(this).apply { text = "Layout"; textSize = 14f; setTextColor(Color.parseColor("#B8C2D0")) }, 20)
         box.add(Button(this).apply {
             isAllCaps = false
-            text = "Layout: ${when (prefs().getInt("layout", 1)) { 2 -> "Layout 2"; 3 -> "Layout 3"; 4 -> "Layout 4"; else -> "Original" }}   \u203A"
+            text = "Layout: ${when (prefs().getInt("layout", 1)) { 2 -> "Layout 2"; 3 -> "Layout 3"; else -> "Original" }}   \u203A"
             setOnClickListener { dialog.dismiss(); showLayoutPicker(true) }
         }, 6)
         box.add(TextView(this).apply { text = "Dashboard theme"; textSize = 14f; setTextColor(Color.parseColor("#B8C2D0")) }, 20)
@@ -1514,12 +1514,6 @@ class MainActivity : Activity() {
             text = "Lower the music while any door is open (back to normal 2 s after the doors close)"; isChecked = prefs().getBoolean("duckDoors", true)
             setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("duckDoors", on).apply() }
         }, 12)
-        box.add(TextView(this).apply { text = "LAYOUT 4 OPTIONS"; textSize = 15f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.parseColor("#6AA8FF")) }, 30)
-        box.add(Button(this).apply {
-            text = "Layout 4 style: ${l4Names[prefs().getInt("l4theme", 0).coerceIn(0, 2)]}  \u203A"; isAllCaps = false
-            setOnClickListener { dialog.dismiss(); chooseL4Theme() }
-        }, 6)
-        box.add(TextView(this).apply { text = "Layout 4 also uses the Layout 3 options below (cards, road, gauge swap)."; textSize = 12f; setTextColor(Color.parseColor("#B8C2D0")) }, 4)
         box.add(TextView(this).apply { text = "LAYOUT 3 OPTIONS"; textSize = 15f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.parseColor("#6AA8FF")) }, 30)
         box.add(CheckBox(this).apply {
             text = "Show the trip card"; isChecked = !prefs().getBoolean("hideTrip", false)
@@ -1579,7 +1573,7 @@ class MainActivity : Activity() {
         box.add(Button(this).apply {
             text = "Reset the moved and resized cards (this layout)"; isAllCaps = false
             setOnClickListener {
-                val pre = "cardPos_L${layoutKeyId()}_"
+                val pre = "cardPos_L${curLayout()}_"
                 val ed = prefs().edit(); for (k in prefs().all.keys) if (k.startsWith(pre)) ed.remove(k); ed.apply()
                 applyCards(); Toast.makeText(this@MainActivity, "Cards are back in their normal places", Toast.LENGTH_SHORT).show()
             }
@@ -2011,18 +2005,7 @@ class MainActivity : Activity() {
     /** Settings that belong to the car, the install or the user's data rather than to how the screen looks: a preset leaves them alone. */
     private val presetSkip = setOf("currentPreset", "startupPreset", "presets", "presetsL2", "presetsL1", "devToken", "betaOn", "betaUnlocked", "updDeferred", "source", "legacyCan", "canSafe", "testNoCan", "testNoReader", "testOldIds", "testCruise", "testChgB1", "testChgB2", "testTx610", "climateTx", "radioFavs", "reopenSettings", "reopenDash", "adasRestore", "adasOn", "spdAdjMph", "spdAdjKmh", "packKwh", "disclaimerOk", "disclaimerAt", "disclaimerVer", "carName", "carPaint", "carWheel", "solarDay", "solarDayMin", "solarDayMax", "lastDriveMode", "simSlider", "simSolarSlider", "presetAutoSave", "climLast")
 
-    private fun curLayout() = prefs().getInt("layout", 1).let { if (it == 2) 2 else if (it == 3 || it == 4) 3 else 1 }      // Layout 4 runs on the Layout 3 screen with its own look
-    /** The layout as saved: 4 is Layout 4 (kept apart from Layout 3 for card positions, presets and the look). */
-    private fun layoutKeyId() = prefs().getInt("layout", 1).let { if (it in 2..4) it else 1 }
-    private fun l4Theme(): Int = if (prefs().getInt("layout", 1) == 4) prefs().getInt("l4theme", 0).coerceIn(0, 2) else -1
-    private val l4Names = listOf("Night glass", "Carbon sport", "Daylight soft")
-    private fun chooseL4Theme() {
-        val cur = prefs().getInt("l4theme", 0)
-        darkDialog().setTitle("Layout 4 style").setSingleChoiceItems(l4Names.toTypedArray(), cur) { d, i ->
-            prefs().edit().putInt("l4theme", i).putBoolean("reopenSettings", true).apply()
-            d.dismiss(); layoutRecreating = true; recreate()
-        }.setNegativeButton("Cancel", null).show()
-    }
+    private fun curLayout() = prefs().getInt("layout", 1).let { if (it == 2 || it == 3) it else 1 }
     /** One shared list of up to 6 presets, whichever layout saved them (older per-layout lists are merged in the first time). */
     private fun readPresets(): MutableList<Pair<String, org.json.JSONObject>> {
         val out = ArrayList<Pair<String, org.json.JSONObject>>()
@@ -2065,7 +2048,7 @@ class MainActivity : Activity() {
             }
             o.put(k, e)
         }
-        o.put("layout", org.json.JSONObject().put("t", "i").put("v", layoutKeyId()))
+        o.put("layout", org.json.JSONObject().put("t", "i").put("v", curLayout()))
         o.put("adasOn", org.json.JSONObject().put("t", "b").put("v", adasMode))      // the ADAS view is on or off right now (not a setting of its own)
         // Layout 2: which page each of the two cards under the car is showing (Trip Information and the one behind it), kept only in a preset
         if (l2Applied && ::leftPager.isInitialized && ::rightPager.isInitialized) {
@@ -2347,7 +2330,7 @@ class MainActivity : Activity() {
             override fun getItemId(position: Int) = position.toLong()
             override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup?): View {
                 val pr = list[position]
-                val lay = (pr.second.optJSONObject("layout")?.optInt("v", 0)?.takeIf { l -> l in 1..4 } ?: 2)
+                val lay = (pr.second.optJSONObject("layout")?.optInt("v", 0)?.takeIf { l -> l == 1 || l == 2 || l == 3 } ?: 2)
                 return LinearLayout(this@MainActivity).apply {
                     orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                     setPadding(dp(12), dp(8), dp(8), dp(8))
@@ -2423,7 +2406,7 @@ class MainActivity : Activity() {
                 "ss" -> { val a = e.getJSONArray("v"); ed.putStringSet(k, (0 until a.length()).map { a.getString(it) }.toSet()) }
             }
         }
-        if (!data.has("layout")) ed.putInt("layout", layoutKeyId())
+        if (!data.has("layout")) ed.putInt("layout", curLayout())
         ed.putBoolean("reopenDash", true)
         if (data.optJSONObject("adasOn")?.optBoolean("v", false) == true) ed.putBoolean("adasRestore", true)
         ed.commit()
@@ -2465,8 +2448,7 @@ class MainActivity : Activity() {
         val items = listOf(
             Triple(1, "Original", "Gauges either side, trip information in the middle."),
             Triple(2, "Layout 2", "Car, compass and app shortcuts in the middle, speed limit sign by the speed gauge, battery bar under the power gauge. Used when the window is at least about 640 dp wide; narrower windows keep Original."),
-            Triple(3, "Layout 3", "One big gauge on the driver's side: speed in the middle, power around the rim with a needle and a colour sweep. The road and 3D car sit beside it, and the cards (trip, media, climate) can be moved and resized."),
-            Triple(4, "Layout 4", "Complete new looks on the Layout 3 arrangement: Night glass (frosted glass and neon), Carbon sport (carbon weave, red-orange) or Daylight soft (pale sky, soft-touch). Pick the style in Settings. Has its own saved card positions.")
+            Triple(3, "Layout 3", "One big gauge on the driver's side: speed in the middle, power around the rim with a needle and a colour sweep. The road and 3D car sit beside it, and the cards (trip, media, climate) can be moved and resized.")
         )
         for ((id, name, note) in items) {
             val sel = id == cur
@@ -3118,7 +3100,7 @@ class MainActivity : Activity() {
     }
     private fun cardGridUp() = cardMode >= 2 || cardSel != null || gridEdit
     private fun trashUiShown() = cardsAllowed() && ::cardOverlay.isInitialized && cardGridUp()
-    private fun trashKey() = "trash_L${layoutKeyId()}_${cardCls()}${if (adasMode) "_adas" else ""}"
+    private fun trashKey() = "trash_L${curLayout()}_${cardCls()}${if (adasMode) "_adas" else ""}"
     private fun trashedNames(): LinkedHashSet<String> = LinkedHashSet((prefs().getString(trashKey(), "") ?: "").split(",").filter { it.isNotEmpty() })
     private fun saveTrashed(set: Set<String>) { prefs().edit().putString(trashKey(), set.joinToString(",")).apply() }
     private fun trashLabel(n: String) = when (n) {
@@ -3802,7 +3784,7 @@ class MainActivity : Activity() {
             if (show) { if (v.visibility != View.VISIBLE || v.alpha < 1f) { v.visibility = View.VISIBLE; v.animate().alpha(1f).setDuration(150).start() } }
             else if (v.visibility == View.VISIBLE) v.animate().alpha(0f).setDuration(150).withEndAction { v.visibility = View.INVISIBLE }.start()
         }
-        fade(dashSpeedGauge, !hide); fade(dashPowerGauge, !hide && curLayout() != 3)
+        fade(dashSpeedGauge, !hide); fade(dashPowerGauge, !hide && prefs().getInt("layout", 1) != 3)
         fade(adasSpdBox, hide); fade(adasPwrBox, hide); fade(adasClockBox, hide); fade(adasTempBox, hide)
         // Layouts 1 and 2: with the clock in the middle, "Ready" (and the brake-light note under it) moves down to clear the clock and date
         val readyShift = if (hide && (l2Applied || l1cApplied) && adasClockBox.height > 0) (adasClockBox.height + dp(10)).toFloat() else 0f
@@ -4849,7 +4831,7 @@ class MainActivity : Activity() {
     }
 
     /** Day or night for the dashboard, from the setting (and the headlights when set to follow them). */
-    private fun wantDay(): Boolean = if (l4Theme() >= 0) l4Theme() == 2 else when (prefs().getString("dispTheme", "night")) {
+    private fun wantDay(): Boolean = when (prefs().getString("dispTheme", "night")) {
         "day" -> true
         "auto" -> canSnap.beamsOn != true       // low or high beam on = night; everything else (daytime running lamps, lights off, unknown) = day
         else -> false
@@ -4870,14 +4852,7 @@ class MainActivity : Activity() {
 
     private fun applyDashTheme(day: Boolean) {
         paintEdges()
-        L4.theme = l4Theme()
-        val l4g = when (l4Theme()) {
-            0 -> intArrayOf(Color.parseColor("#0A1A33"), Color.parseColor("#050C1A"))
-            1 -> intArrayOf(Color.parseColor("#141417"), Color.parseColor("#050506"))
-            2 -> intArrayOf(Color.parseColor("#EAF3FC"), Color.parseColor("#C9DDF0"))
-            else -> null
-        }
-        dashRoot.background = if (l4g != null) (bgDrawable(Color.argb(if (day) 125 else 120, if (day) 255 else 0, if (day) 255 else 0, if (day) 255 else 0), dashRoot) ?: L4Bg(l4Theme())) else if (day)
+        dashRoot.background = if (day)
             bgDrawable(Color.argb(125, 255, 255, 255), dashRoot) ?: GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.parseColor("#FFFFFF"), Color.parseColor("#E6ECF4")))
         else bgDrawable(Color.argb(120, 0, 0, 0), dashRoot) ?: GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Skins.look.bgTop, Skins.look.bgBottom))
         dashSpeedGauge.day = day; dashPowerGauge.day = day; dashStrip.day = day; dashStrip.invalidate()
@@ -4938,7 +4913,7 @@ class MainActivity : Activity() {
     private fun applyGaugeSides() {
         val speedLeft = prefs().getBoolean("speedLeft", false)
         val arcStyle = prefs().getString("arcStyle", "mirror")
-        if (curLayout() == 3) {
+        if (prefs().getInt("layout", 1) == 3) {
             // Layout 3: one gauge (speed in the middle, power around the rim) on the driver's side, the road and car beside it; the power gauge is not used
             val rhd3 = prefs().getBoolean("rhd", false)
             dashSpeedGauge.combo = true
@@ -5482,7 +5457,7 @@ class MainActivity : Activity() {
         val band = rowHdp / 2f - minOf(gaugeWdp, rowHdp) / 2f * 0.92f - 6f - up
         val clockH = if (l2) 26 else if (band >= 30f) band.toInt().coerceAtMost(110) else if (third) 24 else 0
         val rhd = prefs().getBoolean("rhd", false)
-        val l3 = !l2 && curLayout() == 3
+        val l3 = !l2 && prefs().getInt("layout", 1) == 3
         val l1c = !l2 && (l3 || prefs().getBoolean("l1Car3d", false))
         val key = "${road3Closed()}/${gauge3Closed()}/$l3/$l1c/$hDp/$narrow/$ti/$midLevel/$third/$half/$tall/$midRows/$clockH/${gaugeWdp.toInt()}/$ovL/$ovR/$edgeL/$edgeR/$up/$rhd/$hideBar/$hideTrip/${prefs().getBoolean("fullMedia", true)}/${prefs().getBoolean("iconBtns", false)}/${prefs().getBoolean("moreBtns", false)}/${showSkinBtn()}/$l2/${prefs().getBoolean("l2Climate", true)}"
         if (key == layoutKey) return
@@ -6077,20 +6052,18 @@ class MainActivity : Activity() {
     }
 
     private fun paintLowerTabs() {
-        val acc = if (l4Theme() >= 0) l4Accent() else Skins.look.accent
+        val acc = Skins.look.accent
         val pale = (0.299 * Color.red(acc) + 0.587 * Color.green(acc) + 0.114 * Color.blue(acc)) / 255.0 > 0.62
         for (i in 0 until lowerTabs.childCount) {
             // with icons showing, the selected button gets no highlight: just the icon
             val sel = i == lowerIdx && !(prefs().getBoolean("iconBtns", false) && slotPkg(i).isNotEmpty())
-            lowerTabs.getChildAt(i).background = if (sel) GradientDrawable().apply { setColor(acc); cornerRadius = dp(if (l4Theme() >= 0) 40 else 15).toFloat() } else null
-            (lowerTabs.getChildAt(i) as? TextView)?.setTextColor(if (sel && pale) Color.parseColor("#10151C") else if (l4Theme() == 2 && !sel) Color.parseColor("#14202E") else Color.WHITE)
+            lowerTabs.getChildAt(i).background = if (sel) GradientDrawable().apply { setColor(acc); cornerRadius = dp(15).toFloat() } else null
+            (lowerTabs.getChildAt(i) as? TextView)?.setTextColor(if (sel && pale) Color.parseColor("#10151C") else Color.WHITE)
         }
     }
 
-    private fun l4Accent(): Int = when (l4Theme()) { 0 -> Color.parseColor("#26C6DA"); 1 -> Color.parseColor("#FF5A3C"); else -> Color.parseColor("#1F9CF0") }
     private fun chipBg(radiusDp: Int) = GradientDrawable().apply {
         val lk = Skins.look
-        if (l4Theme() >= 0) { setColor(when (l4Theme()) { 0 -> Color.argb(40, 255, 255, 255); 1 -> Color.argb(28, 255, 255, 255); else -> Color.argb(34, 20, 40, 64) }); cornerRadius = dp(40).toFloat(); return@apply }
         if (dashDay) { setColor(Color.parseColor("#98A1AD")); setStroke(dp(1), Color.argb(150, 255, 255, 255)) }   // Day mode: lighter grey buttons
         else { setColor(lk.chip); setStroke(dp(1), lk.chipStroke) }
         cornerRadius = dp(radiusDp).toFloat()
@@ -6595,7 +6568,7 @@ class MainActivity : Activity() {
         val kw = s.packKw?.let { it * (if (prefs().getBoolean("flipPower", false)) -1 else 1) }
         dashSpeedGauge.kwNow = kw?.toFloat()
         dashSpeedGauge.kwText = kw?.let { String.format("%.0f", it) } ?: "--"
-        dashSpeedGauge.swap = prefs().getBoolean("swapGauge3", false); L4.theme = l4Theme(); dashSpeedGauge.style3d = if (l4Theme() >= 0) 5 + l4Theme() else prefs().getInt("gauge3d", 0); dashSpeedGauge.speedNow = spd?.toFloat()
+        dashSpeedGauge.swap = prefs().getBoolean("swapGauge3", false); dashSpeedGauge.style3d = prefs().getInt("gauge3d", 0); dashSpeedGauge.speedNow = spd?.toFloat()
         dashSpeedGauge.climText = s.climateKw?.let { String.format("%.1f kW", it) } ?: "--"
         dashPowerGauge.valueText = kw?.let { String.format("%.1f", it) } ?: "--"
         if (::adasPwrNum.isInitialized) { adasPwrNum.text = dashPowerGauge.valueText; adasPwrTitle.text = "POWER  kW" }
@@ -6700,7 +6673,12 @@ class MainActivity : Activity() {
                 else -> "HYPER" to "#FF8A1F"
             }
             dashMode.text = name
-            dashMode.background = GradientDrawable().apply { shape = GradientDrawable.RECTANGLE; setColor(Color.parseColor(col)) }
+            dashMode.background = if (dm == 1) {
+                // FUN: a deep violet glass pill with a bright gloss across the top half and a light rim
+                val body = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.parseColor("#7A4FF0"), Color.parseColor("#3F1C9E"))).apply { shape = GradientDrawable.RECTANGLE; cornerRadius = dp(60).toFloat(); setStroke(dp(1), Color.argb(140, 185, 160, 255)) }
+                val gloss = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.argb(128, 255, 255, 255), Color.argb(10, 255, 255, 255))).apply { shape = GradientDrawable.RECTANGLE; cornerRadius = dp(60).toFloat() }
+                android.graphics.drawable.LayerDrawable(arrayOf(body, gloss)).apply { setLayerInset(1, dp(4), dp(2), dp(4), 0); setLayerHeight(1, (dashMode.height * 0.46f).toInt().coerceAtLeast(dp(8))) ; setLayerGravity(1, Gravity.TOP) }
+            } else GradientDrawable().apply { shape = GradientDrawable.RECTANGLE; setColor(Color.parseColor(col)) }
             dashMode.visibility = View.VISIBLE
         }
         val hd = s.headingDeg ?: gpsHeadingNow()      // the car's heading, or the Pulse's GPS heading when the car sends none
@@ -7924,7 +7902,7 @@ class ArcGaugeView(ctx: Context, var mirrored: Boolean, private val zeroFrac: Fl
         c.scale(s / 640f, s / 640f)
         val mphU = unit.contains("mph", true)
         val kmin = if (swap) 0f else -60f; val kmax = if (swap) (if (mphU) 120f else 200f) else 160f; val a0 = -135f; val span = 270f      // zero is exactly horizontal (9 o'clock): 45 degrees of dial for the 60 kW of regen, 225 degrees for 0 to 160 kW
-        fun col(k: Float): Int = if (style3d == 6) (if (k < 0f) Color.rgb(46, 230, 107) else cMix(Color.rgb(255, 150, 40), Color.rgb(255, 40, 30), (if (swap) k / kmax else k / 160f).coerceIn(0f, 1f))) else if (swap) comboColor(k / kmax * 160f) else comboColor(if (k < 0f) -1f else k)
+        fun col(k: Float): Int = if (swap) comboColor(k / kmax * 160f) else comboColor(if (k < 0f) -1f else k)
         fun ang(k: Float) = if (swap) a0 + k / kmax * span else if (k < 0f) -90f + k * (45f / 60f) else -90f + k * (225f / 160f)
         fun px(r: Float, d: Float) = 320f + r * Math.sin(Math.toRadians(d.toDouble())).toFloat()
         fun py(r: Float, d: Float) = 320f - r * Math.cos(Math.toRadians(d.toDouble())).toFloat()
@@ -7966,43 +7944,6 @@ class ArcGaugeView(ctx: Context, var mirrored: Boolean, private val zeroFrac: Fl
             p.style = Paint.Style.STROKE; p.color = Color.argb(110, 0, 0, 0)
             p.strokeWidth = 22f; c.drawCircle(320f, 320f, 298f, p)
             p.strokeWidth = 12f; p.color = Color.argb(150, 0, 0, 0); c.drawCircle(320f, 320f, 301f, p)
-            p.style = Paint.Style.FILL
-        }
-        if (sty in 5..7) {
-            p.style = Paint.Style.FILL; p.shader = null
-            if (sty == 5) {
-                // night glass: a dark glass dial in a neon-lit tube
-                shadowDisc(c, 320f, 326f, 300f, 150)
-                p.shader = android.graphics.RadialGradient(320f, 300f, 310f, intArrayOf(Color.rgb(14, 36, 70), Color.rgb(6, 16, 36)), floatArrayOf(0f, 1f), android.graphics.Shader.TileMode.CLAMP)
-                c.drawCircle(320f, 320f, 306f, p); p.shader = null
-                p.style = Paint.Style.STROKE
-                for ((w2, a2) in listOf(16f to 30, 9f to 60, 4f to 150)) { p.strokeWidth = w2; p.color = Color.argb(a2, 90, 200, 255); c.drawCircle(320f, 320f, 311f, p) }
-                p.strokeWidth = 1.5f; p.color = Color.argb(200, 220, 245, 255); c.drawCircle(320f, 320f, 311f, p)
-            } else if (sty == 6) {
-                // carbon sport: a carbon-weave dial with a red-orange ring
-                shadowDisc(c, 320f, 326f, 300f, 170)
-                p.color = Color.rgb(10, 10, 12); c.drawCircle(320f, 320f, 312f, p)
-                c.save(); val cl = android.graphics.Path(); cl.addCircle(320f, 320f, 310f, android.graphics.Path.Direction.CW); c.clipPath(cl)
-                p.style = Paint.Style.STROKE; p.strokeWidth = 7f; p.strokeCap = Paint.Cap.BUTT
-                var o = -640f
-                while (o < 640f) {
-                    p.color = Color.argb(34, 255, 255, 255); c.drawLine(o, 0f, o + 640f, 640f, p)
-                    p.color = Color.argb(20, 255, 255, 255); c.drawLine(o + 7f, 0f, o + 647f, 640f, p)
-                    o += 14f
-                }
-                o = 0f
-                while (o < 1280f) { p.color = Color.argb(26, 0, 0, 0); c.drawLine(o, 0f, o - 640f, 640f, p); o += 14f }
-                c.restore()
-                p.style = Paint.Style.STROKE; p.strokeWidth = 5f; p.color = Color.rgb(255, 90, 30); c.drawCircle(320f, 320f, 312f, p)
-                p.strokeWidth = 1.5f; p.color = Color.argb(160, 255, 200, 160); c.drawCircle(320f, 320f, 306f, p)
-            } else {
-                // daylight soft: a soft-touch moulded dial
-                shadowDisc(c, 320f, 330f, 300f, 90)
-                p.shader = android.graphics.LinearGradient(80f, 20f, 560f, 620f, intArrayOf(Color.rgb(250, 252, 255), Color.rgb(205, 218, 234)), floatArrayOf(0f, 1f), android.graphics.Shader.TileMode.CLAMP)
-                c.drawCircle(320f, 320f, 312f, p); p.shader = null
-                p.style = Paint.Style.STROKE; p.strokeWidth = 4f; p.color = Color.argb(70, 255, 255, 255); c.drawCircle(320f, 320f, 306f, p)
-                p.strokeWidth = 2f; p.color = Color.argb(60, 60, 90, 130); c.drawCircle(320f, 320f, 312f, p)
-            }
             p.style = Paint.Style.FILL
         }
         val dialS = if (sty == 1) 0.9f else if (sty == 3) 0.97f else 1f
@@ -8047,7 +7988,7 @@ class ArcGaugeView(ctx: Context, var mirrored: Boolean, private val zeroFrac: Fl
                 k = k2
             }
         }
-        if ((sty == 4 || sty == 5) && have) {
+        if (sty == 4 && have) {
             // the sweep glows like a lit tube
             val lo = if (kw >= 0f) 0f else kw; val hi = if (kw >= 0f) kw else 0f
             val rimG = RectF(320f - 244f, 320f - 244f, 320f + 244f, 320f + 244f)
@@ -8108,7 +8049,7 @@ class ArcGaugeView(ctx: Context, var mirrored: Boolean, private val zeroFrac: Fl
         else if (sty == 4) shadowDisc(c, 320f, 346f, 150f, 190)
         // the disc in the middle
         p.style = Paint.Style.FILL
-        p.shader = android.graphics.RadialGradient(320f, 300f, 160f, if (day) intArrayOf(Color.parseColor("#F4F8FD"), Color.parseColor("#D8E3F0")) else if (sty == 6) intArrayOf(Color.parseColor("#1B1D22"), Color.parseColor("#060607")) else if (sty == 5) intArrayOf(Color.parseColor("#123A6E"), Color.parseColor("#06182F")) else intArrayOf(Color.parseColor("#0D3A66"), Color.parseColor("#071F38")), floatArrayOf(0f, 1f), android.graphics.Shader.TileMode.CLAMP)
+        p.shader = android.graphics.RadialGradient(320f, 300f, 160f, if (day) intArrayOf(Color.parseColor("#F4F8FD"), Color.parseColor("#D8E3F0")) else intArrayOf(Color.parseColor("#0D3A66"), Color.parseColor("#071F38")), floatArrayOf(0f, 1f), android.graphics.Shader.TileMode.CLAMP)
         c.drawCircle(320f, 320f, 150f, p)
         p.shader = null
         p.style = Paint.Style.STROKE; p.strokeWidth = 2f; p.color = if (day) Color.argb(60, 20, 32, 46) else Color.argb(41, 255, 255, 255); c.drawCircle(320f, 320f, 150f, p)
@@ -8135,13 +8076,6 @@ class ArcGaugeView(ctx: Context, var mirrored: Boolean, private val zeroFrac: Fl
         p.textSize = 19f; p.letterSpacing = 0.08f; p.color = if (day) Color.argb(170, 20, 32, 46) else Color.argb(190, 207, 232, 255)
         c.drawText("CLIMATE  $climText", 320f, 620f, p)
         p.letterSpacing = 0f
-        if (sty == 5 || sty == 6) {
-            // a soft gloss across the top of the glass
-            c.save(); val gp = android.graphics.Path(); gp.addCircle(320f, 320f, 296f, android.graphics.Path.Direction.CW); c.clipPath(gp)
-            p.style = Paint.Style.FILL; p.shader = android.graphics.LinearGradient(0f, 30f, 0f, 250f, Color.argb(if (sty == 6) 56 else 40, 255, 255, 255), Color.argb(0, 255, 255, 255), android.graphics.Shader.TileMode.CLAMP)
-            c.drawOval(RectF(90f, 30f, 550f, 250f), p); p.shader = null
-            c.restore()
-        }
         if (sty == 3) {
             p.style = Paint.Style.STROKE; p.strokeWidth = 5f
             p.shader = android.graphics.LinearGradient(0f, 171f, 0f, 469f, intArrayOf(Color.argb(140, 255, 255, 255), Color.argb(0, 255, 255, 255), Color.argb(128, 0, 0, 0)), floatArrayOf(0f, 0.5f, 1f), android.graphics.Shader.TileMode.CLAMP)
@@ -8824,20 +8758,6 @@ class TrafficLightView(ctx: Context) : View(ctx) {
     override fun onDraw(c: Canvas) {
         val w = width.toFloat()
         val h = height.toFloat()
-        if (L4.theme >= 0) {
-            // Layout 4: a slim pill in the style's card colour with three round lamps
-            p.style = Paint.Style.FILL
-            p.color = when (L4.theme) { 0 -> Color.argb(160, 18, 34, 56); 1 -> Color.argb(200, 22, 24, 30); else -> Color.argb(170, 255, 255, 255) }
-            rect.set(0f, 0f, w, h); c.drawRoundRect(rect, w / 2f, w / 2f, p)
-            val dim = intArrayOf(Color.parseColor("#6A2020"), Color.parseColor("#5A4A1A"), Color.parseColor("#1F4A2A"))
-            val rr = w * 0.25f
-            for (i in 0..2) {
-                val cy = h * (0.2f + 0.3f * i); val on = lit == i + 1
-                if (on) { p.color = Color.argb(80, Color.red(cols[i]), Color.green(cols[i]), Color.blue(cols[i])); c.drawCircle(w / 2, cy, rr * 1.5f, p) }
-                p.color = if (on) cols[i] else dim[i]; c.drawCircle(w / 2, cy, rr, p)
-            }
-            return
-        }
         p.style = Paint.Style.FILL
         p.color = Color.argb(235, 18, 22, 30)
         rect.set(0f, 0f, w, h)
@@ -9239,18 +9159,6 @@ class ChargeBarView(ctx: Context) : View(ctx) {
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
         val f = frac
-        if (L4.theme >= 0) {
-            // Layout 4: a flat rounded bar in the style's accent colour with the percentage in it
-            val acc = when (L4.theme) { 0 -> Color.parseColor("#26C6DA"); 1 -> Color.parseColor("#FF5A3C"); else -> Color.parseColor("#1F9CF0") }
-            val bh4 = h * 0.62f; val t4 = (h - bh4) / 2f
-            p.shader = null; p.color = if (L4.theme == 2) Color.argb(40, 20, 40, 64) else Color.argb(36, 255, 255, 255)
-            rect.set(0f, t4, w, t4 + bh4); c.drawRoundRect(rect, bh4 / 2f, bh4 / 2f, p)
-            if (f != null && f > 0f) { p.color = acc; rect.set(0f, t4, maxOf(bh4, w * f.coerceIn(0f, 1f)), t4 + bh4); c.drawRoundRect(rect, bh4 / 2f, bh4 / 2f, p) }
-            cap.textAlign = Paint.Align.CENTER; cap.letterSpacing = 0.05f; cap.textSize = bh4 * 0.55f
-            cap.color = if (L4.theme == 2) Color.parseColor("#14202E") else Color.WHITE
-            c.drawText(if (f == null) "--" else "BATTERY  ${Math.round(f.coerceIn(0f, 1f) * 100)}%", w / 2f, t4 + bh4 / 2f + cap.textSize * 0.35f, cap)
-            return
-        }
         // the bar runs the full width, so it lines up with the trip readouts above it
         val barW = w
         val bh = h * 0.76f
@@ -9632,7 +9540,7 @@ class SpeedSignView(ctx: Context) : View(ctx) {
         val h = height.toFloat()
         val bold = Typeface.create("sans-serif", Typeface.BOLD)
         val cond = Typeface.create("sans-serif-condensed", Typeface.BOLD)
-        if (euro || L4.theme >= 0) {
+        if (euro) {
             val d = minOf(w, h)
             val cx = w / 2
             val cy = h / 2
@@ -11910,6 +11818,3 @@ class ChargeTestView(ctx: Context) : DragView(ctx) {
         c.drawText(if (pick == 0) "--" else "$pick %", w * 0.29f, box(1).centerY() + p.textSize * 0.35f, p)
     }
 }
-
-/** Layout 4: which of its three looks is showing (-1 when another layout is). */
-object L4 { @JvmField var theme = -1 }
