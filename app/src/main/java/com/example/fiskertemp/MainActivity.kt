@@ -8104,7 +8104,7 @@ class ArcGaugeView(ctx: Context, var mirrored: Boolean, private val zeroFrac: Fl
     var swap = false
     /** Layout 3 gauge look: 0 flat, 1 raised metal bezel, 2 glass dome, 3 recessed dial with a raised centre, 4 floating layers. */
     var style3d = 0
-    fun showKwStatic(v: Float) { kwShown = v; kwLastMs = 0L }
+    fun showKwStatic(v: Float) { kwShown = v; kwNumShown = v; kwLastMs = 0L }
     private fun shadowDisc(c: Canvas, cx: Float, cy: Float, r: Float, a: Int) {
         val pp = cp; pp.style = Paint.Style.FILL
         pp.shader = android.graphics.RadialGradient(cx, cy, r * 1.15f, intArrayOf(Color.argb(a, 0, 0, 0), Color.argb(a, 0, 0, 0), Color.argb(0, 0, 0, 0)), floatArrayOf(0f, 0.78f, 1f), android.graphics.Shader.TileMode.CLAMP)
@@ -8113,6 +8113,7 @@ class ArcGaugeView(ctx: Context, var mirrored: Boolean, private val zeroFrac: Fl
     var speedNow: Float? = null
     private var kwShown = 0f
     private var kwLastMs = 0L
+    private var kwNumShown = 0f
     private val cp = Paint(Paint.ANTI_ALIAS_FLAG)
     private fun cMix(a: Int, b: Int, t: Float): Int =
         Color.rgb((Color.red(a) + (Color.red(b) - Color.red(a)) * t).toInt(), (Color.green(a) + (Color.green(b) - Color.green(a)) * t).toInt(), (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * t).toInt())
@@ -8141,8 +8142,13 @@ class ArcGaugeView(ctx: Context, var mirrored: Boolean, private val zeroFrac: Fl
         val dtS = if (kwLastMs == 0L) 0f else ((nowMs - kwLastMs) / 1000f).coerceIn(0f, 0.2f)
         kwLastMs = nowMs
         if (srcV == null || Math.abs(tgt - kwShown) > 120f) kwShown = tgt
-        else kwShown += (tgt - kwShown) * (1f - Math.exp(-dtS / 0.30).toFloat())
+        else kwShown += (tgt - kwShown) * (1f - Math.exp(-dtS / (if (swap) 0.30 else 0.80)).toFloat())      // the kW glides slower than a speed
         if (Math.abs(tgt - kwShown) > 0.15f) postInvalidateOnAnimation() else kwShown = tgt
+        // the kW number in the middle (speed outside) glides the same way
+        val kwN = kwNow
+        if (kwN == null || Math.abs(kwN - kwNumShown) > 120f) kwNumShown = kwN ?: 0f
+        else kwNumShown += (kwN - kwNumShown) * (1f - Math.exp(-dtS / 0.80).toFloat())
+        if (swap && kwN != null && Math.abs(kwN - kwNumShown) > 0.05f) postInvalidateOnAnimation() else if (kwN != null) kwNumShown = kwN
         val kw = kwShown
         val have = srcV != null
         val glow = col(kw)
@@ -8201,7 +8207,7 @@ class ArcGaugeView(ctx: Context, var mirrored: Boolean, private val zeroFrac: Fl
                 k = k2
             }
             p.xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN)
-            p.shader = android.graphics.RadialGradient(320f, 320f, 250f, intArrayOf(Color.argb(0, 0, 0, 0), Color.argb(82, 0, 0, 0), Color.argb(242, 0, 0, 0)), floatArrayOf(0.58f, 0.74f, 0.99f), android.graphics.Shader.TileMode.CLAMP)
+            p.shader = android.graphics.RadialGradient(320f, 320f, 250f, intArrayOf(Color.argb(0, 0, 0, 0), Color.argb(82, 0, 0, 0), Color.argb(242, 0, 0, 0)), floatArrayOf(0.46f, 0.62f, 0.99f), android.graphics.Shader.TileMode.CLAMP)
             c.drawRect(0f, 0f, 640f, 640f, p)
             p.shader = null; p.xfermode = null
             c.restoreToCount(lay)
@@ -8265,36 +8271,36 @@ class ArcGaugeView(ctx: Context, var mirrored: Boolean, private val zeroFrac: Fl
             c.save()
             c.rotate(ang(kw), 320f, 320f)
             p.style = Paint.Style.FILL; p.shader = null
-            p.color = Color.argb(46, 0, 0, 0); c.drawRoundRect(RectF(312f, 66f, 330f, 176f), 9f, 9f, p)
-            p.color = Color.argb(96, 0, 0, 0); c.drawRoundRect(RectF(317f, 69f, 328f, 174f), 5.5f, 5.5f, p)
+            p.color = Color.argb(46, 0, 0, 0); c.drawRoundRect(RectF(312f, 66f, 330f, 206f), 9f, 9f, p)
+            p.color = Color.argb(96, 0, 0, 0); c.drawRoundRect(RectF(317f, 69f, 328f, 204f), 5.5f, 5.5f, p)
             p.shader = android.graphics.LinearGradient(315.5f, 0f, 324.5f, 0f, intArrayOf(Color.rgb(75, 88, 102), Color.rgb(233, 239, 246), Color.WHITE, Color.rgb(154, 167, 182), Color.rgb(63, 75, 88)), floatArrayOf(0f, 0.3f, 0.5f, 0.78f, 1f), android.graphics.Shader.TileMode.CLAMP)
-            c.drawRoundRect(RectF(315.5f, 66f, 324.5f, 172f), 4.5f, 4.5f, p)
+            c.drawRoundRect(RectF(315.5f, 66f, 324.5f, 202f), 4.5f, 4.5f, p)
             p.shader = null
-            p.color = Color.argb(230, 255, 255, 255); c.drawRoundRect(RectF(318.2f, 70f, 320.4f, 164f), 1.1f, 1.1f, p)
+            p.color = Color.argb(230, 255, 255, 255); c.drawRoundRect(RectF(318.2f, 70f, 320.4f, 194f), 1.1f, 1.1f, p)
             c.restore()
         }
-        if (sty == 3) shadowDisc(c, 320f, 336f, 150f, 178)
-        else if (sty == 4) shadowDisc(c, 320f, 346f, 150f, 190)
+        if (sty == 3) shadowDisc(c, 320f, 332f, 120f, 178)
+        else if (sty == 4) shadowDisc(c, 320f, 340f, 120f, 190)
         // the disc in the middle
         p.style = Paint.Style.FILL
-        p.shader = android.graphics.RadialGradient(320f, 300f, 160f, if (day) intArrayOf(Color.parseColor("#F4F8FD"), Color.parseColor("#D8E3F0")) else intArrayOf(Color.parseColor("#0D3A66"), Color.parseColor("#071F38")), floatArrayOf(0f, 1f), android.graphics.Shader.TileMode.CLAMP)
-        c.drawCircle(320f, 320f, 150f, p)
+        p.shader = android.graphics.RadialGradient(320f, 304f, 128f, if (day) intArrayOf(Color.parseColor("#F4F8FD"), Color.parseColor("#D8E3F0")) else intArrayOf(Color.parseColor("#0D3A66"), Color.parseColor("#071F38")), floatArrayOf(0f, 1f), android.graphics.Shader.TileMode.CLAMP)
+        c.drawCircle(320f, 320f, 120f, p)
         p.shader = null
-        p.style = Paint.Style.STROKE; p.strokeWidth = 2f; p.color = if (day) Color.argb(60, 20, 32, 46) else Color.argb(41, 255, 255, 255); c.drawCircle(320f, 320f, 150f, p)
-        p.strokeWidth = 1.5f; p.color = Color.argb(if (have) 90 else 0, Color.red(glow), Color.green(glow), Color.blue(glow)); c.drawCircle(320f, 320f, 143f, p)
-        drawHoldAndReady(c, 320f, 205f, 140f)
+        p.style = Paint.Style.STROKE; p.strokeWidth = 2f; p.color = if (day) Color.argb(60, 20, 32, 46) else Color.argb(41, 255, 255, 255); c.drawCircle(320f, 320f, 120f, p)
+        p.strokeWidth = 1.5f; p.color = Color.argb(if (have) 90 else 0, Color.red(glow), Color.green(glow), Color.blue(glow)); c.drawCircle(320f, 320f, 113f, p)
+        drawHoldAndReady(c, 320f, 238f, 112f)      // a little way below the top of the smaller circle
         // speed
         p.style = Paint.Style.FILL; p.textAlign = Paint.Align.CENTER; p.typeface = numTf()
         if (overT > 0f) p.setShadowLayer(26f * overT, 0f, 0f, Color.argb((230 * overT).toInt(), 255, 30, 20))
-        p.color = overInk(ink); p.textSize = 116f; p.letterSpacing = -0.02f
-        val ctrText = if (swap) (kwNow?.let { String.format("%.1f", it) } ?: "--") else valueText
-        val sw = p.measureText(ctrText); if (sw > 250f) p.textSize = 116f * 250f / sw
+        p.color = overInk(ink); p.textSize = 93f; p.letterSpacing = -0.02f
+        val ctrText = if (swap) (kwNow?.let { String.format("%.1f", kwNumShown) } ?: "--") else valueText
+        val sw = p.measureText(ctrText); if (sw > 200f) p.textSize = 93f * 200f / sw
         val nb = android.graphics.Rect(); p.getTextBounds(ctrText, 0, ctrText.length, nb)
         val nBase = 320f - (nb.top + nb.bottom) / 2f            // the digits' own middle sits on the middle of the disc
         c.drawText(ctrText, 320f, nBase, p)
         p.clearShadowLayer()
-        p.typeface = uprightMed; p.textSize = 19f; p.letterSpacing = 0.15f; p.color = if (day) Color.parseColor("#1F6FB0") else Color.parseColor("#8FD8FF")
-        c.drawText(if (swap) "KW" else unit.uppercase(), 320f, nBase + 44f, p)
+        p.typeface = uprightMed; p.textSize = 17f; p.letterSpacing = 0.15f; p.color = if (day) Color.parseColor("#1F6FB0") else Color.parseColor("#8FD8FF")
+        c.drawText(if (swap) "KW" else unit.uppercase(), 320f, nBase + 36f, p)
         // power
         p.typeface = numTf(); p.textSize = 68f; p.letterSpacing = 0f; p.color = glow
         c.drawText(if (have) String.format(if (swap) "%.0f" else "%.1f", kw) else (if (swap) "--" else kwText), 320f, 548f, p)
