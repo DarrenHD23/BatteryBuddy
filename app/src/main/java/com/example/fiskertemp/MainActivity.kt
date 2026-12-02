@@ -3379,17 +3379,7 @@ class MainActivity : Activity() {
                         root.set(root.left, root.top, root.left + dashRoot.width, root.top + dashRoot.height)
                         val keep = dp(48).toFloat()
                         var sx = ev.x - cardDownX; var sy = ev.y - cardDownY
-                        // snap to the grid: the card's left or right edge (whichever is nearer a line), and its top or bottom edge
-                        run {
-                            val g = dp(GRID_DP.toInt()).toFloat()
-                            fun near(p: Float, o: Float) = root.let { val k = Math.round((p - o) / g); o + k * g }
-                            val l = cardBox0.left + sx; val r = cardBox0.right + sx
-                            val dl = near(l, root.left) - l; val dr = near(r, root.left) - r
-                            sx += if (Math.abs(dl) <= Math.abs(dr)) dl else dr
-                            val t = cardBox0.top + sy; val b = cardBox0.bottom + sy
-                            val dt = near(t, root.top) - t; val db = near(b, root.top) - b
-                            sy += if (Math.abs(dt) <= Math.abs(db)) dt else db
-                        }
+                        // free movement: the grid is shown as a guide, but the card follows the finger exactly (no snapping)
                         // always leave a corner of the card on the screen
                         // (a small card such as READY or a button is shorter than that, so at most half of it may leave the screen: it can reach the very top and the very edges)
                         val keepX = Math.min(keep, cardBox0.width() * 0.5f); val keepY = Math.min(keep, cardBox0.height() * 0.5f)
