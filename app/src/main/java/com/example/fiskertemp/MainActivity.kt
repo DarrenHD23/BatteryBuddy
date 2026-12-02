@@ -7909,20 +7909,35 @@ class ArcGaugeView(ctx: Context, var mirrored: Boolean, private val zeroFrac: Fl
         }
         p.style = Paint.Style.FILL; p.textAlign = Paint.Align.CENTER; p.typeface = uprightMed; p.textSize = 25f; p.letterSpacing = 0f
         val lbls = if (swap) { val st = if (mphU) 20 else 40; FloatArray((kmax / st).toInt() + 1) { it * st.toFloat() } } else floatArrayOf(-60f, -30f, 0f, 40f, 80f, 120f, 160f)
+        // the smaller numbers between them (every 10)
+        p.textSize = 17f
+        var ks = if (swap) 10f else 10f
+        while (ks <= kmax - 5f) {
+            val big = if (swap) Math.round(ks) % (if (mphU) 20 else 40) == 0 else Math.round(ks) % 40 == 0
+            if (!big) {
+                val d = ang(ks)
+                p.color = if (day) Color.argb(150, 20, 32, 46) else Color.argb(150, 255, 255, 255)
+                c.drawText(Math.round(ks).toString(), px(297f, d), py(297f, d) + 6f, p)
+            }
+            ks += 10f
+        }
+        p.textSize = 25f
         for (kl in lbls) {
             val d = ang(kl)
             p.color = if (kl < 0f) Color.parseColor("#7EF0A4") else if (day) Color.argb(200, 20, 32, 46) else Color.argb(200, 255, 255, 255)
             c.drawText(Math.round(kl).toString(), px(297f, d), py(297f, d) + 9f, p)
         }
-        // the needle, with a soft halo
+        // the needle: a polished rod, shaded across its width, with a highlight stripe and a shadow (outside the inner circle)
         if (have) {
             c.save()
             c.rotate(ang(kw), 320f, 320f)
-            val nd = android.graphics.Path().apply { moveTo(320f, 70f); lineTo(327.5f, 160f); lineTo(312.5f, 160f); close() }
-            p.style = Paint.Style.STROKE; p.strokeJoin = Paint.Join.ROUND
-            p.strokeWidth = 16f; p.color = Color.argb(46, Color.red(glow), Color.green(glow), Color.blue(glow)); c.drawPath(nd, p)
-            p.strokeWidth = 7f; p.color = Color.argb(100, Color.red(glow), Color.green(glow), Color.blue(glow)); c.drawPath(nd, p)
-            p.style = Paint.Style.FILL; p.color = if (day) Color.parseColor("#14202E") else Color.WHITE; c.drawPath(nd, p)
+            p.style = Paint.Style.FILL; p.shader = null
+            p.color = Color.argb(46, 0, 0, 0); c.drawRoundRect(RectF(312f, 66f, 330f, 176f), 9f, 9f, p)
+            p.color = Color.argb(96, 0, 0, 0); c.drawRoundRect(RectF(317f, 69f, 328f, 174f), 5.5f, 5.5f, p)
+            p.shader = android.graphics.LinearGradient(315.5f, 0f, 324.5f, 0f, intArrayOf(Color.rgb(75, 88, 102), Color.rgb(233, 239, 246), Color.WHITE, Color.rgb(154, 167, 182), Color.rgb(63, 75, 88)), floatArrayOf(0f, 0.3f, 0.5f, 0.78f, 1f), android.graphics.Shader.TileMode.CLAMP)
+            c.drawRoundRect(RectF(315.5f, 66f, 324.5f, 172f), 4.5f, 4.5f, p)
+            p.shader = null
+            p.color = Color.argb(230, 255, 255, 255); c.drawRoundRect(RectF(318.2f, 70f, 320.4f, 164f), 1.1f, 1.1f, p)
             c.restore()
         }
         // the disc in the middle
