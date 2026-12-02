@@ -2558,6 +2558,7 @@ class MainActivity : Activity() {
     private var duckFrom = -1
     private var duckLevel = -1
     private var duckClosedAt = 0L
+    private var duckStartCheck = 0L
     private fun doorDuck(s: CanSnapshot) {
         val now = System.currentTimeMillis()
         val bits = s.doorBits
@@ -2570,14 +2571,29 @@ class MainActivity : Activity() {
                 val cur = am.getStreamVolume(st)
                 if (cur <= 1) return
                 duckFrom = cur; duckLevel = (cur / 4).coerceAtLeast(1)
-                try { am.setStreamVolume(st, duckLevel, 0); EventLog.add("Door open: music volume $cur -> $duckLevel") } catch (e: Exception) { duckFrom = -1 }
+                try { am.setStreamVolume(st, duckLevel, 0); prefs().edit().putInt("duckFrom", cur).putInt("duckLevel", duckLevel).apply(); EventLog.add("Door open: music volume $cur -> $duckLevel") } catch (e: Exception) { duckFrom = -1 }
             }
         } else if (duckFrom >= 0) {
             if (duckClosedAt == 0L) duckClosedAt = now
             if (now - duckClosedAt >= 2000L) {
-                try { if (am.getStreamVolume(st) == duckLevel) { am.setStreamVolume(st, duckFrom, 0); EventLog.add("Doors closed: music volume back to $duckFrom") } } catch (e: Exception) {}
+                try {
+                    val cur = am.getStreamVolume(st)
+                    // put it back unless it was turned up on purpose meanwhile (the head unit may report a step either side of what was set)
+                    if (cur <= duckLevel + 1) { am.setStreamVolume(st, duckFrom, 0); EventLog.add("Doors closed: music volume back to $duckFrom (was $cur)") }
+                    else EventLog.add("Doors closed: music volume is $cur, left as it is (was lowered from $duckFrom)")
+                } catch (e: Exception) { EventLog.add("Doors closed: could not restore the music volume") }
+                prefs().edit().remove("duckFrom").remove("duckLevel").apply()
                 duckFrom = -1; duckClosedAt = 0L
             }
+        } else if (prefs().contains("duckFrom") && now - duckStartCheck > 4000L) {
+            // the app was restarted (or the screen was off) with the volume still lowered for a door: put it back
+            duckStartCheck = now
+            val from = prefs().getInt("duckFrom", -1); val lvl = prefs().getInt("duckLevel", -1)
+            try {
+                val cur = am.getStreamVolume(st)
+                if (from > 0 && cur <= lvl + 1) { am.setStreamVolume(st, from, 0); EventLog.add("Music volume put back to $from after a restart (was $cur)") }
+            } catch (e: Exception) {}
+            prefs().edit().remove("duckFrom").remove("duckLevel").apply()
         }
     }
     private var signTest = false                          // the Test sign button: shows a speed limit sign and a cycling traffic light so they can be checked parked
