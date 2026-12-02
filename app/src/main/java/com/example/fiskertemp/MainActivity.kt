@@ -1960,6 +1960,7 @@ class MainActivity : Activity() {
         dashRoot.addView(dashCruise, FrameLayout.LayoutParams(dp(40), dp(62), Gravity.TOP or Gravity.START))      // last, so it is over everything
         dashCruise.translationX = 0f; dashCruise.translationY = 0f; cruisePlacedAt = 0L
         for (tv in listOf(dashTurnL, dashTurnR)) { dashRoot.addView(tv, FrameLayout.LayoutParams(dp(30), dp(24), Gravity.TOP or Gravity.START)); tv.translationX = 0f; tv.translationY = 0f }
+        for (tv in listOf(dashBatPct, dashRange)) { dashRoot.addView(tv, FrameLayout.LayoutParams(dp(110), dp(60), Gravity.TOP or Gravity.START)); tv.translationX = 0f; tv.translationY = 0f }
         dashMid.requestLayout(); dashRoot.requestLayout()
     }
 
@@ -2952,6 +2953,7 @@ class MainActivity : Activity() {
         if (::dashSlot.isInitialized) l.add("sign" to dashSlot)
         if (::dashLight.isInitialized && dashLight.parent === dashRoot) l.add("light" to dashLight)
         if (::dashCruise.isInitialized) l.add("cruise" to dashCruise)
+        if (::dashBatPct.isInitialized && dashBatPct.visibility == View.VISIBLE) { l.add("batPct" to dashBatPct); l.add("rangeStat" to dashRange) }
         if (::dashTurnL.isInitialized) { l.add("turnL" to dashTurnL); l.add("turnR" to dashTurnR) }
         adasBar?.let { l.add("adasbtn" to it) }
         return l
@@ -2960,7 +2962,7 @@ class MainActivity : Activity() {
     private val cardCustomApplied = HashSet<View>()
     private fun autoPlaced(v: View) = v === adasBar || v === dashClock || v === dashHeading || v === dashMode || v === dashReady || v === dashBrake ||
         (::chargeBar.isInitialized && v === chargeBar) || (::mediaBtn.isInitialized && v === mediaBtn) || (::climateBtn.isInitialized && v === climateBtn) || (::l2FlyBtn.isInitialized && v === l2FlyBtn) ||
-        (::testBtn.isInitialized && v === testBtn) || (::allBtn.isInitialized && v === allBtn) || (::dashSlot.isInitialized && v === dashSlot) || (::dashLight.isInitialized && v === dashLight) || (::dashCruise.isInitialized && v === dashCruise) || (::dashTurnL.isInitialized && (v === dashTurnL || v === dashTurnR)) || (::dashSpeedGauge.isInitialized && v === dashSpeedGauge && !dashSpeedGauge.combo) || (::dashPowerGauge.isInitialized && v === dashPowerGauge)
+        (::testBtn.isInitialized && v === testBtn) || (::allBtn.isInitialized && v === allBtn) || (::dashSlot.isInitialized && v === dashSlot) || (::dashLight.isInitialized && v === dashLight) || (::dashCruise.isInitialized && v === dashCruise) || (::dashBatPct.isInitialized && (v === dashBatPct || v === dashRange)) || (::dashTurnL.isInitialized && (v === dashTurnL || v === dashTurnR)) || (::dashSpeedGauge.isInitialized && v === dashSpeedGauge && !dashSpeedGauge.combo) || (::dashPowerGauge.isInitialized && v === dashPowerGauge)
     private fun cardCls(): String {
         val fr = try {
             if (android.os.Build.VERSION.SDK_INT >= 30) windowManager.currentWindowMetrics.bounds.height().toFloat() / windowManager.maximumWindowMetrics.bounds.height() else 1f
@@ -2993,7 +2995,7 @@ class MainActivity : Activity() {
     private fun noGrip(v: View) = autoPlaced(v) || (curLayout() == 3 && (v === dashMid || (::dashSpeedGauge.isInitialized && v === dashSpeedGauge)))      // the grip is drawn only while the item is selected
     /** The small items that cannot be resized at all (their grip area does nothing). */
     private fun noResize(v: View) = autoPlaced(v) && v !== dashClock && !(::dashSpeedGauge.isInitialized && v === dashSpeedGauge) && !(::dashPowerGauge.isInitialized && v === dashPowerGauge) &&
-        !(::dashSlot.isInitialized && v === dashSlot) && !(::dashLight.isInitialized && v === dashLight) && !(::dashCruise.isInitialized && v === dashCruise) && !(::dashTurnL.isInitialized && (v === dashTurnL || v === dashTurnR))
+        !(::dashSlot.isInitialized && v === dashSlot) && !(::dashLight.isInitialized && v === dashLight) && !(::dashCruise.isInitialized && v === dashCruise) && !(::dashBatPct.isInitialized && (v === dashBatPct || v === dashRange)) && !(::dashTurnL.isInitialized && (v === dashTurnL || v === dashTurnR))
     private fun cardGrip(box: RectF) = RectF(box.right - dp(34), box.bottom - dp(34), box.right + dp(2), box.bottom + dp(2))
     private fun cardsAllowed() = dashShown && ::dashRoot.isInitialized && viewerLayer == null      // (also in the ADAS view: the cards still showing there can be moved and resized)
     /** Is the climate screen drawn over this card? (then its grip is not shown) */
@@ -4458,6 +4460,8 @@ class MainActivity : Activity() {
         val light = Typeface.create("sans-serif-light", Typeface.NORMAL)
         dashSign = SpeedSignView(this).apply { alpha = 0f }
         dashCruise = CruiseSymbolView(this).apply { alpha = 0f; elevation = dp(30).toFloat() }
+        dashBatPct = GaugeStatView(this).apply { visibility = View.GONE; elevation = dp(20).toFloat() }
+        dashRange = GaugeStatView(this).apply { visibility = View.GONE; elevation = dp(20).toFloat() }
         dashTurnL = TurnArrowView(this, true).apply { alpha = 0f; elevation = dp(30).toFloat() }
         dashTurnR = TurnArrowView(this, false).apply { alpha = 0f; elevation = dp(30).toFloat() }
         dashLight = TrafficLightView(this).apply { alpha = 0f }
@@ -6580,6 +6584,7 @@ class MainActivity : Activity() {
         dashPowerGauge.topValue = s.climateKw?.let { String.format("%.1f kW", it) } ?: "--"
         dashPowerGauge.bottomValue = s.socUsable?.let { "$it %" } ?: "--"
         chargeBar.frac = s.socUsable?.let { it / 100f }
+        updateGaugeStats(s)
         if (dashClock.visibility == View.VISIBLE) dashClock.tick()
         placeUpdateBtn()
         checkForUpdate(false)
@@ -7054,6 +7059,30 @@ class MainActivity : Activity() {
 
     // TEMPORARY charging test window (movable, resizable): shows what the car says about charging while plugged in or charging
     private lateinit var dashCruise: CruiseSymbolView
+    private lateinit var dashBatPct: GaugeStatView
+    /** Layout 3: the battery percentage and the range, either side of the kW reading under the gauge. They sit on the gauge's box (so they follow it) and can be moved and resized like the other objects. */
+    private fun updateGaugeStats(s: CanSnapshot) {
+        if (!::dashBatPct.isInitialized || !::dashSpeedGauge.isInitialized) return
+        val on = curLayout() == 3 && dashSpeedGauge.combo && !gauge3Closed() && !adasMode && dashSpeedGauge.isShown && dashSpeedGauge.width > 0 && prefs().getBoolean("gaugeStats", true)
+        val vis = if (on) View.VISIBLE else View.GONE
+        if (dashBatPct.visibility != vis) { dashBatPct.visibility = vis; dashRange.visibility = vis }
+        if (!on) return
+        val mph = speedMph()
+        dashBatPct.set(s.socUsable?.let { "$it" } ?: "--", if (s.socUsable != null) "%" else "", "BATTERY", dashDay)
+        dashRange.set(s.rangeKm?.let { String.format("%.0f", if (mph) it * 0.621371 else it) } ?: "--", if (s.rangeKm != null) (if (mph) "mi" else "km") else "", "RANGE", dashDay)
+        val b = RectF(); cardScreenBox(dashSpeedGauge, b)
+        val ro = IntArray(2); dashRoot.getLocationInWindow(ro)
+        val gw = b.width(); val gh = b.height()
+        val sz = gw * 46f / 640f
+        for ((v, fx) in listOf(dashBatPct to 140f / 640f, dashRange to 500f / 640f)) {
+            v.sz = sz
+            val w = (gw * 0.27f).toInt().coerceAtLeast(dp(60)); val h = (sz * 1.75f).toInt().coerceAtLeast(dp(30))
+            val lp = v.layoutParams as FrameLayout.LayoutParams
+            val lm = (b.left + gw * fx - w / 2f - ro[0]).toInt(); val tm = (b.top + gh * 546f / 640f - sz * 0.95f - ro[1]).toInt()
+            if (lp.width != w || lp.height != h || lp.leftMargin != lm || lp.topMargin != tm) { lp.width = w; lp.height = h; lp.leftMargin = lm; lp.topMargin = tm; v.layoutParams = lp }
+        }
+    }
+    private lateinit var dashRange: GaugeStatView
     private var chgWin: ChargeTestView? = null
     private var chgClosed = false          // closed with the cross: stays away until the plug state changes (plugged in again) or it is switched on in Settings
     private var chgPrevPlugged = false
@@ -11817,5 +11846,26 @@ class ChargeTestView(ctx: Context) : DragView(ctx) {
         p.style = Paint.Style.FILL; p.strokeCap = Paint.Cap.BUTT
         p.color = Color.WHITE; p.textSize = box(1).height() * 0.7f
         c.drawText(if (pick == 0) "--" else "$pick %", w * 0.29f, box(1).centerY() + p.textSize * 0.35f, p)
+    }
+}
+
+/** A small readout under the Layout 3 gauge: a big value with its unit, and a label beneath. */
+class GaugeStatView(ctx: Context) : View(ctx) {
+    var sz = 40f
+        set(v) { if (field != v) { field = v; invalidate() } }
+    private var value = ""; private var unit = ""; private var label = ""; private var day = false
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL) }
+    fun set(v: String, u: String, l: String, d: Boolean) { if (v != value || u != unit || l != label || d != day) { value = v; unit = u; label = l; day = d; invalidate() } }
+    override fun onDraw(c: Canvas) {
+        val cx = width / 2f
+        p.textAlign = Paint.Align.LEFT; p.letterSpacing = 0f
+        p.textSize = sz; val vw = p.measureText(value)
+        p.textSize = sz * 0.52f; val uw = if (unit.isEmpty()) 0f else p.measureText(unit) + sz * 0.09f
+        var x = cx - (vw + uw) / 2f
+        p.textSize = sz; p.color = if (day) Color.parseColor("#14202E") else Color.parseColor("#F2F6FB"); c.drawText(value, x, sz * 0.95f, p)
+        x += vw
+        if (uw > 0f) { p.textSize = sz * 0.52f; p.color = if (day) Color.parseColor("#1F6FB5") else Color.parseColor("#8FD8FF"); c.drawText(unit, x + sz * 0.09f, sz * 0.95f, p) }
+        p.textAlign = Paint.Align.CENTER; p.textSize = sz * 0.35f; p.letterSpacing = 0.19f
+        p.color = if (day) Color.parseColor("#1F6FB5") else Color.parseColor("#8FD8FF"); c.drawText(label, cx, sz * 1.42f, p)
     }
 }
