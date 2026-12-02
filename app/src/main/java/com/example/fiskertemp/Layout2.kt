@@ -446,6 +446,7 @@ class RoadView(ctx: Context) : View(ctx) {
     var extraScale: () -> Float = { 1f }
     /** Layout 3: the road narrows 20% less toward the horizon (true width factor w -> 1 - 0.8 * (1 - w)). */
     var softNarrow: () -> Boolean = { false }
+    var showOncoming: () -> Boolean = { true }
     private fun soft(w: Float): Float = if (softNarrow()) 1f - 0.8f * (1f - w) else w
     var unmoved: (() -> FloatArray?)? = null
     /** ADAS view, car moved down under the media player: nothing (road, lines, cars) is drawn above this y. */
@@ -589,6 +590,7 @@ class RoadView(ctx: Context) : View(ctx) {
 
     // the other objects around the car, drawn by [ObjectsView] on top of everything: a state per object ID that fades in and out
     private class ObjSt(var gap: Float, var lat: Float, var w: Float, var cls: Int, var brake: Boolean) {
+        var onc = false
         var gapS = gap; var latS = lat; var alpha = 0f; var on = true
         val gh = floatArrayOf(gap, gap, gap); val lh = floatArrayOf(lat, lat, lat); var hi = 0
     }
@@ -670,7 +672,7 @@ class RoadView(ctx: Context) : View(ctx) {
         for (l in list) {
             val st = objs.getOrPut(l.id) { ObjSt(l.gapM.toFloat(), l.latM.toFloat(), l.widthM.toFloat(), l.cls, l.brake) }
             st.gh[st.hi] = l.gapM.toFloat(); st.lh[st.hi] = l.latM.toFloat(); st.hi = (st.hi + 1) % 3      // the median of the last 3 readings drops one-frame jumps
-            st.gap = med3(st.gh[0], st.gh[1], st.gh[2]); st.lat = med3(st.lh[0], st.lh[1], st.lh[2]); st.w = l.widthM.toFloat(); st.cls = l.cls; st.brake = l.brake; st.on = true
+            st.gap = med3(st.gh[0], st.gh[1], st.gh[2]); st.lat = med3(st.lh[0], st.lh[1], st.lh[2]); st.w = l.widthM.toFloat(); st.cls = l.cls; st.brake = l.brake; st.onc = l.oncoming; st.on = true
         }
         if (objs.isNotEmpty()) overlay?.postInvalidateOnAnimation()
     }
@@ -715,7 +717,7 @@ class RoadView(ctx: Context) : View(ctx) {
         val ends = Math.min(((45f - gap) / 10f).coerceIn(0f, 1f), ((gap + 6f) / 1.5f).coerceIn(0f, 1f))
         // like the lead car: from behind while driving, from above when parked or stopped behind a car
         val a0 = (o.alpha * ends * 0.85f * 255f).toInt().coerceIn(0, 255)
-        if (a0 > 2) drawObj(c, x, y, wU, o.cls, o.brake, a0, tiltNow * (1f - par), null)
+        if (a0 > 2) drawObj(c, x, y, wU, o.cls, o.brake, a0, tiltNow * (1f - par), null, o.onc && showOncoming())
     }
 
     /** gap = metres ahead of the front bumper, lat = metres to the right of our centre line, w = width in metres (0 = unknown), cls = the car's object class. */
@@ -782,7 +784,7 @@ class RoadView(ctx: Context) : View(ctx) {
     }
 
     /** One vehicle (or bike, or person) from behind, standing with its rear edge on (x, y); fades from top-down to the rear view with [tilt]. */
-    private fun drawObj(c: Canvas, x: Float, y: Float, wU: Float, cls: Int, brake: Boolean, a0: Int, tilt: Float, label: String?) {
+    private fun drawObj(c: Canvas, x: Float, y: Float, wU: Float, cls: Int, brake: Boolean, a0: Int, tilt: Float, label: String?, oncoming: Boolean = false) {
         val truck = cls == 1 || cls == 8
         val small = cls in 2..5
         val hU = wU * (if (truck) 0.95f else if (small) 1.3f else 0.6f)
@@ -866,6 +868,18 @@ class RoadView(ctx: Context) : View(ctx) {
                     seasonHatTop(c, x, y - len * (if (truck) 0.42f else 0.5f), wU * 0.2f, aTop)
                 }
             }
+        }
+        if (oncoming) {
+            // a small arrow above it pointing toward us: this one is coming at us
+            val topY = if (tilt >= 0.5f || vru) y - hU else y - wU * (if (truck) 2.8f else if (small) 2.2f else 2.4f)
+            val gapA = wU * 0.14f + (if (Seasonal.active && !vru) wU * 0.30f else 0f)
+            val aw = Math.max(wU * 0.22f, 5f); val ah = aw * 1.35f
+            val ay = topY - gapA - ah
+            lPath.reset()
+            lPath.moveTo(x - aw, ay); lPath.lineTo(x - aw * 0.45f, ay); lPath.lineTo(x - aw * 0.45f, ay + ah * 0.45f)
+            lPath.lineTo(x + aw * 0.45f, ay + ah * 0.45f); lPath.lineTo(x + aw * 0.45f, ay); lPath.lineTo(x + aw, ay)
+            lPath.lineTo(x, ay + ah); lPath.close()
+            lp.shader = null; lp.style = Paint.Style.FILL; lp.color = Color.argb(a0, 255, 176, 32); c.drawPath(lPath, lp)
         }
         // distance under it
         lp.color = Color.argb((a0 * 0.85f).toInt(), 255, 255, 255)

@@ -24,6 +24,7 @@ data class LeadCar(
     val id: Int, val gapM: Double, val latM: Double, val widthM: Double, val cls: Int, val brake: Boolean,
     val src: Int,                     // how it was picked: 2 = the car's own leading-vehicle ID (0x353), 1 = the cruise-control target (0x31C), 0 = nearest car in our lane
     val rawX: Double, val rawY: Double,   // as decoded, before the calibration (for the log)
+    val oncoming: Boolean = false,    // worked out by the app: the object is coming toward us (its own speed along the road is toward us), not reported by the car
 )
 
 /** Latest decoded values. null = not received yet, or the car marks it invalid. */
@@ -361,7 +362,8 @@ class PulseCan(
     private var lastHatchLog = ""
 
     // the ADAS object list: 8 slots, one per message (Oceanfront view's OBJECT_MSGS). Only the reader thread touches these.
-    private class AdasObj { var id = 0; var gx = 0.0; var gy = 0.0; var w = 0.0; var cls = 6; var brake = false; var conf = false; var at = 0L; var rawX = 0.0; var rawY = 0.0 }
+    private class AdasObj { var id = 0; var gx = 0.0; var gy = 0.0; var w = 0.0; var cls = 6; var brake = false; var conf = false; var at = 0L; var rawX = 0.0; var rawY = 0.0
+        val ht = LongArray(12); val hx = DoubleArray(12); var hn = 0; var hi = 0; var onc = false; var oncN = 0; var offN = 0 }
     private val adasObjs = Array(8) { AdasObj() }
     private val adasSlot = mapOf(0x33B to 0, 0x34B to 1, 0x32D to 2, 0x33D to 3, 0x34D to 4, 0x32F to 5, 0x33F to 6, 0x34F to 7)
     private var lanePubAt = 0L
@@ -378,7 +380,7 @@ class PulseCan(
     private var adasPubAt = 0L
 
     private fun pickLead(now: Long): LeadCar? {
-        fun mk(o: AdasObj, src: Int) = LeadCar(o.id, o.gx, o.gy, o.w, o.cls, o.brake, src, o.rawX, o.rawY)
+        fun mk(o: AdasObj, src: Int) = LeadCar(o.id, o.gx, o.gy, o.w, o.cls, o.brake, src, o.rawX, o.rawY, o.onc)
         val live = adasObjs.filter { it.id != 0 && now - it.at < 600 }
         if (adasLeadId != 0 && now - adasLeadAt < 800) live.firstOrNull { it.id == adasLeadId }?.let { return mk(it, 2) }
         if (adasAccId != 0 && now - adasAccAt < 800) live.firstOrNull { it.id == adasAccId }?.let { return mk(it, 1) }
@@ -966,6 +968,7 @@ class PulseCan(
         if (oslot != null) {
             val now = System.currentTimeMillis()
             val o = adasObjs[oslot]
+            if (b[0] != o.id) { o.hn = 0; o.hi = 0; o.onc = false; o.oncN = 0; o.offN = 0 }
             o.id = b[0]
             if (o.id == 0) o.at = 0L else {
                 val ln = b[1] * 0.2; val lt = b[2] * 0.2
@@ -974,6 +977,17 @@ class PulseCan(
                 o.gx = o.rawX / 0.80 - 3.7; o.gy = o.rawY / 1.35             // the Oceanfront view's measured calibration
                 o.w = (b[3] and 0x3F) * 0.1; o.conf = ((b[3] shr 7) and 1) == 1
                 o.cls = b[7] and 15; o.brake = ((b[7] shr 4) and 1) == 1; o.at = now
+                // oncoming: the object's own speed along the road, from how fast its distance changes against our speed (over about a second)
+                o.ht[o.hi] = now; o.hx[o.hi] = o.gx; o.hi = (o.hi + 1) % o.ht.size; if (o.hn < o.ht.size) o.hn++
+                var oldT = 0L; var oldX = 0.0
+                for (q in 0 until o.hn) { val age = now - o.ht[q]; if (age in 700..1500 && age > now - oldT) { oldT = o.ht[q]; oldX = o.hx[q] } }
+                if (oldT != 0L && o.gx > 3.0 && o.cls != 6) {
+                    val dt = (now - oldT) / 1000.0
+                    val ego = (s.speedKmh ?: 0.0) / 3.6
+                    val vObj = ego + (o.gx - oldX) / dt            // metres a second along our direction; below zero = toward us
+                    if (vObj < -3.0) { o.oncN++; o.offN = 0; if (o.oncN >= 4) o.onc = true }
+                    else if (vObj > -1.0) { o.offN++; o.oncN = 0; if (o.offN >= 4) o.onc = false }
+                }
             }
             if (now - adasPubAt < 100) return null
             adasPubAt = now
@@ -981,7 +995,7 @@ class PulseCan(
             val others = adasObjs.filter {
                 it.id != 0 && now - it.at < 600 && it.id != (lead?.id ?: -1) && it.conf && it.cls != 6 && it.gx in -6.0..45.0 && Math.abs(it.gy) <= 10.0 &&
                     (Math.abs(it.gy) >= 1.6 || it.gx < 0.0)       // beside, behind, or ahead in another lane; the car in our own lane is the lead
-            }.map { LeadCar(it.id, it.gx, it.gy, it.w, it.cls, it.brake, 3, it.rawX, it.rawY) }
+            }.map { LeadCar(it.id, it.gx, it.gy, it.w, it.cls, it.brake, 3, it.rawX, it.rawY, it.onc) }
             return s.copy(lead = lead, others = others, leadAt = now)
         }
         // 0x210 ADAS_0x210 (IBUS2, 50 ms): ego-lane traffic light colour (byte 1 low nibble) and light shape (byte 1 bits 6-4);

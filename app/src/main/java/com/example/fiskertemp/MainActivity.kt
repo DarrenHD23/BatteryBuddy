@@ -1378,6 +1378,10 @@ class MainActivity : Activity() {
             setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("onlyLead", on).apply() }
         }, 4)
         box.add(CheckBox(this).apply {
+            text = "Show an arrow above cars and objects that are coming toward you (oncoming traffic, worked out from how fast they close in; an estimate)"; isChecked = prefs().getBoolean("showOncoming", true)
+            setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("showOncoming", on).apply() }
+        }, 4)
+        box.add(CheckBox(this).apply {
             text = "Show the blind-spot warnings (and the door-opening traffic warnings) on the car"; isChecked = prefs().getBoolean("showBsd", true)
             setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("showBsd", on).apply() }
         }, 4)
@@ -4330,7 +4334,7 @@ class MainActivity : Activity() {
         val f = FrameLayout(this)
         f.visibility = View.GONE
         f.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Skins.look.bgTop, Skins.look.bgBottom))
-        roadView = RoadView(this).apply { visibility = View.GONE; onCurve = { b -> car3d?.setSteer(b) }; extraScale = { road3Scale() }; softNarrow = { curLayout() == 3 }; unmoved = { unmovedCarWin() } }        // Layout 2: the road, behind everything
+        roadView = RoadView(this).apply { visibility = View.GONE; onCurve = { b -> car3d?.setSteer(b) }; extraScale = { road3Scale() }; softNarrow = { curLayout() == 3 }; showOncoming = { prefs().getBoolean("showOncoming", true) }; unmoved = { unmovedCarWin() } }        // Layout 2: the road, behind everything
         f.addView(roadView, FrameLayout.LayoutParams(-1, -1))
         val blue = Color.parseColor("#1E90FF")
         val violet = Color.parseColor("#8E5CFF")
