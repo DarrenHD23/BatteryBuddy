@@ -874,10 +874,15 @@ class MainActivity : Activity() {
         paintEdges()
     }
 
+    override fun onMultiWindowModeChanged(isInMultiWindowMode: Boolean, newConfig: android.content.res.Configuration) {
+        super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig)
+        paintEdges()
+    }
+
     /** Whatever shows around or behind the app's own screens is dark (or light in day mode), never white. */
     private fun paintEdges() {
         if (!::edgeBox.isInitialized) return
-        val col = if (dashShown) (if (dashDay) Color.parseColor("#E6ECF4") else Color.parseColor("#0B0F1A")) else THEMES[themeIndex].bottom
+        val col = if (isInMultiWindowMode) Color.BLACK else if (dashShown) (if (dashDay) Color.parseColor("#E6ECF4") else Color.parseColor("#0B0F1A")) else THEMES[themeIndex].bottom
         edgeBox.setBackgroundColor(col)
         window.setBackgroundDrawable(ColorDrawable(col))
     }
@@ -2572,13 +2577,13 @@ class MainActivity : Activity() {
             if (duckFrom >= 0) {
                 // the volume was changed by hand while the door is open: leave it alone from now on (until the doors have closed)
                 val now2 = try { am.getStreamVolume(st) } catch (e: Exception) { duckLevel }
-                if (Math.abs(now2 - duckLevel) > 0) { EventLog.add("Door open: volume changed by hand ($duckLevel -> $now2), no more lowering"); duckFrom = -1; duckManual = true; prefs().edit().remove("duckFrom").remove("duckLevel").apply() }
+                if (Math.abs(now2 - duckLevel) > 0) { duckFrom = -1; duckManual = true; prefs().edit().remove("duckFrom").remove("duckLevel").apply() }
             }
             if (duckFrom < 0 && !duckManual) {
                 val cur = am.getStreamVolume(st)
                 if (cur <= 1) return
                 duckFrom = cur; duckLevel = (cur / 4).coerceAtLeast(1)
-                try { am.setStreamVolume(st, duckLevel, 0); prefs().edit().putInt("duckFrom", cur).putInt("duckLevel", duckLevel).apply(); EventLog.add("Door open: music volume $cur -> $duckLevel") } catch (e: Exception) { duckFrom = -1 }
+                try { am.setStreamVolume(st, duckLevel, 0); prefs().edit().putInt("duckFrom", cur).putInt("duckLevel", duckLevel).apply() } catch (e: Exception) { duckFrom = -1 }
             }
         } else if (duckFrom >= 0) {
             if (duckClosedAt == 0L) duckClosedAt = now
@@ -2586,9 +2591,9 @@ class MainActivity : Activity() {
                 try {
                     val cur = am.getStreamVolume(st)
                     // put it back unless it was turned up on purpose meanwhile (the head unit may report a step either side of what was set)
-                    if (cur <= duckLevel + 1) { am.setStreamVolume(st, duckFrom, 0); EventLog.add("Doors closed: music volume back to $duckFrom (was $cur)") }
-                    else EventLog.add("Doors closed: music volume is $cur, left as it is (was lowered from $duckFrom)")
-                } catch (e: Exception) { EventLog.add("Doors closed: could not restore the music volume") }
+                    if (cur <= duckLevel + 1) { am.setStreamVolume(st, duckFrom, 0) }
+                   
+                } catch (e: Exception) {}
                 prefs().edit().remove("duckFrom").remove("duckLevel").apply()
                 duckFrom = -1; duckClosedAt = 0L
             }
@@ -2598,7 +2603,7 @@ class MainActivity : Activity() {
             val from = prefs().getInt("duckFrom", -1); val lvl = prefs().getInt("duckLevel", -1)
             try {
                 val cur = am.getStreamVolume(st)
-                if (from > 0 && cur <= lvl + 1) { am.setStreamVolume(st, from, 0); EventLog.add("Music volume put back to $from after a restart (was $cur)") }
+                if (from > 0 && cur <= lvl + 1) { am.setStreamVolume(st, from, 0) }
             } catch (e: Exception) {}
             prefs().edit().remove("duckFrom").remove("duckLevel").apply()
         }
