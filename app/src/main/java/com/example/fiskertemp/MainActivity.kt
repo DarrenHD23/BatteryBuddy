@@ -2564,6 +2564,27 @@ class MainActivity : Activity() {
     private var duckLevel = -1
     private var duckClosedAt = 0L
     private var duckStartCheck = 0L
+    private var duckFadeToken = 0
+    private var duckFading = false
+    /** Moves the music volume to [to] one step at a time over about [ms] (a fade). */
+    private fun duckFade(am: android.media.AudioManager, st: Int, to: Int, ms: Long) {
+        val token = ++duckFadeToken
+        var cur = try { am.getStreamVolume(st) } catch (e: Exception) { duckFading = false; return }
+        val n = Math.abs(to - cur)
+        if (n == 0) { duckFading = false; return }
+        duckFading = true
+        val dir = if (to > cur) 1 else -1
+        val stepMs = (ms / n).coerceIn(30L, 250L)
+        val r = object : Runnable {
+            override fun run() {
+                if (token != duckFadeToken) return
+                cur += dir
+                try { am.setStreamVolume(st, cur, 0) } catch (e: Exception) { duckFading = false; return }
+                if (cur != to) ui.postDelayed(this, stepMs) else duckFading = false
+            }
+        }
+        ui.post(r)
+    }
     private var duckManual = false
     private fun doorDuck(s: CanSnapshot) {
         val now = System.currentTimeMillis()
@@ -2574,7 +2595,7 @@ class MainActivity : Activity() {
         if (!open) duckManual = false
         if (open) {
             duckClosedAt = 0L
-            if (duckFrom >= 0) {
+            if (duckFrom >= 0 && !duckFading) {
                 // the volume was changed by hand while the door is open: leave it alone from now on (until the doors have closed)
                 val now2 = try { am.getStreamVolume(st) } catch (e: Exception) { duckLevel }
                 if (Math.abs(now2 - duckLevel) > 0) { duckFrom = -1; duckManual = true; prefs().edit().remove("duckFrom").remove("duckLevel").apply() }
@@ -2582,8 +2603,8 @@ class MainActivity : Activity() {
             if (duckFrom < 0 && !duckManual) {
                 val cur = am.getStreamVolume(st)
                 if (cur <= 1) return
-                duckFrom = cur; duckLevel = (cur / 4).coerceAtLeast(1)
-                try { am.setStreamVolume(st, duckLevel, 0); prefs().edit().putInt("duckFrom", cur).putInt("duckLevel", duckLevel).apply() } catch (e: Exception) { duckFrom = -1 }
+                duckFrom = cur; duckLevel = Math.round(cur * 0.30f).coerceAtLeast(1)       // down to 30% of where it was, faded
+                try { duckFade(am, st, duckLevel, 900L); prefs().edit().putInt("duckFrom", cur).putInt("duckLevel", duckLevel).apply() } catch (e: Exception) { duckFrom = -1 }
             }
         } else if (duckFrom >= 0) {
             if (duckClosedAt == 0L) duckClosedAt = now
@@ -2591,7 +2612,7 @@ class MainActivity : Activity() {
                 try {
                     val cur = am.getStreamVolume(st)
                     // put it back unless it was turned up on purpose meanwhile (the head unit may report a step either side of what was set)
-                    if (cur <= duckLevel + 1) { am.setStreamVolume(st, duckFrom, 0) }
+                    if (cur <= duckLevel + 1) duckFade(am, st, duckFrom, 1500L)
                    
                 } catch (e: Exception) {}
                 prefs().edit().remove("duckFrom").remove("duckLevel").apply()
@@ -2603,7 +2624,7 @@ class MainActivity : Activity() {
             val from = prefs().getInt("duckFrom", -1); val lvl = prefs().getInt("duckLevel", -1)
             try {
                 val cur = am.getStreamVolume(st)
-                if (from > 0 && cur <= lvl + 1) { am.setStreamVolume(st, from, 0) }
+                if (from > 0 && cur <= lvl + 1) duckFade(am, st, from, 1500L)
             } catch (e: Exception) {}
             prefs().edit().remove("duckFrom").remove("duckLevel").apply()
         }
