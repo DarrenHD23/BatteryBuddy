@@ -6077,18 +6077,20 @@ class MainActivity : Activity() {
     }
 
     private fun paintLowerTabs() {
-        val acc = Skins.look.accent
+        val acc = if (l4Theme() >= 0) l4Accent() else Skins.look.accent
         val pale = (0.299 * Color.red(acc) + 0.587 * Color.green(acc) + 0.114 * Color.blue(acc)) / 255.0 > 0.62
         for (i in 0 until lowerTabs.childCount) {
             // with icons showing, the selected button gets no highlight: just the icon
             val sel = i == lowerIdx && !(prefs().getBoolean("iconBtns", false) && slotPkg(i).isNotEmpty())
-            lowerTabs.getChildAt(i).background = if (sel) GradientDrawable().apply { setColor(acc); cornerRadius = dp(15).toFloat() } else null
-            (lowerTabs.getChildAt(i) as? TextView)?.setTextColor(if (sel && pale) Color.parseColor("#10151C") else Color.WHITE)
+            lowerTabs.getChildAt(i).background = if (sel) GradientDrawable().apply { setColor(acc); cornerRadius = dp(if (l4Theme() >= 0) 40 else 15).toFloat() } else null
+            (lowerTabs.getChildAt(i) as? TextView)?.setTextColor(if (sel && pale) Color.parseColor("#10151C") else if (l4Theme() == 2 && !sel) Color.parseColor("#14202E") else Color.WHITE)
         }
     }
 
+    private fun l4Accent(): Int = when (l4Theme()) { 0 -> Color.parseColor("#26C6DA"); 1 -> Color.parseColor("#FF5A3C"); else -> Color.parseColor("#1F9CF0") }
     private fun chipBg(radiusDp: Int) = GradientDrawable().apply {
         val lk = Skins.look
+        if (l4Theme() >= 0) { setColor(when (l4Theme()) { 0 -> Color.argb(40, 255, 255, 255); 1 -> Color.argb(28, 255, 255, 255); else -> Color.argb(34, 20, 40, 64) }); cornerRadius = dp(40).toFloat(); return@apply }
         if (dashDay) { setColor(Color.parseColor("#98A1AD")); setStroke(dp(1), Color.argb(150, 255, 255, 255)) }   // Day mode: lighter grey buttons
         else { setColor(lk.chip); setStroke(dp(1), lk.chipStroke) }
         cornerRadius = dp(radiusDp).toFloat()
@@ -9223,6 +9225,18 @@ class ChargeBarView(ctx: Context) : View(ctx) {
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
         val f = frac
+        if (L4.theme >= 0) {
+            // Layout 4: a flat rounded bar in the style's accent colour with the percentage in it
+            val acc = when (L4.theme) { 0 -> Color.parseColor("#26C6DA"); 1 -> Color.parseColor("#FF5A3C"); else -> Color.parseColor("#1F9CF0") }
+            val bh4 = h * 0.62f; val t4 = (h - bh4) / 2f
+            p.shader = null; p.color = if (L4.theme == 2) Color.argb(40, 20, 40, 64) else Color.argb(36, 255, 255, 255)
+            rect.set(0f, t4, w, t4 + bh4); c.drawRoundRect(rect, bh4 / 2f, bh4 / 2f, p)
+            if (f != null && f > 0f) { p.color = acc; rect.set(0f, t4, maxOf(bh4, w * f.coerceIn(0f, 1f)), t4 + bh4); c.drawRoundRect(rect, bh4 / 2f, bh4 / 2f, p) }
+            cap.textAlign = Paint.Align.CENTER; cap.letterSpacing = 0.05f; cap.textSize = bh4 * 0.55f
+            cap.color = if (L4.theme == 2) Color.parseColor("#14202E") else Color.WHITE
+            c.drawText(if (f == null) "--" else "BATTERY  ${Math.round(f.coerceIn(0f, 1f) * 100)}%", w / 2f, t4 + bh4 / 2f + cap.textSize * 0.35f, cap)
+            return
+        }
         // the bar runs the full width, so it lines up with the trip readouts above it
         val barW = w
         val bh = h * 0.76f
