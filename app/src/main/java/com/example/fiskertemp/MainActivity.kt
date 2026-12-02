@@ -2559,15 +2559,22 @@ class MainActivity : Activity() {
     private var duckLevel = -1
     private var duckClosedAt = 0L
     private var duckStartCheck = 0L
+    private var duckManual = false
     private fun doorDuck(s: CanSnapshot) {
         val now = System.currentTimeMillis()
         val bits = s.doorBits
         val open = prefs().getBoolean("duckDoors", true) && bits != null && now - s.doorAt < 3000 && (bits and 15) != 0
         val am = getSystemService(AUDIO_SERVICE) as? android.media.AudioManager ?: return
         val st = android.media.AudioManager.STREAM_MUSIC
+        if (!open) duckManual = false
         if (open) {
             duckClosedAt = 0L
-            if (duckFrom < 0) {
+            if (duckFrom >= 0) {
+                // the volume was changed by hand while the door is open: leave it alone from now on (until the doors have closed)
+                val now2 = try { am.getStreamVolume(st) } catch (e: Exception) { duckLevel }
+                if (Math.abs(now2 - duckLevel) > 0) { EventLog.add("Door open: volume changed by hand ($duckLevel -> $now2), no more lowering"); duckFrom = -1; duckManual = true; prefs().edit().remove("duckFrom").remove("duckLevel").apply() }
+            }
+            if (duckFrom < 0 && !duckManual) {
                 val cur = am.getStreamVolume(st)
                 if (cur <= 1) return
                 duckFrom = cur; duckLevel = (cur / 4).coerceAtLeast(1)
