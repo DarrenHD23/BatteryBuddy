@@ -2587,7 +2587,7 @@ class MainActivity : Activity() {
             hatchOpen = true, hatchPos = 60, hatchAt = now, doorBits = 15, doorAt = now,
             lead = car(1, 14.0, 0.0, 1, 2, true), others = listOf(car(2, 24.0, -3.6, 1, 3), car(3, 30.0, 3.6, 2, 3), car(4, 8.0, -3.6, 1, 3), car(5, 6.0, 3.6, 3, 3)), leadAt = now,
             headlights = true, beamsOn = true, highBeamOn = true,
-            hold = true, holdEsp = true,
+            hold = true, holdEsp = true, driveMode = ((now / 3000L) % 3L).toInt(),
             solarW = 300, solarAt = now,
             chg = ChgInfo(gunAc = 2, sts = 2, mode = 4, obcV = 240.0, obcA = 32.0, lamp = 2, setSoc = 80, nowSoc = 80, acMin = 95, at = now),
         )
@@ -6663,7 +6663,8 @@ class MainActivity : Activity() {
         // In Park the car keeps sending Earth: hold the last real mode (saved, so a restart keeps it) until a different mode comes through
         val dm = run {
             val raw = s.driveMode
-            if (s.gear == 1 && (raw == null || raw == 0)) prefs().getInt("lastDriveMode", -1).takeIf { it in 0..2 }
+            if (allObjects) raw      // the All Objects test cycles the modes: shown as they are, never saved as the real last mode
+            else if (s.gear == 1 && (raw == null || raw == 0)) prefs().getInt("lastDriveMode", -1).takeIf { it in 0..2 }
             else { if (raw != null && prefs().getInt("lastDriveMode", -1) != raw) prefs().edit().putInt("lastDriveMode", raw).apply(); raw }
         }
         if (dm == null) dashMode.visibility = View.INVISIBLE else {
