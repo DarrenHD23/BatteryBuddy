@@ -31,6 +31,19 @@ import kotlin.math.sin
 private fun drawCardBg(c: Canvas, p: Paint, r: RectF, rad: Float, day: Boolean, u: Float) {
     // the same look as the Trip Information card: a translucent fill and a 1.5 dp outline in the skin's accent colour
     val look = Skins.look
+    if (L4.theme >= 0) {
+        // Layout 4: frosted glass, carbon or soft white cards
+        p.shader = null; p.style = Paint.Style.FILL
+        val rr4 = RectF(r.left + 1f, r.top + 1f, r.right - 1f, r.bottom - 1f)
+        when (L4.theme) {
+            0 -> { p.color = Color.argb(120, 150, 200, 255).let { Color.argb(70, 170, 215, 255) }; c.drawRoundRect(rr4, rad, rad, p); p.style = Paint.Style.STROKE; p.strokeWidth = 1.5f * u; p.color = Color.argb(110, 190, 230, 255) }
+            1 -> { p.color = Color.argb(205, 14, 14, 17); c.drawRoundRect(rr4, rad, rad, p); p.style = Paint.Style.STROKE; p.strokeWidth = 1.5f * u; p.color = Color.argb(200, 255, 90, 30) }
+            else -> { p.color = Color.argb(215, 255, 255, 255); c.drawRoundRect(rr4, rad, rad, p); p.style = Paint.Style.STROKE; p.strokeWidth = 1.5f * u; p.color = Color.argb(110, 90, 130, 180) }
+        }
+        c.drawRoundRect(rr4, rad, rad, p)
+        p.shader = null; p.style = Paint.Style.FILL
+        return
+    }
     val accent = if (day) look.accentDay else look.accent
     p.shader = null; p.style = Paint.Style.FILL
     p.color = if (day) Color.argb(170, (Color.red(accent) * 0.4f + 255 * 0.6f).toInt(), (Color.green(accent) * 0.4f + 255 * 0.6f).toInt(), (Color.blue(accent) * 0.4f + 255 * 0.6f).toInt()) else Color.argb(100, 8, 14, 34)
@@ -1344,7 +1357,7 @@ object LayoutThumbs {
             p.style = Paint.Style.FILL
         }
         val W = w.toFloat(); val H = h.toFloat()
-        if (id == 3) {
+        if (id == 3 || id == 4) {
             arc(W * 0.27f, H * 0.42f, H * 0.33f, false)
             p.color = Color.parseColor("#2A3446"); c.drawRoundRect(RectF(W * 0.72f, H * 0.10f, W * 0.82f, H * 0.38f), 14f, 14f, p)
             p.color = Color.parseColor("#C8161E"); c.drawRect(W * 0.73f, H * 0.34f, W * 0.81f, H * 0.35f, p)
@@ -1371,6 +1384,7 @@ object LayoutThumbs {
             box(W * 0.37f, H * 0.66f, W * 0.63f, H * 0.74f, 90)
             box(W * 0.04f, H * 0.82f, W * 0.96f, H * 0.95f, 50)
         }
+        if (id == 4) { p.style = Paint.Style.FILL; p.color = Color.argb(60, 255, 90, 30); c.drawRoundRect(RectF(W * 0.03f, H * 0.04f, W * 0.52f, H * 0.14f), 14f, 14f, p); p.color = Color.argb(60, 90, 200, 255); c.drawRoundRect(RectF(W * 0.52f, H * 0.04f, W * 0.97f, H * 0.14f), 14f, 14f, p) }
         return bmp
     }
 }
