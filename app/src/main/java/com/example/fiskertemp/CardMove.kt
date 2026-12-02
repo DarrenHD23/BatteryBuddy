@@ -24,9 +24,12 @@ class CardGripOverlay(ctx: Context, private val provider: () -> List<Info>) : Vi
     var gridStep = 0f
     /** Extra drawing on top (the trash can and its Undo button). */
     var extraDraw: ((Canvas) -> Unit)? = null
+    /** Set while the magnifier draws the dashboard into its lens, so this overlay is not drawn inside itself. */
+    @JvmField var suppress = false
     init { isClickable = false; isFocusable = false; setWillNotDraw(false) }
 
     override fun onDraw(c: Canvas) {
+        if (suppress) return
         val gb = gridProvider?.invoke()
         if (gb != null && gridStep > 4f) {
             p.style = Paint.Style.STROKE; p.strokeWidth = 1f; p.pathEffect = null; p.color = Color.argb(46, 255, 255, 255)
