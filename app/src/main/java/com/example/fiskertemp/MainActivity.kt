@@ -1091,6 +1091,35 @@ class MainActivity : Activity() {
         if (::carView.isInitialized) carView.paintIdx = i
     }
 
+    /** Layout 3 gauge: a picker with a live preview of each 3D look. */
+    private fun chooseGauge3d() {
+        val names = listOf("Flat (no 3D effect)", "Raised metal bezel", "Glass dome", "Recessed dial, raised centre", "Floating layers")
+        val cur = prefs().getInt("gauge3d", 0)
+        val grid = android.widget.GridLayout(this).apply { columnCount = 2; setPadding(dp(8), dp(8), dp(8), dp(8)) }
+        var dlg: AlertDialog? = null
+        for (i in names.indices) {
+            val cell = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(dp(6), dp(6), dp(6), dp(10))
+                background = GradientDrawable().apply { cornerRadius = dp(10).toFloat(); setColor(if (i == cur) Color.parseColor("#2B4A6B") else Color.parseColor("#14202E")) }
+            }
+            val g = ArcGaugeView(this, false, 0.2f) { t -> Color.WHITE }.apply {
+                combo = true; style3d = i; kwNow = 85f; speedNow = 62f; kwText = "85"; valueText = "62"; unit = "km/h"; climText = "0.4 kW"; showKwStatic(85f)
+                isClickable = false
+            }
+            cell.addView(g, LinearLayout.LayoutParams(dp(150), dp(150)))
+            cell.addView(TextView(this).apply { text = names[i]; textSize = 13f; setTextColor(Color.WHITE); gravity = Gravity.CENTER }, LinearLayout.LayoutParams(dp(150), -2))
+            cell.setOnClickListener {
+                prefs().edit().putInt("gauge3d", i).apply()
+                if (::dashSpeedGauge.isInitialized) { dashSpeedGauge.style3d = i; dashSpeedGauge.invalidate() }
+                dlg?.dismiss()
+            }
+            val lp = android.widget.GridLayout.LayoutParams().apply { setMargins(dp(4), dp(4), dp(4), dp(4)) }
+            grid.addView(cell, lp)
+        }
+        val sv = ScrollView(this).apply { addView(grid) }
+        dlg = darkDialog().setTitle("Gauge 3D effect").setView(sv).setNegativeButton("Cancel", null).show()
+    }
+
     private fun darkDialog() = AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
 
     /** Dark background, light title / message, readable buttons: set explicitly so no theme can leave black text. */
@@ -1498,6 +1527,10 @@ class MainActivity : Activity() {
             text = "Gauge: speed on the ring, kW in the middle (swap)"; isChecked = prefs().getBoolean("swapGauge3", false)
             setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("swapGauge3", on).apply(); if (::dashSpeedGauge.isInitialized) { dashSpeedGauge.swap = on; dashSpeedGauge.invalidate() } }
         }, 4)
+        box.add(Button(this).apply {
+            text = "Gauge 3D effect\u2026"; isAllCaps = false
+            setOnClickListener { chooseGauge3d() }
+        }, 8)
         box.add(CheckBox(this).apply {
             text = "Show the gauge"; isChecked = !prefs().getBoolean("hideGauge3", false)
             setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("hideGauge3", !on).apply(); relayout() }
@@ -6535,7 +6568,7 @@ class MainActivity : Activity() {
         val kw = s.packKw?.let { it * (if (prefs().getBoolean("flipPower", false)) -1 else 1) }
         dashSpeedGauge.kwNow = kw?.toFloat()
         dashSpeedGauge.kwText = kw?.let { String.format("%.0f", it) } ?: "--"
-        dashSpeedGauge.swap = prefs().getBoolean("swapGauge3", false); dashSpeedGauge.speedNow = spd?.toFloat()
+        dashSpeedGauge.swap = prefs().getBoolean("swapGauge3", false); dashSpeedGauge.style3d = prefs().getInt("gauge3d", 0); dashSpeedGauge.speedNow = spd?.toFloat()
         dashSpeedGauge.climText = s.climateKw?.let { String.format("%.1f kW", it) } ?: "--"
         dashPowerGauge.valueText = kw?.let { String.format("%.1f", it) } ?: "--"
         if (::adasPwrNum.isInitialized) { adasPwrNum.text = dashPowerGauge.valueText; adasPwrTitle.text = "POWER  kW" }
@@ -7836,6 +7869,14 @@ class ArcGaugeView(ctx: Context, var mirrored: Boolean, private val zeroFrac: Fl
     var climText = "--"
     /** Layout 3 option: speed on the ring, kW in the middle. */
     var swap = false
+    /** Layout 3 gauge look: 0 flat, 1 raised metal bezel, 2 glass dome, 3 recessed dial with a raised centre, 4 floating layers. */
+    var style3d = 0
+    fun showKwStatic(v: Float) { kwShown = v; kwLastMs = 0L }
+    private fun shadowDisc(c: Canvas, cx: Float, cy: Float, r: Float, a: Int) {
+        val pp = cp; pp.style = Paint.Style.FILL
+        pp.shader = android.graphics.RadialGradient(cx, cy, r * 1.15f, intArrayOf(Color.argb(a, 0, 0, 0), Color.argb(a, 0, 0, 0), Color.argb(0, 0, 0, 0)), floatArrayOf(0f, 0.78f, 1f), android.graphics.Shader.TileMode.CLAMP)
+        c.drawCircle(cx, cy, r * 1.15f, pp); pp.shader = null
+    }
     var speedNow: Float? = null
     private var kwShown = 0f
     private var kwLastMs = 0L
@@ -7875,6 +7916,33 @@ class ArcGaugeView(ctx: Context, var mirrored: Boolean, private val zeroFrac: Fl
         val ink = if (day) Color.parseColor("#14202E") else Color.parseColor("#F2F6FB")
         val p = cp
         p.shader = null; p.style = Paint.Style.FILL; p.strokeCap = Paint.Cap.BUTT; p.pathEffect = null
+        val sty = style3d
+        if (sty == 1) {
+            // raised metal bezel round a sunken dial
+            shadowDisc(c, 320f, 324f, 300f, 140)
+            p.style = Paint.Style.FILL
+            p.shader = android.graphics.LinearGradient(80f, 20f, 560f, 620f, intArrayOf(Color.rgb(241, 245, 250), Color.rgb(141, 154, 170), Color.rgb(47, 58, 71), Color.rgb(158, 171, 185), Color.rgb(223, 230, 238)), floatArrayOf(0f, 0.28f, 0.52f, 0.78f, 1f), android.graphics.Shader.TileMode.CLAMP)
+            c.drawCircle(320f, 320f, 316f, p)
+            p.shader = android.graphics.LinearGradient(560f, 620f, 80f, 20f, intArrayOf(Color.rgb(207, 216, 226), Color.rgb(38, 50, 63), Color.rgb(135, 148, 163)), floatArrayOf(0f, 0.5f, 1f), android.graphics.Shader.TileMode.CLAMP)
+            c.drawCircle(320f, 320f, 296f, p)
+            p.shader = android.graphics.RadialGradient(320f, 320f, 288f, intArrayOf(Color.rgb(10, 28, 48), Color.rgb(10, 28, 48), Color.rgb(2, 6, 12)), floatArrayOf(0f, 0.8f, 1f), android.graphics.Shader.TileMode.CLAMP)
+            c.drawCircle(320f, 320f, 288f, p); p.shader = null
+            p.style = Paint.Style.STROKE; p.strokeWidth = 6f; p.color = Color.argb(178, 0, 0, 0); c.drawCircle(320f, 320f, 288f, p)
+            p.strokeWidth = 1.5f; p.color = Color.argb(153, 255, 255, 255); c.drawCircle(320f, 320f, 316f, p)
+            p.style = Paint.Style.FILL
+        } else if (sty == 3) {
+            // a deep well with a raised centre
+            p.style = Paint.Style.FILL
+            p.shader = android.graphics.LinearGradient(80f, 20f, 560f, 620f, intArrayOf(Color.rgb(1, 4, 9), Color.rgb(11, 22, 38), Color.rgb(58, 80, 104)), floatArrayOf(0f, 0.5f, 1f), android.graphics.Shader.TileMode.CLAMP)
+            c.drawCircle(320f, 320f, 316f, p); p.shader = null
+            p.color = Color.rgb(7, 18, 31); c.drawCircle(320f, 320f, 304f, p)
+            p.style = Paint.Style.STROKE; p.color = Color.argb(110, 0, 0, 0)
+            p.strokeWidth = 22f; c.drawCircle(320f, 320f, 298f, p)
+            p.strokeWidth = 12f; p.color = Color.argb(150, 0, 0, 0); c.drawCircle(320f, 320f, 301f, p)
+            p.style = Paint.Style.FILL
+        }
+        val dialS = if (sty == 1) 0.9f else if (sty == 3) 0.97f else 1f
+        c.save(); c.translate(320f, 320f); c.scale(dialS, dialS); c.translate(-320f, -320f)
         // soft glow behind the dial
         p.shader = android.graphics.RadialGradient(320f, 320f, 300f, intArrayOf(Color.argb(if (have) 56 else 0, Color.red(glow), Color.green(glow), Color.blue(glow)), Color.argb(if (have) 56 else 0, Color.red(glow), Color.green(glow), Color.blue(glow)), Color.argb(0, Color.red(glow), Color.green(glow), Color.blue(glow))), floatArrayOf(0f, 0.45f, 1f), android.graphics.Shader.TileMode.CLAMP)
         c.drawCircle(320f, 320f, 300f, p)
@@ -7914,6 +7982,17 @@ class ArcGaugeView(ctx: Context, var mirrored: Boolean, private val zeroFrac: Fl
                 c.drawArc(rim, d1 - 90f, d2 - d1, false, p)
                 k = k2
             }
+        }
+        if (sty == 4 && have) {
+            // the sweep glows like a lit tube
+            val lo = if (kw >= 0f) 0f else kw; val hi = if (kw >= 0f) kw else 0f
+            val rimG = RectF(320f - 244f, 320f - 244f, 320f + 244f, 320f + 244f)
+            p.style = Paint.Style.STROKE; p.strokeCap = Paint.Cap.BUTT
+            for ((w, a) in listOf(38f to 22, 28f to 40, 20f to 62)) {
+                p.strokeWidth = w; p.color = Color.argb(a, Color.red(glow), Color.green(glow), Color.blue(glow))
+                c.drawArc(rimG, ang(lo) - 90f, ang(hi) - ang(lo), false, p)
+            }
+            p.style = Paint.Style.FILL
         }
         // ticks and numbers
         p.style = Paint.Style.STROKE; p.strokeCap = Paint.Cap.ROUND
@@ -7961,6 +8040,8 @@ class ArcGaugeView(ctx: Context, var mirrored: Boolean, private val zeroFrac: Fl
             p.color = Color.argb(230, 255, 255, 255); c.drawRoundRect(RectF(318.2f, 70f, 320.4f, 164f), 1.1f, 1.1f, p)
             c.restore()
         }
+        if (sty == 3) shadowDisc(c, 320f, 336f, 150f, 178)
+        else if (sty == 4) shadowDisc(c, 320f, 346f, 150f, 190)
         // the disc in the middle
         p.style = Paint.Style.FILL
         p.shader = android.graphics.RadialGradient(320f, 300f, 160f, if (day) intArrayOf(Color.parseColor("#F4F8FD"), Color.parseColor("#D8E3F0")) else intArrayOf(Color.parseColor("#0D3A66"), Color.parseColor("#071F38")), floatArrayOf(0f, 1f), android.graphics.Shader.TileMode.CLAMP)
@@ -7990,6 +8071,33 @@ class ArcGaugeView(ctx: Context, var mirrored: Boolean, private val zeroFrac: Fl
         p.textSize = 19f; p.letterSpacing = 0.08f; p.color = if (day) Color.argb(170, 20, 32, 46) else Color.argb(190, 207, 232, 255)
         c.drawText("CLIMATE  $climText", 320f, 620f, p)
         p.letterSpacing = 0f
+        if (sty == 3) {
+            p.style = Paint.Style.STROKE; p.strokeWidth = 5f
+            p.shader = android.graphics.LinearGradient(0f, 171f, 0f, 469f, intArrayOf(Color.argb(140, 255, 255, 255), Color.argb(0, 255, 255, 255), Color.argb(128, 0, 0, 0)), floatArrayOf(0f, 0.5f, 1f), android.graphics.Shader.TileMode.CLAMP)
+            c.drawCircle(320f, 320f, 149f, p); p.shader = null
+        } else if (sty == 4) {
+            p.style = Paint.Style.STROKE; p.strokeWidth = 3f; p.strokeCap = Paint.Cap.ROUND; p.color = Color.argb(140, 255, 255, 255)
+            c.drawArc(RectF(170f, 170f, 470f, 470f), -152.4f, 124.8f, false, p)
+        }
+        c.restore()      // the dial's own scale
+        if (sty == 2) {
+            // glass dome over everything: a darker edge, a soft highlight, a reflection across the top and a bright rim
+            c.save()
+            val clip = android.graphics.Path().apply { addCircle(320f, 320f, 300f, android.graphics.Path.Direction.CW) }
+            c.clipPath(clip)
+            p.style = Paint.Style.FILL
+            p.shader = android.graphics.RadialGradient(320f, 320f, 300f, intArrayOf(Color.argb(0, 0, 0, 0), Color.argb(0, 0, 0, 0), Color.argb(128, 0, 0, 0)), floatArrayOf(0f, 0.7f, 1f), android.graphics.Shader.TileMode.CLAMP)
+            c.drawCircle(320f, 320f, 300f, p)
+            p.shader = android.graphics.RadialGradient(236f, 200f, 360f, intArrayOf(Color.argb(51, 255, 255, 255), Color.argb(0, 255, 255, 255)), floatArrayOf(0f, 1f), android.graphics.Shader.TileMode.CLAMP)
+            c.drawCircle(320f, 320f, 300f, p)
+            p.shader = android.graphics.LinearGradient(0f, 45f, 0f, 255f, Color.argb(82, 255, 255, 255), Color.argb(0, 255, 255, 255), android.graphics.Shader.TileMode.CLAMP)
+            c.drawOval(RectF(105f, 45f, 535f, 255f), p); p.shader = null
+            c.restore()
+            p.style = Paint.Style.STROKE; p.strokeWidth = 3f
+            p.shader = android.graphics.LinearGradient(0f, 20f, 0f, 620f, intArrayOf(Color.argb(140, 255, 255, 255), Color.argb(0, 255, 255, 255), Color.argb(128, 0, 0, 0)), floatArrayOf(0f, 0.5f, 1f), android.graphics.Shader.TileMode.CLAMP)
+            c.drawCircle(320f, 320f, 299f, p); p.shader = null
+        }
+        p.style = Paint.Style.FILL
         c.restore()
     }
 
