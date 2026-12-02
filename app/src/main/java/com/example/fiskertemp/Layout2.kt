@@ -34,7 +34,7 @@ private fun drawCardBg(c: Canvas, p: Paint, r: RectF, rad: Float, day: Boolean, 
     if (L4.theme >= 0) {
         // Layout 4: frosted glass, carbon or soft white cards
         p.shader = null; p.style = Paint.Style.FILL
-        val rr4 = RectF(r.left + 1f, r.top + 1f, r.right - 1f, r.bottom - 1f)
+        val rr4 = RectF(r.left + 1f, r.top + 1f, r.right - 1f, r.bottom - 1f); val rad = rad * 1.25f
         when (L4.theme) {
             0 -> { p.color = Color.argb(120, 150, 200, 255).let { Color.argb(70, 170, 215, 255) }; c.drawRoundRect(rr4, rad, rad, p); p.style = Paint.Style.STROKE; p.strokeWidth = 1.5f * u; p.color = Color.argb(110, 190, 230, 255) }
             1 -> { p.color = Color.argb(205, 14, 14, 17); c.drawRoundRect(rr4, rad, rad, p); p.style = Paint.Style.STROKE; p.strokeWidth = 1.5f * u; p.color = Color.argb(200, 255, 90, 30) }
@@ -990,7 +990,8 @@ class RoadView(ctx: Context) : View(ctx) {
         for (i in 0..steps) { val y = yTop + (hh - yTop) * i / steps; val sv = soft(Math.max(smin + y * (1f - smin) / hh, sTop)).let { val w0 = it + (adasW(y) - it) * adasE; w0 + (1f - w0) * par }; val x = cx - half * sv + sh(y); if (i == 0) path.moveTo(x, y) else path.lineTo(x, y) }
         for (i in steps downTo 0) { val y = yTop + (hh - yTop) * i / steps; val sv = soft(Math.max(smin + y * (1f - smin) / hh, sTop)).let { val w0 = it + (adasW(y) - it) * adasE; w0 + (1f - w0) * par }; path.lineTo(cx + half * sv + sh(y), y) }
         path.close()
-        p.shader = LinearGradient(0f, yTop, 0f, 0f, Color.argb(20, 200, 206, 216), Color.argb(48, 200, 206, 216), Shader.TileMode.CLAMP)
+        val rc = when (L4.theme) { 0 -> intArrayOf(159, 216, 255); 1 -> intArrayOf(255, 122, 89); 2 -> intArrayOf(91, 122, 153); else -> null }
+        p.shader = if (rc != null) LinearGradient(0f, yTop, 0f, 0f, Color.argb(0, rc[0], rc[1], rc[2]), Color.argb(if (L4.theme == 2) 120 else 100, rc[0], rc[1], rc[2]), Shader.TileMode.CLAMP) else LinearGradient(0f, yTop, 0f, 0f, Color.argb(20, 200, 206, 216), Color.argb(48, 200, 206, 216), Shader.TileMode.CLAMP)
         p.color = Color.WHITE
         p.alpha = (255 * roadA).toInt()
         if (roadA > 0.01f) c.drawPath(path, p)

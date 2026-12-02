@@ -4877,7 +4877,7 @@ class MainActivity : Activity() {
             2 -> intArrayOf(Color.parseColor("#EAF3FC"), Color.parseColor("#C9DDF0"))
             else -> null
         }
-        dashRoot.background = if (l4g != null) (bgDrawable(Color.argb(if (day) 125 else 120, if (day) 255 else 0, if (day) 255 else 0, if (day) 255 else 0), dashRoot) ?: GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, l4g)) else if (day)
+        dashRoot.background = if (l4g != null) (bgDrawable(Color.argb(if (day) 125 else 120, if (day) 255 else 0, if (day) 255 else 0, if (day) 255 else 0), dashRoot) ?: L4Bg(l4Theme())) else if (day)
             bgDrawable(Color.argb(125, 255, 255, 255), dashRoot) ?: GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.parseColor("#FFFFFF"), Color.parseColor("#E6ECF4")))
         else bgDrawable(Color.argb(120, 0, 0, 0), dashRoot) ?: GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Skins.look.bgTop, Skins.look.bgBottom))
         dashSpeedGauge.day = day; dashPowerGauge.day = day; dashStrip.day = day; dashStrip.invalidate()
@@ -8133,6 +8133,13 @@ class ArcGaugeView(ctx: Context, var mirrored: Boolean, private val zeroFrac: Fl
         p.textSize = 19f; p.letterSpacing = 0.08f; p.color = if (day) Color.argb(170, 20, 32, 46) else Color.argb(190, 207, 232, 255)
         c.drawText("CLIMATE  $climText", 320f, 620f, p)
         p.letterSpacing = 0f
+        if (sty == 5 || sty == 6) {
+            // a soft gloss across the top of the glass
+            c.save(); val gp = android.graphics.Path(); gp.addCircle(320f, 320f, 296f, android.graphics.Path.Direction.CW); c.clipPath(gp)
+            p.style = Paint.Style.FILL; p.shader = android.graphics.LinearGradient(0f, 30f, 0f, 250f, Color.argb(if (sty == 6) 56 else 40, 255, 255, 255), Color.argb(0, 255, 255, 255), android.graphics.Shader.TileMode.CLAMP)
+            c.drawOval(RectF(90f, 30f, 550f, 250f), p); p.shader = null
+            c.restore()
+        }
         if (sty == 3) {
             p.style = Paint.Style.STROKE; p.strokeWidth = 5f
             p.shader = android.graphics.LinearGradient(0f, 171f, 0f, 469f, intArrayOf(Color.argb(140, 255, 255, 255), Color.argb(0, 255, 255, 255), Color.argb(128, 0, 0, 0)), floatArrayOf(0f, 0.5f, 1f), android.graphics.Shader.TileMode.CLAMP)
