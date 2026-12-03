@@ -2936,6 +2936,7 @@ class MainActivity : Activity() {
     private val cardLpRun = Runnable { cardStartDrag() }
     /** The card that was held and let go without moving: it stays selected (outline, grip and close button shown) until it is moved or resized, or the screen is tapped elsewhere. */
     private var cardSel: View? = null
+        set(v) { field = v; if (::mediaCard.isInitialized) mediaCard.cardSelected = (v === mediaCard) }
     private val cardRaised = ArrayList<View>()
     private var swPager: PagerCardView? = null; private var swIdx = 0; private var swX = 0f; private var swY = 0f
     private var cardSized = false                  // the media card was resized in this gesture (its width and height change, instead of a scale)
@@ -4033,6 +4034,27 @@ class MainActivity : Activity() {
         val x = if (prefs().getBoolean("rhd", false)) cx + half + dp(2) else cx - half - dp(2) - dp(120)     // 12 dp closer to the road than before, away from the clock
         b.translationX = x.coerceIn(dp(8).toFloat(), (root.width - dp(128)).toFloat().coerceAtLeast(dp(8).toFloat()))
         b.bringToFront()
+    }
+
+    /** The glossy 3D pill of the drive-mode buttons: a graded glass body, a bright gloss across the top half and a light rim. */
+    private fun glassBackground(topHex: String, botHex: String, rim: Int, cornerDp: Int, glossDp: Int): android.graphics.drawable.Drawable {
+        val body = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.parseColor(topHex), Color.parseColor(botHex))).apply { shape = GradientDrawable.RECTANGLE; cornerRadius = dp(cornerDp).toFloat(); setStroke(dp(1), rim) }
+        val gloss = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.argb(128, 255, 255, 255), Color.argb(10, 255, 255, 255))).apply { shape = GradientDrawable.RECTANGLE; cornerRadius = dp(cornerDp).toFloat() }
+        return android.graphics.drawable.LayerDrawable(arrayOf(body, gloss)).apply { setLayerInset(1, dp(4), dp(2), dp(4), 0); setLayerHeight(1, dp(glossDp)); setLayerGravity(1, Gravity.TOP) }
+    }
+
+    /** The "All Objects ON / OFF" test button: the glass look in Layout 3 (graphite while off, orange while the test runs), the usual chip elsewhere. */
+    private fun styleAllButton() {
+        if (!::allBtn.isInitialized) return
+        val glass = curLayout() == 3
+        val key = "$glass:$allObjects"
+        if (allBtn.tag == key) return
+        allBtn.tag = key
+        if (!glass) { allBtn.background = chipBg(12); allBtn.typeface = Typeface.DEFAULT; allBtn.setShadowLayer(0f, 0f, 0f, 0); return }
+        allBtn.background = if (allObjects) glassBackground("#FFA64D", "#C45A00", Color.argb(140, 255, 215, 170), 15, 13)
+                            else glassBackground("#6B7686", "#2B323C", Color.argb(102, 200, 210, 225), 15, 13)
+        allBtn.typeface = Typeface.DEFAULT_BOLD
+        allBtn.setShadowLayer(dp(1).toFloat(), 0f, dp(1).toFloat(), Color.argb(115, 0, 0, 0))
     }
 
     /** Layout 3: the ADAS View button in the glossy style of the drive-mode buttons (graphite when off, blue when on, with a small lit dot); the other layouts keep the flat grey pill. */
@@ -7034,6 +7056,8 @@ class MainActivity : Activity() {
         dashStrip.setItems(everything)
         dashRow.setItems(everything)
         tripPanel.bevel = curLayout() == 3
+        if (::mediaCard.isInitialized) { mediaCard.l3 = curLayout() == 3; mediaCard.cardSelected = (cardSel === mediaCard) }
+        styleAllButton()
         if (tripPanel.visibility == View.VISIBLE || tripDlgView != null) {
             if (tripPanel.autoFit && !l2Applied) {
                 // stretched by the user: every figure is available and the card shows as many as fit
@@ -10126,16 +10150,18 @@ class SpeedSignView(ctx: Context) : View(ctx) {
             val cx = w / 2; val cy = d / 2
             p.style = Paint.Style.FILL
             for (i in 0..2) { p.color = Color.argb(34, 0, 0, 0); c.drawCircle(cx, cy + d * (0.012f + 0.012f * i), d / 2, p) }
+            p.color = Color.WHITE      // (a gradient is drawn at the paint's own alpha: back to fully opaque)
             p.shader = RadialGradient(cx, cy - d * 0.25f, d * 0.95f, Color.WHITE, Color.parseColor("#B4BDCA"), Shader.TileMode.CLAMP)
             c.drawCircle(cx, cy, d / 2, p); p.shader = null
             val rw = d * 0.13f
-            p.style = Paint.Style.STROKE; p.strokeWidth = rw
+            p.style = Paint.Style.STROKE; p.strokeWidth = rw; p.color = Color.WHITE
             p.shader = LinearGradient(0f, cy - d / 2, 0f, cy + d / 2, intArrayOf(Color.parseColor("#FF6A72"), Color.parseColor("#D8202A"), Color.parseColor("#9A1018")), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
             c.drawCircle(cx, cy, d / 2 - rw / 2, p); p.shader = null
             p.strokeWidth = d * 0.012f; p.color = Color.argb(205, 255, 224, 226)
             c.drawCircle(cx, cy, d / 2 - d * 0.006f, p)
             p.style = Paint.Style.FILL
             rect.set(cx - d * 0.38f, cy - d * 0.46f, cx + d * 0.38f, cy - d * 0.04f)
+            p.color = Color.WHITE
             p.shader = LinearGradient(0f, rect.top, 0f, rect.bottom, Color.argb(190, 255, 255, 255), Color.argb(6, 255, 255, 255), Shader.TileMode.CLAMP)
             c.drawOval(rect, p); p.shader = null
             val size = if (number.length >= 3) d * 0.34f else d * 0.46f
@@ -10147,6 +10173,7 @@ class SpeedSignView(ctx: Context) : View(ctx) {
             p.style = Paint.Style.FILL
             for (i in 0..2) { rect.set(x0, h * (0.012f + 0.012f * i), x0 + sw, faceH + h * (0.012f + 0.012f * i)); p.color = Color.argb(34, 0, 0, 0); c.drawRoundRect(rect, r, r, p) }
             rect.set(x0, 0f, x0 + sw, faceH)
+            p.color = Color.WHITE      // (a gradient is drawn at the paint's own alpha: back to fully opaque)
             p.shader = LinearGradient(0f, 0f, 0f, faceH, Color.WHITE, Color.parseColor("#AEB8C6"), Shader.TileMode.CLAMP)
             c.drawRoundRect(rect, r, r, p); p.shader = null
             p.style = Paint.Style.STROKE; p.strokeWidth = sw * 0.014f; p.color = Color.argb(230, 220, 230, 245)
@@ -10154,9 +10181,11 @@ class SpeedSignView(ctx: Context) : View(ctx) {
             c.drawRoundRect(rect, r, r, p)
             p.style = Paint.Style.FILL
             rect.set(x0 + sw * 0.05f, faceH * 0.02f, x0 + sw * 0.95f, faceH * 0.47f)
+            p.color = Color.WHITE
             p.shader = LinearGradient(0f, rect.top, 0f, rect.bottom, Color.argb(165, 255, 255, 255), Color.argb(10, 255, 255, 255), Shader.TileMode.CLAMP)
             c.drawRoundRect(rect, r * 0.9f, r * 0.9f, p); p.shader = null
             p.style = Paint.Style.STROKE; p.strokeWidth = sw * 0.055f
+            p.color = Color.WHITE
             p.shader = LinearGradient(0f, 0f, 0f, faceH, Color.parseColor("#454B55"), Color.BLACK, Shader.TileMode.CLAMP)
             rect.set(x0 + sw * 0.07f, faceH * 0.05f, x0 + sw * 0.93f, faceH * 0.95f)
             c.drawRoundRect(rect, sw * 0.08f, sw * 0.08f, p); p.shader = null
@@ -11874,6 +11903,10 @@ class MediaCardView(ctx: Context) : View(ctx) {
     var l2 = false                                    // Layout 2: the button column and star sit clear of the transport buttons
     var fullBleed = false                             // Layout 2: the art fills the card, the text sits centred over its lower part
     var onClose: (() -> Unit)? = null                 // when set, a small X sits in a top corner of the card and closes it
+    var l3 = false                                    // Layout 3: the X shows only while the card is selected, and the four buttons are bigger and sit up along the right edge
+        set(v) { if (field != v) { field = v; invalidate() } }
+    var cardSelected = false
+        set(v) { if (field != v) { field = v; invalidate() } }
     private val closeBtn = RectF()
     private var title: String? = null
     private var artist: String? = null
@@ -11965,7 +11998,7 @@ class MediaCardView(ctx: Context) : View(ctx) {
         val wide = w >= dp(520f) && !small
         // the close X: the top right corner (top left in right-hand drive on a wide card, where everything is mirrored)
         closeBtn.setEmpty()
-        if (onClose != null) {
+        if (onClose != null && (!l3 || cardSelected)) {
             val xs = dp(if (small || h < dp(130f)) 24f else 28f); val inset = dp(6f)
             if (wide && rhd) closeBtn.set(inset, inset, inset + xs, inset + xs) else closeBtn.set(w - inset - xs, inset, w - inset, inset + xs)
         }
@@ -12077,15 +12110,15 @@ class MediaCardView(ctx: Context) : View(ctx) {
         } else if (small) {
             // a narrow card (split screen): the two buttons go on the right, in the free space beside the three round buttons; nothing else moves
             val free = w - rNext.right
-            var bs = dp(26f)
-            val g3 = dp(3f); val pad = dp(6f)
+            var bs = dp(if (l3) 32f else 26f)
+            val g3 = dp(if (l3) 2f else 3f); val pad = dp(if (l3) 4f else 6f)
             val topRoom = if (xRight) closeBtn.bottom + dp(4f) else pad       // the column starts below the close X
             val availH = h - topRoom - pad
             if (4 * bs + 3 * g3 > availH) bs = ((availH - 3 * g3) / 4f).coerceAtLeast(dp(18f))
             if (free >= bs + dp(16f) && 4 * bs + 3 * g3 <= (if (xRight) availH else h - dp(4f))) {
                 // four buttons in one column beside the round ones: the favourites star on top, then the visualizer on / off, its colour, and Sources
-                val bx = rNext.right + free / 2 - bs / 2
-                var y = maxOf(topRoom, (h - (4 * bs + 3 * g3)) / 2)
+                val bx = if (l3) w - dp(8f) - bs else rNext.right + free / 2 - bs / 2
+                var y = if (l3) topRoom else maxOf(topRoom, (h - (4 * bs + 3 * g3)) / 2)
                 favBtn.set(bx, y, bx + bs, y + bs); y += bs + g3
                 vizBtn.set(bx, y, bx + bs, y + bs); y += bs + g3
                 vizColBtn.set(bx, y, bx + bs, y + bs); y += bs + g3
