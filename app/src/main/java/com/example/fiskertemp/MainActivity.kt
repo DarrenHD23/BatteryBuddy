@@ -7446,8 +7446,38 @@ class MainActivity : Activity() {
                     if (!ps.isNullOrEmpty()) sb.append("; power supply: ").append(ps.joinToString(", "))
                 } catch (e: Exception) { }
                 EventLog.add(sb.toString())
+                scanSupplyVoltage()
             } catch (e: Throwable) { EventLog.add("startup facts failed: ${e.message}") }
         }.also { it.isDaemon = true }.start()
+    }
+
+    /** Once per app version: lists every file the Pulse exposes (without root) that could hold its own supply voltage, with the values now, so the event log shows whether one exists. */
+    private fun scanSupplyVoltage() {
+        val ver = try { packageManager.getPackageInfo(packageName, 0).versionName ?: "" } catch (e: Exception) { "" }
+        if (prefs().getString("supplyScanVer", "") == ver) return
+        prefs().edit().putString("supplyScanVer", ver).apply()
+        val out = StringBuilder("supply voltage scan (no root):\n")
+        fun rd(f: java.io.File): String? = try { if (f.isFile && f.canRead()) f.readText().trim().take(60) else null } catch (e: Exception) { null }
+        val key = Regex("volt|vbat|vin|vsys|curr|current|status|online|present|health|type|raw|scale|_input|^name$|capacity|power", RegexOption.IGNORE_CASE)
+        fun dump(title: String, dir: String, max: Int) {
+            val dirs = try { java.io.File(dir).listFiles()?.sortedBy { it.name } } catch (e: Exception) { null }
+            if (dirs.isNullOrEmpty()) { out.append("$title: none\n"); return }
+            out.append("$title:\n")
+            for (d in dirs.take(max)) {
+                val vals = try { d.listFiles()?.sortedBy { it.name }?.filter { key.containsMatchIn(it.name) }?.mapNotNull { f -> rd(f)?.let { f.name + "=" + it } } } catch (e: Exception) { null }
+                out.append("  ${d.name}: ").append(if (vals.isNullOrEmpty()) "(nothing readable)" else vals.take(14).joinToString(" ")).append("\n")
+            }
+        }
+        dump("power_supply", "/sys/class/power_supply", 12)
+        dump("hwmon", "/sys/class/hwmon", 12)
+        dump("iio (ADC channels)", "/sys/bus/iio/devices", 8)
+        try {
+            val pr = Runtime.getRuntime().exec(arrayOf("getprop"))
+            val hits = pr.inputStream.bufferedReader().readLines().filter { Regex("volt|vbat|batt|acc|vin|power.?off|reboot|shutdown", RegexOption.IGNORE_CASE).containsMatchIn(it) }.take(25)
+            pr.destroy()
+            out.append("related properties: ").append(if (hits.isEmpty()) "none" else "\n  " + hits.joinToString("\n  ")).append("\n")
+        } catch (e: Exception) { }
+        EventLog.add(out.toString().trim().take(4500))
     }
 
     private fun uptimeSecs(): String = try { java.io.File("/proc/uptime").readText().trim().split(" ")[0].toDouble().toInt().toString() } catch (e: Exception) { "?" }
