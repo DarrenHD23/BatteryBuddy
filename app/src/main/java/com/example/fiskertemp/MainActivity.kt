@@ -5327,7 +5327,11 @@ class MainActivity : Activity() {
         if (mediaWatcher != null) return
         mediaWatcher = MediaWatcher(this, ui, { Thread { rootRun("cmd notification allow_listener " + ComponentName(this, MainActivity::class.java).flattenToString()) }.start() }, { m -> EventLog.add(m) }).also { w ->
             w.onChange = { refreshMediaCards() }
-            w.onExternalPlay = { if (InApp.mode == InApp.EXTERNAL) btCheckAndSync("another app started playing") }
+            w.onExternalPlay = {
+                // another app (Spotify, say) started playing while the card was on the radio or a local file: the card follows it again, and our own player is stopped
+                if (InApp.mode != InApp.EXTERNAL) { EventLog.add("media: another app started playing, so the card is back on the external player"); InApp.useExternal(); refreshMediaCards() }
+                btCheckAndSync("another app started playing")
+            }
         }
         if (btReceiver == null) {
             // a phone connecting or disconnecting: look at the media sessions again shortly after
@@ -10042,18 +10046,22 @@ class TripPanelView(ctx: Context) : View(ctx) {
         rect.set(1f, 1f, w - 1f, h - 1f)
         c.drawRoundRect(rect, rad, rad, fill)
         if (bevel) {
-            // liquid glass, the app's own glass recipe: a soft gloss across the top that fades out at the sides, and a thin rim that is bright at the top left and bottom right corners and faint along the sides
-            val hl = RectF(w * 0.03f, 3f * d, w * 0.97f, h * 0.44f)
-            val layer = c.saveLayer(hl, null)
-            fill.shader = LinearGradient(0f, hl.top, 0f, hl.bottom, intArrayOf(Color.argb(52, 255, 255, 255), Color.argb(5, 255, 255, 255), Color.argb(0, 255, 255, 255)), floatArrayOf(0f, 0.9f, 1f), Shader.TileMode.CLAMP)
-            c.drawRoundRect(hl, rad * 0.9f, rad * 0.9f, fill)
-            fill.shader = null
-            glassMask.shader = LinearGradient(hl.left, 0f, hl.right, 0f, intArrayOf(0, Color.BLACK, Color.BLACK, 0), floatArrayOf(0f, 0.12f, 0.88f, 1f), Shader.TileMode.CLAMP)
-            c.drawRect(hl, glassMask)
-            c.restoreToCount(layer)
-            line.strokeWidth = 2f * d
-            line.shader = LinearGradient(0f, 0f, w, h, intArrayOf(Color.argb(242, 255, 255, 255), Color.argb(26, 255, 255, 255), Color.argb(26, 255, 255, 255), Color.argb(178, 255, 255, 255)), floatArrayOf(0f, 0.4f, 0.6f, 1f), Shader.TileMode.CLAMP)
-            c.drawRoundRect(RectF(1f + d, 1f + d, w - 1f - d, h - 1f - d), rad, rad, line)
+            // deep glass pane: a hairline edge, and a lit inner lip (light inside the top and left, shade inside the bottom and right)
+            val lip = 6f * d
+            val inner = RectF(1.5f * d, 1.5f * d, w - 1.5f * d, h - 1.5f * d)
+            val cp = android.graphics.Path(); cp.addRoundRect(inner, rad, rad, android.graphics.Path.Direction.CW)
+            val sv = c.save(); c.clipPath(cp)
+            fun lipEdge(x0: Float, y0: Float, x1: Float, y1: Float, col: Int, r: RectF) {
+                fill.shader = LinearGradient(x0, y0, x1, y1, col, col and 0x00FFFFFF, Shader.TileMode.CLAMP); c.drawRect(r, fill); fill.shader = null
+            }
+            lipEdge(0f, inner.top, 0f, inner.top + lip, Color.argb(72, 255, 255, 255), RectF(inner.left, inner.top, inner.right, inner.top + lip))
+            lipEdge(inner.left, 0f, inner.left + lip, 0f, Color.argb(26, 255, 255, 255), RectF(inner.left, inner.top, inner.left + lip, inner.bottom))
+            lipEdge(0f, inner.bottom, 0f, inner.bottom - lip, Color.argb(77, 0, 25, 60), RectF(inner.left, inner.bottom - lip, inner.right, inner.bottom))
+            lipEdge(inner.right, 0f, inner.right - lip, 0f, Color.argb(36, 0, 25, 60), RectF(inner.right - lip, inner.top, inner.right, inner.bottom))
+            c.restoreToCount(sv)
+            line.strokeWidth = 1.5f * d
+            line.shader = LinearGradient(0f, 0f, w, h, intArrayOf(Color.argb(230, 255, 255, 255), Color.argb(56, 255, 255, 255), Color.argb(77, 255, 255, 255)), floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
+            c.drawRoundRect(RectF(0.75f * d + 0.5f, 0.75f * d + 0.5f, w - 0.75f * d - 0.5f, h - 0.75f * d - 0.5f), rad, rad, line)
             line.shader = null
         } else {
             line.color = Color.argb(if (day) 120 else 130, Color.red(accent), Color.green(accent), Color.blue(accent))
