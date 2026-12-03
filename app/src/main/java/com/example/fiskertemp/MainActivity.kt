@@ -4022,6 +4022,7 @@ class MainActivity : Activity() {
         b.visibility = if (show) View.VISIBLE else View.GONE
         if (!show) return
         b.text = if (adasMode) "ADAS View On" else "ADAS View Off"
+        styleAdasButton(b)
         if (cardHasCustom(b)) { b.pivotX = 0f; b.pivotY = 0f; b.bringToFront(); return }      // moved by hand: it stays where it was put
         val r = IntArray(2); val ma = IntArray(2)
         root.getLocationInWindow(r); dashMid.getLocationInWindow(ma)
@@ -4032,6 +4033,30 @@ class MainActivity : Activity() {
         val x = if (prefs().getBoolean("rhd", false)) cx + half + dp(2) else cx - half - dp(2) - dp(120)     // 12 dp closer to the road than before, away from the clock
         b.translationX = x.coerceIn(dp(8).toFloat(), (root.width - dp(128)).toFloat().coerceAtLeast(dp(8).toFloat()))
         b.bringToFront()
+    }
+
+    /** Layout 3: the ADAS View button in the glossy style of the drive-mode buttons (graphite when off, blue when on, with a small lit dot); the other layouts keep the flat grey pill. */
+    private fun styleAdasButton(b: TextView) {
+        val glass = curLayout() == 3
+        val key = "$glass:$adasMode"
+        if (b.tag == key) return
+        b.tag = key
+        if (!glass) {
+            b.setTextColor(Color.argb(150, 255, 255, 255)); b.typeface = Typeface.DEFAULT; b.textSize = 13f; b.setPadding(dp(10), 0, dp(10), 0)
+            b.setCompoundDrawables(null, null, null, null)
+            b.background = GradientDrawable().apply { setColor(Color.argb(90, 128, 128, 128)); cornerRadius = dp(15).toFloat() }
+            return
+        }
+        val on = adasMode
+        val top = Color.parseColor(if (on) "#5CCBF8" else "#6B7686"); val bot = Color.parseColor(if (on) "#1769A8" else "#2B323C")
+        val rim = if (on) Color.argb(140, 190, 235, 255) else Color.argb(102, 200, 210, 225)
+        val body = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(top, bot)).apply { shape = GradientDrawable.RECTANGLE; cornerRadius = dp(15).toFloat(); setStroke(dp(1), rim) }
+        val gloss = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.argb(128, 255, 255, 255), Color.argb(10, 255, 255, 255))).apply { shape = GradientDrawable.RECTANGLE; cornerRadius = dp(15).toFloat() }
+        b.background = android.graphics.drawable.LayerDrawable(arrayOf(body, gloss)).apply { setLayerInset(1, dp(4), dp(2), dp(4), 0); setLayerHeight(1, dp(13)); setLayerGravity(1, Gravity.TOP) }
+        b.setTextColor(Color.WHITE); b.typeface = Typeface.DEFAULT_BOLD; b.textSize = 12f; b.setPadding(dp(8), 0, dp(8), 0)
+        b.setShadowLayer(dp(1).toFloat(), 0f, dp(1).toFloat(), Color.argb(115, 0, 0, 0))
+        val dot = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(if (on) Color.WHITE else Color.parseColor("#9AA5B4")); setSize(dp(7), dp(7)) }
+        b.setCompoundDrawablesRelativeWithIntrinsicBounds(dot, null, null, null); b.compoundDrawablePadding = dp(6)
     }
 
     /** True when our window is the full screen (not a half or third split). The ADAS view is only offered then. */
@@ -6871,6 +6896,7 @@ class MainActivity : Activity() {
             dashSign.number = signText
             dashSign.metric = !mphWanted
             dashSign.euro = prefs().getString("signStyle", "us") == "eu"
+            dashSign.glass = curLayout() == 3
             dashSign.invalidate()
             val tm = if (signTest) 2 else (s.tsrMode ?: 0)
             dashSignSrc.text = when (tm) { 2 -> "Camera + Map"; 3 -> "Camera"; 4 -> "Map"; 5 -> "sign data error"; else -> "" }
@@ -7007,6 +7033,7 @@ class MainActivity : Activity() {
         val everything = canStats(s)
         dashStrip.setItems(everything)
         dashRow.setItems(everything)
+        tripPanel.bevel = curLayout() == 3
         if (tripPanel.visibility == View.VISIBLE || tripDlgView != null) {
             if (tripPanel.autoFit && !l2Applied) {
                 // stretched by the user: every figure is available and the card shows as many as fit
@@ -8592,9 +8619,9 @@ class ArcGaugeView(ctx: Context, var mirrored: Boolean, private val zeroFrac: Fl
         // speed
         p.style = Paint.Style.FILL; p.textAlign = Paint.Align.CENTER; p.typeface = numTf()
         if (overT > 0f) p.setShadowLayer(26f * overT, 0f, 0f, Color.argb((230 * overT).toInt(), 255, 30, 20))
-        p.color = overInk(ink); p.textSize = 93f; p.letterSpacing = -0.02f
+        p.color = overInk(ink); p.textSize = 106f; p.letterSpacing = -0.02f
         val ctrText = if (swap) (kwNow?.let { String.format("%.1f", kwNumShown) } ?: "--") else valueText
-        val sw = p.measureText(ctrText); if (sw > 200f) p.textSize = 93f * 200f / sw
+        val sw = p.measureText(ctrText); if (sw > 200f) p.textSize = 106f * 200f / sw
         val nb = android.graphics.Rect(); p.getTextBounds(ctrText, 0, ctrText.length, nb)
         val nBase = 320f - (nb.top + nb.bottom) / 2f            // the digits' own middle sits on the middle of the disc
         c.drawText(ctrText, 320f, nBase, p)
@@ -9853,6 +9880,8 @@ class TripPanelView(ctx: Context) : View(ctx) {
     var title: String? = null
     var onReset: (() -> Unit)? = null
     var cornerDp = 10f                                // Layout 2's swipe cards all use 22 dp corners
+    var bevel = false                                 // Layout 3: a bevelled, raised edge like the media card
+        set(v) { if (field != v) { field = v; invalidate() } }
     private var cells: List<TripCell> = emptyList()
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
@@ -9986,9 +10015,24 @@ class TripPanelView(ctx: Context) : View(ctx) {
         fill.color = if (day) Color.argb(170, (Color.red(accent) * 0.4f + 255 * 0.6f).toInt(), (Color.green(accent) * 0.4f + 255 * 0.6f).toInt(), (Color.blue(accent) * 0.4f + 255 * 0.6f).toInt()) else Color.argb(100, 8, 14, 34)   // Day mode: tinted with the skin colour
         rect.set(1f, 1f, w - 1f, h - 1f)
         c.drawRoundRect(rect, rad, rad, fill)
-        line.color = Color.argb(if (day) 120 else 130, Color.red(accent), Color.green(accent), Color.blue(accent))
-        line.strokeWidth = 1.5f * d
-        c.drawRoundRect(rect, rad, rad, line)
+        if (bevel) {
+            // a raised edge: light on the top left, dark on the bottom right, a fine inner highlight and shade
+            val bw = 3f * d
+            val er = RectF(1f + bw / 2f, 1f + bw / 2f, w - 1f - bw / 2f, h - 1f - bw / 2f)
+            line.strokeWidth = bw
+            line.shader = LinearGradient(0f, 0f, w, h, intArrayOf(Color.parseColor("#C7D6EA"), Color.parseColor("#6C809C"), Color.parseColor("#27364D"), Color.parseColor("#0E1624")), floatArrayOf(0f, 0.28f, 0.62f, 1f), Shader.TileMode.CLAMP)
+            c.drawRoundRect(er, rad - bw / 2f, rad - bw / 2f, line)
+            line.shader = null
+            val ir = RectF(1f + bw + d, 1f + bw + d, w - 1f - bw - d, h - 1f - bw - d)
+            line.strokeWidth = 1.6f * d
+            line.shader = LinearGradient(0f, ir.top, 0f, ir.bottom, intArrayOf(Color.argb(95, 255, 255, 255), Color.argb(25, 255, 255, 255), Color.argb(0, 0, 0, 0), Color.argb(90, 0, 0, 0)), floatArrayOf(0f, 0.25f, 0.6f, 1f), Shader.TileMode.CLAMP)
+            c.drawRoundRect(ir, maxOf(rad - bw - d, 1f), maxOf(rad - bw - d, 1f), line)
+            line.shader = null
+        } else {
+            line.color = Color.argb(if (day) 120 else 130, Color.red(accent), Color.green(accent), Color.blue(accent))
+            line.strokeWidth = 1.5f * d
+            c.drawRoundRect(rect, rad, rad, line)
+        }
         // title
         val titleH = if (title != null) minOf(h * 0.20f, 24f * d) else 0f
         val padX = w * 0.045f
@@ -10057,6 +10101,8 @@ class SpeedSignView(ctx: Context) : View(ctx) {
     var number = ""
     var euro = false
     var metric = true      // Canada says MAXIMUM (km/h); the US says SPEED LIMIT (mph)
+    var glass = false      // Layout 3: the same glossy glass look as the drive-mode buttons
+        set(v) { if (field != v) { field = v; invalidate() } }
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rect = RectF()
 
@@ -10065,13 +10111,71 @@ class SpeedSignView(ctx: Context) : View(ctx) {
         p.textSize = size
         val w = p.measureText(s)
         if (w > maxW) p.textSize = size * maxW / w
+        if (glass) p.shader = LinearGradient(0f, base - p.textSize, 0f, base, Color.parseColor("#454B55"), Color.BLACK, Shader.TileMode.CLAMP)
         c.drawText(s, cx, base, p)
+        p.shader = null
+    }
+
+    /** The glass look: a soft shadow, a graded face, a pale rim and a gloss across the top half. [oval] draws the round (EU) sign. */
+    private fun glassSign(c: Canvas, w: Float, h: Float) {
+        val bold = Typeface.create("sans-serif", Typeface.BOLD)
+        val cond = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+        val faceH = h * 0.95f
+        if (euro) {
+            val d = minOf(w, faceH)
+            val cx = w / 2; val cy = d / 2
+            p.style = Paint.Style.FILL
+            for (i in 0..2) { p.color = Color.argb(34, 0, 0, 0); c.drawCircle(cx, cy + d * (0.012f + 0.012f * i), d / 2, p) }
+            p.shader = RadialGradient(cx, cy - d * 0.25f, d * 0.95f, Color.WHITE, Color.parseColor("#B4BDCA"), Shader.TileMode.CLAMP)
+            c.drawCircle(cx, cy, d / 2, p); p.shader = null
+            val rw = d * 0.13f
+            p.style = Paint.Style.STROKE; p.strokeWidth = rw
+            p.shader = LinearGradient(0f, cy - d / 2, 0f, cy + d / 2, intArrayOf(Color.parseColor("#FF6A72"), Color.parseColor("#D8202A"), Color.parseColor("#9A1018")), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
+            c.drawCircle(cx, cy, d / 2 - rw / 2, p); p.shader = null
+            p.strokeWidth = d * 0.012f; p.color = Color.argb(205, 255, 224, 226)
+            c.drawCircle(cx, cy, d / 2 - d * 0.006f, p)
+            p.style = Paint.Style.FILL
+            rect.set(cx - d * 0.38f, cy - d * 0.46f, cx + d * 0.38f, cy - d * 0.04f)
+            p.shader = LinearGradient(0f, rect.top, 0f, rect.bottom, Color.argb(190, 255, 255, 255), Color.argb(6, 255, 255, 255), Shader.TileMode.CLAMP)
+            c.drawOval(rect, p); p.shader = null
+            val size = if (number.length >= 3) d * 0.34f else d * 0.46f
+            fitText(c, number, cx, cy + size * 0.35f, size, d * 0.66f, cond)
+        } else {
+            val sw = faceH * 0.80f
+            val x0 = (w - sw) / 2
+            val r = sw * 0.12f
+            p.style = Paint.Style.FILL
+            for (i in 0..2) { rect.set(x0, h * (0.012f + 0.012f * i), x0 + sw, faceH + h * (0.012f + 0.012f * i)); p.color = Color.argb(34, 0, 0, 0); c.drawRoundRect(rect, r, r, p) }
+            rect.set(x0, 0f, x0 + sw, faceH)
+            p.shader = LinearGradient(0f, 0f, 0f, faceH, Color.WHITE, Color.parseColor("#AEB8C6"), Shader.TileMode.CLAMP)
+            c.drawRoundRect(rect, r, r, p); p.shader = null
+            p.style = Paint.Style.STROKE; p.strokeWidth = sw * 0.014f; p.color = Color.argb(230, 220, 230, 245)
+            rect.set(x0 + sw * 0.007f, sw * 0.007f, x0 + sw - sw * 0.007f, faceH - sw * 0.007f)
+            c.drawRoundRect(rect, r, r, p)
+            p.style = Paint.Style.FILL
+            rect.set(x0 + sw * 0.05f, faceH * 0.02f, x0 + sw * 0.95f, faceH * 0.47f)
+            p.shader = LinearGradient(0f, rect.top, 0f, rect.bottom, Color.argb(165, 255, 255, 255), Color.argb(10, 255, 255, 255), Shader.TileMode.CLAMP)
+            c.drawRoundRect(rect, r * 0.9f, r * 0.9f, p); p.shader = null
+            p.style = Paint.Style.STROKE; p.strokeWidth = sw * 0.055f
+            p.shader = LinearGradient(0f, 0f, 0f, faceH, Color.parseColor("#454B55"), Color.BLACK, Shader.TileMode.CLAMP)
+            rect.set(x0 + sw * 0.07f, faceH * 0.05f, x0 + sw * 0.93f, faceH * 0.95f)
+            c.drawRoundRect(rect, sw * 0.08f, sw * 0.08f, p); p.shader = null
+            val cx = w / 2
+            if (metric) {
+                fitText(c, "MAXIMUM", cx, faceH * 0.27f, faceH * 0.13f, sw * 0.64f, bold)
+            } else {
+                fitText(c, "SPEED", cx, faceH * 0.25f, faceH * 0.15f, sw * 0.78f, bold)
+                fitText(c, "LIMIT", cx, faceH * 0.40f, faceH * 0.15f, sw * 0.78f, bold)
+            }
+            fitText(c, number, cx, faceH * 0.84f, faceH * 0.38f, sw * 0.78f, bold)
+        }
     }
 
     override fun onDraw(c: Canvas) {
         if (number.isEmpty()) return
         val w = width.toFloat()
         val h = height.toFloat()
+        if (glass) { glassSign(c, w, h); return }
         val bold = Typeface.create("sans-serif", Typeface.BOLD)
         val cond = Typeface.create("sans-serif-condensed", Typeface.BOLD)
         if (euro) {
