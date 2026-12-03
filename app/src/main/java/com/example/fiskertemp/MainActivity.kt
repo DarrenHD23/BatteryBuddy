@@ -4070,10 +4070,11 @@ class MainActivity : Activity() {
             return
         }
         val on = adasMode
-        val top = Color.parseColor(if (on) "#5CCBF8" else "#6B7686"); val bot = Color.parseColor(if (on) "#1769A8" else "#2B323C")
-        val rim = if (on) Color.argb(140, 190, 235, 255) else Color.argb(102, 200, 210, 225)
+        // on: blue glass; off: a lighter, see-through grey so it does not stand out
+        val top = if (on) Color.parseColor("#5CCBF8") else Color.argb(135, 205, 214, 226); val bot = if (on) Color.parseColor("#1769A8") else Color.argb(95, 125, 138, 156)
+        val rim = if (on) Color.argb(140, 190, 235, 255) else Color.argb(105, 235, 242, 250)
         val body = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(top, bot)).apply { shape = GradientDrawable.RECTANGLE; cornerRadius = dp(15).toFloat(); setStroke(dp(1), rim) }
-        val gloss = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.argb(128, 255, 255, 255), Color.argb(10, 255, 255, 255))).apply { shape = GradientDrawable.RECTANGLE; cornerRadius = dp(15).toFloat() }
+        val gloss = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.argb(if (on) 128 else 85, 255, 255, 255), Color.argb(10, 255, 255, 255))).apply { shape = GradientDrawable.RECTANGLE; cornerRadius = dp(15).toFloat() }
         b.background = android.graphics.drawable.LayerDrawable(arrayOf(body, gloss)).apply { setLayerInset(1, dp(4), dp(2), dp(4), 0); setLayerHeight(1, dp(13)); setLayerGravity(1, Gravity.TOP) }
         b.setTextColor(Color.WHITE); b.typeface = Typeface.DEFAULT_BOLD; b.textSize = 12f; b.setPadding(dp(8), 0, dp(8), 0)
         b.setShadowLayer(dp(1).toFloat(), 0f, dp(1).toFloat(), Color.argb(115, 0, 0, 0))
@@ -9909,6 +9910,7 @@ class TripPanelView(ctx: Context) : View(ctx) {
     private var cells: List<TripCell> = emptyList()
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val glassMask = Paint().apply { xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN) }
     private val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.LEFT }
     private val rect = RectF()
     private val path = android.graphics.Path()
@@ -10040,17 +10042,18 @@ class TripPanelView(ctx: Context) : View(ctx) {
         rect.set(1f, 1f, w - 1f, h - 1f)
         c.drawRoundRect(rect, rad, rad, fill)
         if (bevel) {
-            // a raised edge: light on the top left, dark on the bottom right, a fine inner highlight and shade
-            val bw = 3f * d
-            val er = RectF(1f + bw / 2f, 1f + bw / 2f, w - 1f - bw / 2f, h - 1f - bw / 2f)
-            line.strokeWidth = bw
-            line.shader = LinearGradient(0f, 0f, w, h, intArrayOf(Color.parseColor("#C7D6EA"), Color.parseColor("#6C809C"), Color.parseColor("#27364D"), Color.parseColor("#0E1624")), floatArrayOf(0f, 0.28f, 0.62f, 1f), Shader.TileMode.CLAMP)
-            c.drawRoundRect(er, rad - bw / 2f, rad - bw / 2f, line)
-            line.shader = null
-            val ir = RectF(1f + bw + d, 1f + bw + d, w - 1f - bw - d, h - 1f - bw - d)
-            line.strokeWidth = 1.6f * d
-            line.shader = LinearGradient(0f, ir.top, 0f, ir.bottom, intArrayOf(Color.argb(95, 255, 255, 255), Color.argb(25, 255, 255, 255), Color.argb(0, 0, 0, 0), Color.argb(90, 0, 0, 0)), floatArrayOf(0f, 0.25f, 0.6f, 1f), Shader.TileMode.CLAMP)
-            c.drawRoundRect(ir, maxOf(rad - bw - d, 1f), maxOf(rad - bw - d, 1f), line)
+            // liquid glass, the app's own glass recipe: a soft gloss across the top that fades out at the sides, and a thin rim that is bright at the top left and bottom right corners and faint along the sides
+            val hl = RectF(w * 0.03f, 3f * d, w * 0.97f, h * 0.44f)
+            val layer = c.saveLayer(hl, null)
+            fill.shader = LinearGradient(0f, hl.top, 0f, hl.bottom, intArrayOf(Color.argb(52, 255, 255, 255), Color.argb(5, 255, 255, 255), Color.argb(0, 255, 255, 255)), floatArrayOf(0f, 0.9f, 1f), Shader.TileMode.CLAMP)
+            c.drawRoundRect(hl, rad * 0.9f, rad * 0.9f, fill)
+            fill.shader = null
+            glassMask.shader = LinearGradient(hl.left, 0f, hl.right, 0f, intArrayOf(0, Color.BLACK, Color.BLACK, 0), floatArrayOf(0f, 0.12f, 0.88f, 1f), Shader.TileMode.CLAMP)
+            c.drawRect(hl, glassMask)
+            c.restoreToCount(layer)
+            line.strokeWidth = 2f * d
+            line.shader = LinearGradient(0f, 0f, w, h, intArrayOf(Color.argb(242, 255, 255, 255), Color.argb(26, 255, 255, 255), Color.argb(26, 255, 255, 255), Color.argb(178, 255, 255, 255)), floatArrayOf(0f, 0.4f, 0.6f, 1f), Shader.TileMode.CLAMP)
+            c.drawRoundRect(RectF(1f + d, 1f + d, w - 1f - d, h - 1f - d), rad, rad, line)
             line.shader = null
         } else {
             line.color = Color.argb(if (day) 120 else 130, Color.red(accent), Color.green(accent), Color.blue(accent))
