@@ -7548,6 +7548,7 @@ class MainActivity : Activity() {
                 } catch (e: Exception) { }
                 EventLog.add(sb.toString())
                 readRebootRecorder(restarted)
+                readPanicEvidence(restarted, reasons.joinToString(" ") { it.second })
                 scanSupplyVoltage()
             } catch (e: Throwable) { EventLog.add("startup facts failed: ${e.message}") }
         }.also { it.isDaemon = true }.start()
@@ -7567,6 +7568,32 @@ class MainActivity : Activity() {
             }
             Root.exec("rm -f /data/local/tmp/bb_logcat.txt*")
         } catch (e: Throwable) { EventLog.add("restart recorder failed: ${e.message}") }
+    }
+
+    /** With root, after a Pulse restart that looks like a crash (kernel panic, watchdog, or an unexplained restart): copies what the kernel kept in pstore (its last console lines, the panic dump) into the event log. Read-only, once per boot, a little after start so it never competes with the CAN reader. */
+    private fun readPanicEvidence(restarted: Boolean, reasonText: String) {
+        try {
+            val crashy = Regex("panic|wdt|watchdog|thermal|oops|hw_|unknown|kernel", RegexOption.IGNORE_CASE).containsMatchIn(reasonText)
+            if (!restarted && !crashy) return
+            val bootKey = ((System.currentTimeMillis() - android.os.SystemClock.elapsedRealtime()) / 120000L).toString()
+            val p = prefs()
+            if (p.getString("panicLoggedBoot", "") == bootKey) return
+            p.edit().putString("panicLoggedBoot", bootKey).apply()
+            Thread { try { Thread.sleep(20000) } catch (e: InterruptedException) { }; panicEvidenceNow(reasonText) }.also { it.isDaemon = true }.start()
+        } catch (e: Throwable) { EventLog.add("panic evidence failed: ${e.message}") }
+    }
+
+    private fun panicEvidenceNow(reasonText: String) {
+        try {
+            val cmd = "cd /sys/fs/pstore 2>/dev/null || { echo 'no pstore folder'; exit; }; ls -l | head -n 12; " +
+                "for f in dmesg-ramoops*; do [ -f \"${'$'}f\" ] && { echo \"== ${'$'}f (first lines)\"; head -n 60 \"${'$'}f\" | cut -c1-200; }; done; " +
+                "for f in console-ramoops*; do [ -f \"${'$'}f\" ] && { echo \"== ${'$'}f: panic/oops/driver lines\"; " +
+                "grep -aE 'Kernel panic|Oops|BUG:|Unable to handle|Internal error|Call trace|pc : |lr : |SError|watchdog|wdt|mcp251|spi[0-9]|thermal|Hardware name|Modules linked' \"${'$'}f\" | tail -n 40 | cut -c1-200; " +
+                "echo \"== ${'$'}f: last 40 lines\"; tail -n 40 \"${'$'}f\" | cut -c1-200; }; done"
+            val r = Root.exec(cmd)
+            if (r.timedOut) EventLog.add("panic evidence: root shell timed out")
+            else EventLog.add("panic evidence (kernel's saved log from before the restart; boot reason: ${reasonText.ifBlank { "none" }}):\n" + r.out.trim().take(8000).ifBlank { "(nothing saved)" })
+        } catch (e: Throwable) { EventLog.add("panic evidence failed: ${e.message}") }
     }
 
     /** Once per app version: lists every file the Pulse exposes (without root) that could hold its own supply voltage, with the values now, so the event log shows whether one exists. */
