@@ -404,7 +404,7 @@ class MainActivity : Activity() {
         logLastExits()
         logStartupFacts()
         startAdcWatch()
-        grantBluetoothWithRoot()
+        askNearbyDevices()
         // a crash writes its stack trace to the event log before the app goes down
         val prevHandler = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { th, ex ->
@@ -3805,17 +3805,36 @@ class MainActivity : Activity() {
     }
 
     private var audioPermAsked = false
-    /** The visualizer listens to the audio output. Grant that permission as root when possible, otherwise ask once. */
+    /** The visualizer listens to the audio output (not the microphone's room sound). Explain, then ask with the normal Android prompt, once per start. */
     private fun ensureAudioPermission() {
         if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED || audioPermAsked) return
         audioPermAsked = true
-        Thread {
-            try { if (Updater.rootAvailable()) Root.exec("pm grant $packageName android.permission.RECORD_AUDIO", 10) } catch (e: Throwable) {}
-            ui.post {
-                if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED && prefs().getBoolean("vizOn", true))
-                    try { requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), 4712) } catch (e: Throwable) {}
+        if (!prefs().getBoolean("vizOn", true)) return
+        askPermission("Microphone for the music visualizer",
+            "The music visualizer needs the microphone permission so it can see the sound the Pulse is playing and move with it. Nothing is recorded, stored or sent anywhere. If you choose Not now, the visualizer stays off.",
+            arrayOf(android.Manifest.permission.RECORD_AUDIO), 4712)
+    }
+
+    // One permission question at a time: a short explanation in the app's own dialog, then the normal Android prompt.
+    private val permQueue = ArrayDeque<() -> Unit>()
+    private var permBusy = false
+    private fun permNext() {
+        permBusy = false
+        if (permQueue.isNotEmpty() && !isFinishing) { permBusy = true; val nx = permQueue.removeFirst(); ui.post { nx() } }
+    }
+    private fun askPermission(title: String, msg: String, perms: Array<String>, code: Int) {
+        val run: () -> Unit = {
+            if (isFinishing || perms.all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }) permNext()
+            else {
+                darkDialog().setTitle(title).setMessage(msg)
+                    .setPositiveButton("Continue") { _, _ -> try { requestPermissions(perms, code) } catch (e: Throwable) { permNext() } }
+                    .setNegativeButton("Not now") { _, _ -> EventLog.add("permission: chose Not now (" + perms.joinToString { it.substringAfterLast('.') } + ")"); permNext() }
+                    .setOnCancelListener { permNext() }
+                    .showDark()
             }
-        }.start()
+        }
+        permQueue.addLast(run)
+        if (!permBusy) permNext()
     }
 
     // ---- developer options: the test switches, behind a password
@@ -7445,17 +7464,16 @@ class MainActivity : Activity() {
         }.also { it.isDaemon = true }.start()
     }
 
-    /** The Bluetooth link check needs the "Nearby devices" permission; if it is missing and root works, grant it, so nobody has to find the setting. */
-    private fun grantBluetoothWithRoot() {
+    /** The Bluetooth link check needs the "Nearby devices" permission. If it is missing, explain and ask with the normal Android prompt (once per start, a few seconds after the screen is up). */
+    private fun askNearbyDevices() {
         if (Build.VERSION.SDK_INT < 31) return
         if (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED) return
-        Thread {
-            try {
-                val r = Root.exec("pm grant $packageName android.permission.BLUETOOTH_CONNECT; pm grant $packageName android.permission.BLUETOOTH_SCAN")
-                val now = checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
-                EventLog.add("bluetooth: Nearby devices permission was missing; granted with root: " + (if (now) "yes" else "no (" + r.out.trim().take(120) + ")"))
-            } catch (e: Throwable) { EventLog.add("bluetooth: could not grant the permission: ${e.message}") }
-        }.also { it.isDaemon = true }.start()
+        ui.postDelayed({
+            if (isFinishing) return@postDelayed
+            askPermission("Nearby devices",
+                "Fisker Battery Buddy uses Nearby devices to see which Bluetooth device is playing the music, and to lower the music when a door is open. It does not connect to, or send anything to, other devices.",
+                arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN), 4713)
+        }, 3000L)
     }
 
     private var adcThread: Thread? = null
@@ -7804,14 +7822,9 @@ class MainActivity : Activity() {
         if (checkSelfPermission(perm) == PackageManager.PERMISSION_GRANTED) { startGps(); return }
         if (gpsAsked) return
         gpsAsked = true
-        Thread {
-            // the Pulse is rooted: grant it quietly first, and only ask on screen if that does not work
-            try { Root.exec("pm grant $packageName $perm") } catch (e: Exception) { }
-            ui.post {
-                if (checkSelfPermission(perm) == PackageManager.PERMISSION_GRANTED) startGps()
-                else { requestPermissions(arrayOf(perm), 2) }
-            }
-        }.start()
+        askPermission("Location for the compass",
+            "Location is only used to work out which way the car is pointing when the car itself does not send a compass heading. Nothing is stored or sent anywhere. If you choose Not now, the heading simply stays unknown.",
+            arrayOf(perm), 2)
     }
     private fun startGps() {
         if (gpsListener != null) return
@@ -7836,8 +7849,11 @@ class MainActivity : Activity() {
     }
 
     override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, results: IntArray) {
-        if (code == 2) {
-            if (results.isNotEmpty() && results.all { it == PackageManager.PERMISSION_GRANTED }) startGps()
+        if (code == 2 || code == 4712 || code == 4713) {
+            val ok = results.isNotEmpty() && results.all { it == PackageManager.PERMISSION_GRANTED }
+            EventLog.add("permission: " + perms.joinToString { it.substringAfterLast('.') } + " " + (if (ok) "allowed" else "not allowed"))
+            if (code == 2 && ok) startGps()
+            permNext()
             return
         }
         if (results.isNotEmpty() && results.all { it == PackageManager.PERMISSION_GRANTED }) loadPairedDevices()
