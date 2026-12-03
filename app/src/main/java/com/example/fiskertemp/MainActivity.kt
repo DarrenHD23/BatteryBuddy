@@ -7473,9 +7473,26 @@ class MainActivity : Activity() {
                     if (!ps.isNullOrEmpty()) sb.append("; power supply: ").append(ps.joinToString(", "))
                 } catch (e: Exception) { }
                 EventLog.add(sb.toString())
+                readRebootRecorder(restarted)
                 scanSupplyVoltage()
             } catch (e: Throwable) { EventLog.add("startup facts failed: ${e.message}") }
         }.also { it.isDaemon = true }.start()
+    }
+
+    /** After an update with root the system log was being recorded; if the Pulse restarted meanwhile, copy what the system said about the restart (and who asked for it) into the event log. */
+    private fun readRebootRecorder(restarted: Boolean) {
+        try {
+            val chk = Root.exec("ls /data/local/tmp/bb_logcat.txt* 2>/dev/null | head -n 3")
+            if (chk.timedOut || chk.out.isBlank()) return
+            if (restarted) {
+                val r = Root.exec("cat /data/local/tmp/bb_logcat.txt.1 /data/local/tmp/bb_logcat.txt 2>/dev/null | grep -aiE 'powerctl|reboot|shutdown|ShutdownThread|PowerManagerService|Restarting system|userrequested|sysrq|Force stopping|installPackage|PACKAGE_REPLACED|package_added|watchdog' | tail -n 70 | cut -c1-230")
+                if (r.timedOut) EventLog.add("restart recorder: timed out reading the saved system log")
+                else EventLog.add("restart recorder (system log from the update, restart-related lines):\n" + r.out.trim().take(7000).ifBlank { "(no matching lines)" })
+                val t = Root.exec("tail -n 25 /data/local/tmp/bb_logcat.txt 2>/dev/null | cut -c1-230")
+                if (!t.timedOut && t.out.isNotBlank()) EventLog.add("restart recorder, the last lines before it stopped:\n" + t.out.trim().take(5000))
+            }
+            Root.exec("rm -f /data/local/tmp/bb_logcat.txt*")
+        } catch (e: Throwable) { EventLog.add("restart recorder failed: ${e.message}") }
     }
 
     /** Once per app version: lists every file the Pulse exposes (without root) that could hold its own supply voltage, with the values now, so the event log shows whether one exists. */

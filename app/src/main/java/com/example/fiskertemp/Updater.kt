@@ -150,12 +150,17 @@ echo 1 > /proc/sys/kernel/sysrq; echo b > /proc/sysrq-trigger
         return Root.exec("nohup setsid sh ${f.absolutePath} >/dev/null 2>&1 &").ok
     }
 
+    // Besides installing, the script records the system log to /data/local/tmp/bb_logcat.txt* for 90 s: if the Pulse restarts during that time
+    // the file survives, and the next app start copies the restart-related lines into the event log (MainActivity.readRebootRecorder).
     fun installRoot(ctx: Context, apk: File): Boolean {
         val pkg = ctx.packageName
         val sh = """
 PKG=@PKG; A=/data/local/tmp/bb_update.apk; B=/data/local/tmp/bb_backup
 cp @SRC §A && chmod 644 §A
 sleep 1
+rm -f /data/local/tmp/bb_logcat.txt*
+nohup logcat -b all -v threadtime -f /data/local/tmp/bb_logcat.txt -r 1024 -n 2 >/dev/null 2>&1 &
+LP=§!
 R=§(pm install -r §A 2>&1)
 case "§R" in
 *Success*) ;;
@@ -175,6 +180,9 @@ case "§R" in
 esac
 am start -n §PKG/.MainActivity
 rm -f §A
+sleep 90
+kill §LP 2>/dev/null
+rm -f /data/local/tmp/bb_logcat.txt*
 """.trim().replace("§", "$").replace("@PKG", pkg).replace("@SRC", apk.absolutePath)
         val f = File(ctx.cacheDir, "bb_update.sh")
         f.writeText(sh)
