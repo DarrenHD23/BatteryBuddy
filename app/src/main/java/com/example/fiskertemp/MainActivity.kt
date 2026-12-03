@@ -2038,7 +2038,7 @@ class MainActivity : Activity() {
 
     // ------------------------------------------------------- Layout 2 presets (up to 6)
     /** Settings that belong to the car, the install or the user's data rather than to how the screen looks: a preset leaves them alone. */
-    private val presetSkip = setOf("currentPreset", "startupPreset", "presets", "presetsL2", "presetsL1", "devToken", "betaOn", "betaUnlocked", "updDeferred", "source", "legacyCan", "canSafe", "testNoCan", "testNoReader", "testOldIds", "testCruise", "testChgB1", "testChgB2", "testTx610", "climateTx", "radioFavs", "reopenSettings", "reopenDash", "adasRestore", "adasOn", "spdAdjMph", "spdAdjKmh", "packKwh", "disclaimerOk", "disclaimerAt", "disclaimerVer", "carName", "carPaint", "carWheel", "solarDay", "solarDayMin", "solarDayMax", "lastDriveMode", "simSlider", "simSolarSlider", "presetAutoSave", "climLast", "lastElapsed", "lastElapsedWall", "lastV12", "lastV12At", "minV12", "supplyScanVer", "panicLoggedBoot", "exitLogged")
+    private val presetSkip = setOf("currentPreset", "startupPreset", "presets", "presetsL2", "presetsL1", "devToken", "betaOn", "betaUnlocked", "updDeferred", "source", "legacyCan", "canSafe", "testNoCan", "testNoReader", "testOldIds", "testCruise", "testChgB1", "testChgB2", "testTx610", "climateTx", "radioFavs", "reopenSettings", "reopenDash", "adasRestore", "adasOn", "spdAdjMph", "spdAdjKmh", "packKwh", "disclaimerOk", "disclaimerAt", "disclaimerVer", "carName", "carPaint", "carWheel", "solarDay", "solarDayMin", "solarDayMax", "lastDriveMode", "simSlider", "simSolarSlider", "presetAutoSave", "climLast", "lastElapsed", "lastElapsedWall", "lastV12", "lastV12At", "minV12", "supplyScanVer", "panicLoggedBoot", "exitLogged", "guardianVer")
 
     private fun curLayout() = prefs().getInt("layout", 1).let { if (it == 2 || it == 3) it else 1 }
     /** One shared list of up to 6 presets, whichever layout saved them (older per-layout lists are merged in the first time). */
@@ -7550,6 +7550,7 @@ class MainActivity : Activity() {
                 readRebootRecorder(restarted)
                 readPanicEvidence(restarted, reasons.joinToString(" ") { it.second })
                 scanSupplyVoltage()
+                logGuardianInfo()
             } catch (e: Throwable) { EventLog.add("startup facts failed: ${e.message}") }
         }.also { it.isDaemon = true }.start()
     }
@@ -7560,7 +7561,7 @@ class MainActivity : Activity() {
             val chk = Root.exec("ls /data/local/tmp/bb_logcat.txt* 2>/dev/null | head -n 3")
             if (chk.timedOut || chk.out.isBlank()) return
             if (restarted) {
-                val r = Root.exec("cat /data/local/tmp/bb_logcat.txt.1 /data/local/tmp/bb_logcat.txt 2>/dev/null | grep -aiE 'powerctl|reboot|shutdown|ShutdownThread|PowerManagerService|Restarting system|userrequested|sysrq|Force stopping|installPackage|PACKAGE_REPLACED|package_added|watchdog' | tail -n 70 | cut -c1-230")
+                val r = Root.exec("cat /data/local/tmp/bb_logcat.txt.1 /data/local/tmp/bb_logcat.txt 2>/dev/null | grep -aiE 'powerctl|reboot|shutdown|ShutdownThread|PowerManagerService|Restarting system|userrequested|sysrq|Force stopping|installPackage|PACKAGE_REPLACED|package_added|watchdog|guardian|retechimagine|pulse.*(kill|restart|reboot)' | tail -n 70 | cut -c1-230")
                 if (r.timedOut) EventLog.add("restart recorder: timed out reading the saved system log")
                 else EventLog.add("restart recorder (system log from the update, restart-related lines):\n" + r.out.trim().take(7000).ifBlank { "(no matching lines)" })
                 val t = Root.exec("tail -n 25 /data/local/tmp/bb_logcat.txt 2>/dev/null | cut -c1-230")
@@ -7568,6 +7569,21 @@ class MainActivity : Activity() {
             }
             Root.exec("rm -f /data/local/tmp/bb_logcat.txt*")
         } catch (e: Throwable) { EventLog.add("restart recorder failed: ${e.message}") }
+    }
+
+    /** Once per app version, with root: what the Pulse's own software keeps in its guardian folder (a possible watchdog that could restart the Pulse when an app is replaced). Read-only, sizes capped. */
+    private fun logGuardianInfo() {
+        try {
+            val ver = try { packageManager.getPackageInfo(packageName, 0).versionName ?: "" } catch (e: Exception) { "" }
+            if (prefs().getString("guardianVer", "") == ver) return
+            prefs().edit().putString("guardianVer", ver).apply()
+            val r = Root.exec("d=/data/local/tmp/pulse_guardian; echo '--folder'; ls -lAR \"${'$'}d\" 2>&1 | head -n 40; " +
+                "echo '--small files'; for f in \"${'$'}d\"/* \"${'$'}d\"/*/*; do [ -f \"${'$'}f\" ] && [ \"${'$'}(wc -c < \"${'$'}f\")\" -lt 2000 ] && { echo \"== ${'$'}f\"; head -c 500 \"${'$'}f\" | tr -c '[:print:]\\n' '?'; echo; }; done 2>/dev/null | head -n 60; " +
+                "echo '--Pulse packages'; pm list packages 2>/dev/null | grep -iE 'retechimagine|pulse|guardian' | head -n 8; " +
+                "echo '--Pulse processes'; ps -A 2>/dev/null | grep -iE 'retechimagine|guardian' | head -n 8", 12)
+            if (r.timedOut) EventLog.add("guardian info: root shell timed out")
+            else EventLog.add("guardian info (the Pulse's own software, read-only):\n" + r.out.trim().take(4000).ifBlank { "(nothing found)" })
+        } catch (e: Throwable) { EventLog.add("guardian info failed: ${e.message}") }
     }
 
     /** With root, after a Pulse restart that looks like a crash (kernel panic, watchdog, or an unexplained restart): copies what the kernel kept in pstore (its last console lines, the panic dump) into the event log. Read-only, once per boot, a little after start so it never competes with the CAN reader. */
