@@ -157,7 +157,7 @@ echo 1 > /proc/sys/kernel/sysrq; echo b > /proc/sysrq-trigger
         val sh = """
 PKG=@PKG; A=/data/local/tmp/bb_update.apk; B=/data/local/tmp/bb_backup
 cp @SRC §A && chmod 644 §A
-sleep 1
+sleep 3
 rm -f /data/local/tmp/bb_logcat.txt*
 nohup logcat -b all -v threadtime -f /data/local/tmp/bb_logcat.txt -r 1024 -n 2 >/dev/null 2>&1 &
 LP=§!
@@ -178,7 +178,7 @@ case "§R" in
     restorecon -R /data/data/§PKG ;;
   esac ;;
 esac
-am start -n §PKG/.MainActivity
+# (the app is not started again: the update leaves it closed, the user opens it)
 rm -f §A
 sleep 90
 kill §LP 2>/dev/null

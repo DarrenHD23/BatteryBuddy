@@ -6580,10 +6580,17 @@ class MainActivity : Activity() {
                 val dir = File(cacheDir, "update"); dir.deleteRecursively()
                 val apk = File(dir, "FiskerBattery-build${r.build}.apk")
                 Updater.download(r, apk) { p -> ui.post { bar.progress = p; pt.text = "Downloading\u2026 $p%" } }
-                ui.post { pt.text = "Installing\u2026 the app restarts by itself and keeps your settings"; bar.isIndeterminate = true }
+                ui.post { pt.text = "Installing\u2026 the app closes and keeps your settings; open it again afterwards"; bar.isIndeterminate = true }
                 if (Updater.rootAvailable()) {
                     prefs().edit().commit()
                     if (!Updater.installRoot(this, apk)) throw RuntimeException("could not start the installer")
+                    // the installer replaces the app a moment from now: close it, take its card out of Recents and end the process, so nothing of the old version stays in memory (it is not started again)
+                    EventLog.add("update: installer started, closing the app (it does not restart by itself)")
+                    ui.post {
+                        pulse?.stop()
+                        finishAndRemoveTask()
+                        ui.postDelayed({ android.os.Process.killProcess(android.os.Process.myPid()) }, 1200)
+                    }
                 } else {
                     ui.post {
                         if (!installReceiverOn) {
