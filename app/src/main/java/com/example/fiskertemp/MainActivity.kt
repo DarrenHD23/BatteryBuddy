@@ -403,6 +403,7 @@ class MainActivity : Activity() {
         InApp.init(this); InApp.log = { m -> EventLog.add(m) }; InApp.onChange = { refreshMediaCards() }
         logLastExits()
         logStartupFacts()
+        startAdcWatch()
         // a crash writes its stack trace to the event log before the app goes down
         val prevHandler = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { th, ex ->
@@ -7399,6 +7400,32 @@ class MainActivity : Activity() {
         }.also { it.isDaemon = true }.start()
     }
 
+    private var adcThread: Thread? = null
+
+    /** Logs the Pulse's eight ADC inputs (raw counts, 12 bit) with the car's 12 V reading: every 30 s, and at once (at most every 5 s) when one moves, so a dip on the Pulse's own supply shows up and the channel that follows the supply can be picked out. Reads a few small files; no root. */
+    private fun startAdcWatch() {
+        val dir = try { java.io.File("/sys/bus/iio/devices").listFiles()?.firstOrNull { java.io.File(it, "in_voltage0_raw").canRead() } } catch (e: Exception) { null } ?: return
+        adcThread = Thread {
+            val last = IntArray(8) { -1 }
+            var lastLog = 0L
+            while (!Thread.currentThread().isInterrupted) {
+                try { Thread.sleep(2000) } catch (e: InterruptedException) { return@Thread }
+                try {
+                    val v = IntArray(8) { i -> java.io.File(dir, "in_voltage${i}_raw").readText().trim().toIntOrNull() ?: -1 }
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    var moved = false
+                    for (i in 0 until 8) if (last[i] < 0 || (v[i] >= 0 && Math.abs(v[i] - last[i]) >= 40)) moved = true
+                    if (now - lastLog >= 30_000L || (moved && now - lastLog >= 5_000L)) {
+                        lastLog = now
+                        for (i in 0 until 8) last[i] = v[i]
+                        val car = canSnap.volts12
+                        EventLog.add("adc raw: " + v.joinToString(" ") + " | car 12V " + (car?.let { String.format("%.2f", it) } ?: "--"))
+                    }
+                } catch (e: Exception) { }
+            }
+        }.also { it.isDaemon = true; it.start() }
+    }
+
     private var marksAt = 0L
     private var minV12 = -1f
 
@@ -7866,7 +7893,7 @@ class MainActivity : Activity() {
         }
     }
 
-    override fun onDestroy() { EventLog.add("app stopped"); heartbeat?.interrupt(); stallWatch?.interrupt(); try { gpsListener?.let { (getSystemService(LOCATION_SERVICE) as android.location.LocationManager).removeUpdates(it) } } catch (e: Exception) { }; InApp.useExternal(); if (layoutRecreating) pulse?.saveTrip(); mediaWatcher?.stop(); try { btReceiver?.let { unregisterReceiver(it) } } catch (e: Exception) { }; pulse?.stop(); ui.removeCallbacksAndMessages(null); close(); super.onDestroy() }
+    override fun onDestroy() { EventLog.add("app stopped"); adcThread?.interrupt(); heartbeat?.interrupt(); stallWatch?.interrupt(); try { gpsListener?.let { (getSystemService(LOCATION_SERVICE) as android.location.LocationManager).removeUpdates(it) } } catch (e: Exception) { }; InApp.useExternal(); if (layoutRecreating) pulse?.saveTrip(); mediaWatcher?.stop(); try { btReceiver?.let { unregisterReceiver(it) } } catch (e: Exception) { }; pulse?.stop(); ui.removeCallbacksAndMessages(null); close(); super.onDestroy() }
 
     /** Send an AT or OBD command; read until the ELM '>' prompt (3 s timeout). */
     @Synchronized
