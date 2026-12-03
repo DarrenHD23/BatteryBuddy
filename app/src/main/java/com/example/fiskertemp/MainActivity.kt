@@ -11519,12 +11519,12 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         val bp = dp(if (small) 6f else 10f)
         if (l2) {
             // Layout 2: a single Close, at the driver's side (left in left-hand drive, right in right-hand drive)
-            val gripClear = dp(44f)         // the card's resize grip sits in the bottom-right corner: the X stays clear of it
+            val gripClear = 0f         // the grip is only drawn while the card is selected, so the X sits at the corner like the one on the other side
             if (rhd) closeRect.set(w - m - cw - gripClear, h - bp - xs, w - m - gripClear, h - bp) else closeRect.set(m, h - bp - xs, m + cw, h - bp)
             closeRect2.set(1e4f, 1e4f, 1e4f + 1f, 1e4f + 1f)
         } else {
             closeRect.set(m, h - bp - xs, m + cw, h - bp)
-            closeRect2.set(w - m - cw - dp(44f), h - bp - xs, w - m - dp(44f), h - bp)      // (clear of the resize grip)
+            closeRect2.set(w - m - cw, h - bp - xs, w - m, h - bp)      // (mirrors the left X; the grip only shows while the card is selected)
         }
         for (cr in listOf(closeRect, closeRect2)) {
             if (cr.left > w) continue
