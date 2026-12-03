@@ -1400,6 +1400,18 @@ class MainActivity : Activity() {
             text = "Lower the music while any door is open (back to normal 2 s after the doors close)"; isChecked = prefs().getBoolean("duckDoors", true)
             setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("duckDoors", on).apply() }
         }, 12)
+        val duckLbl = TextView(this).apply { textSize = 14f; setTextColor(Color.parseColor("#F0F3F8")) }
+        fun duckLblSet(pc: Int) { duckLbl.text = if (pc == 0) "Lower the music to: silent (0%)" else "Lower the music to: $pc% of the volume it was at" }
+        duckLblSet(prefs().getInt("duckPct", 30).coerceIn(0, 80))
+        box.add(duckLbl, 6)
+        box.add(SeekBar(this).apply {
+            max = 8; progress = prefs().getInt("duckPct", 30).coerceIn(0, 80) / 10
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(b: SeekBar?, v: Int, fromUser: Boolean) { duckLblSet(v * 10); if (fromUser) prefs().edit().putInt("duckPct", v * 10).apply() }
+                override fun onStartTrackingTouch(b: SeekBar?) {}
+                override fun onStopTrackingTouch(b: SeekBar?) {}
+            })
+        }, 2)
         box.add(TextView(this).apply {
             text = "Warning: turn this on in only one app at a time. If another app (for example Coastplay) also lowers the music when a door opens and has it on at the same time, the two will fight over the volume."
             textSize = 12f; setTextColor(Color.parseColor("#FFB74D"))
@@ -2645,6 +2657,22 @@ class MainActivity : Activity() {
         ui.post(r)
     }
     private var duckManual = false
+    private var duckRestoreTo = -1
+    private var inBackground = false
+    private var duckWatchStarted = false
+
+    /** Keeps the door check going while the app is hidden and the music is still lowered, so the volume comes back even if the doors close while another app is in front. */
+    private val duckWatch = object : Runnable {
+        override fun run() {
+            try { doorDuck(canSnap) } catch (e: Throwable) { }
+            if (duckFrom >= 0 || duckFading) { ui.postDelayed(this, 700); return }
+            duckWatchStarted = false
+            if (inBackground && useCan && prefs().getBoolean("pauseHidden", true) && pulse != null && !pausedHidden) {
+                pulse?.stop(); pausedHidden = true
+                EventLog.add("hidden: CAN reading paused (the music volume is back)")
+            }
+        }
+    }
     private fun doorDuck(s: CanSnapshot) {
         val now = System.currentTimeMillis()
         val bits = s.doorBits
@@ -2657,12 +2685,17 @@ class MainActivity : Activity() {
             if (duckFrom >= 0 && !duckFading) {
                 // the volume was changed by hand while the door is open: leave it alone from now on (until the doors have closed)
                 val now2 = try { am.getStreamVolume(st) } catch (e: Exception) { duckLevel }
-                if (Math.abs(now2 - duckLevel) > 0) { duckFrom = -1; duckManual = true; prefs().edit().remove("duckFrom").remove("duckLevel").apply() }
+                // (the head unit can read back a step either side of what was set, so one step is not a change by hand)
+                if (Math.abs(now2 - duckLevel) > 1) { duckFrom = -1; duckManual = true; prefs().edit().remove("duckFrom").remove("duckLevel").apply() }
             }
             if (duckFrom < 0 && !duckManual) {
-                val cur = am.getStreamVolume(st)
-                if (cur <= 1) return
-                duckFrom = cur; duckLevel = Math.round(cur * 0.30f).coerceAtLeast(1)       // down to 30% of where it was, faded
+                val pct = prefs().getInt("duckPct", 30).coerceIn(0, 90)
+                var cur = am.getStreamVolume(st)
+                // doors opened again while the volume was still fading back up: the level to return to is where that fade was heading
+                if (duckFading && duckRestoreTo > cur) cur = duckRestoreTo
+                duckRestoreTo = -1
+                if (cur <= (if (pct == 0) 0 else 1)) return
+                duckFrom = cur; duckLevel = Math.round(cur * pct / 100f).let { if (pct > 0) it.coerceAtLeast(1) else 0 }       // down to the chosen percent of where it was, faded
                 try { duckFade(am, st, duckLevel, 900L); prefs().edit().putInt("duckFrom", cur).putInt("duckLevel", duckLevel).apply() } catch (e: Exception) { duckFrom = -1 }
             }
         } else if (duckFrom >= 0) {
@@ -2671,7 +2704,7 @@ class MainActivity : Activity() {
                 try {
                     val cur = am.getStreamVolume(st)
                     // put it back unless it was turned up on purpose meanwhile (the head unit may report a step either side of what was set)
-                    if (cur <= duckLevel + 1) duckFade(am, st, duckFrom, 1500L)
+                    if (cur <= duckLevel + 1) { duckRestoreTo = duckFrom; duckFade(am, st, duckFrom, 1500L) }
                    
                 } catch (e: Exception) {}
                 prefs().edit().remove("duckFrom").remove("duckLevel").apply()
@@ -7401,23 +7434,39 @@ class MainActivity : Activity() {
     }
 
     private var adcThread: Thread? = null
+    private var boardText: String? = null
+
+    /** Which board the Pulse is built on (model, board, device, hardware), for the voltage log lines; read once. */
+    private fun boardInfo(): String {
+        boardText?.let { return it }
+        fun gp(k: String): String = try { val pr = Runtime.getRuntime().exec(arrayOf("getprop", k)); pr.inputStream.bufferedReader().readText().trim().also { pr.destroy() } } catch (e: Exception) { "" }
+        val dt = try { java.io.File("/proc/device-tree/model").readText().trim('\u0000', ' ', '\n') } catch (e: Exception) { "" }
+        val t = listOf("model" to dt, "product" to gp("ro.product.model"), "board" to gp("ro.product.board"), "device" to gp("ro.product.device"), "hardware" to gp("ro.hardware"), "platform" to gp("ro.board.platform"))
+            .filter { it.second.isNotEmpty() }.joinToString(", ") { "${it.first}=${it.second}" }.ifEmpty { "board unknown" }
+        boardText = t
+        return t
+    }
 
     /** Logs the Pulse's eight ADC inputs (raw counts, 12 bit) with the car's 12 V reading: every 30 s, and at once (at most every 5 s) when one moves, so a dip on the Pulse's own supply shows up and the channel that follows the supply can be picked out. Reads a few small files; no root. */
     private fun startAdcWatch() {
         val dir = try { java.io.File("/sys/bus/iio/devices").listFiles()?.firstOrNull { java.io.File(it, "in_voltage0_raw").canRead() } } catch (e: Exception) { null } ?: return
         adcThread = Thread {
-            val last = IntArray(8) { -1 }
+            // boards differ (Radxa Rock 5C, Orange Pi 5 Pro...): what is fitted and which channel carries the supply is not assumed
+            val chans = (dir.list() ?: emptyArray()).mapNotNull { Regex("in_voltage(\\d+)_raw").matchEntire(it)?.groupValues?.get(1)?.toIntOrNull() }.sorted()
+            if (chans.isEmpty()) return@Thread
+            EventLog.add("adc: " + boardInfo() + "; " + dir.name + " channels " + chans.joinToString(",") + "; scale " + (try { java.io.File(dir, "in_voltage_scale").readText().trim() } catch (e: Exception) { "?" }) + " mV per count")
+            val last = IntArray(chans.size) { -1 }
             var lastLog = 0L
             while (!Thread.currentThread().isInterrupted) {
                 try { Thread.sleep(2000) } catch (e: InterruptedException) { return@Thread }
                 try {
-                    val v = IntArray(8) { i -> java.io.File(dir, "in_voltage${i}_raw").readText().trim().toIntOrNull() ?: -1 }
+                    val v = IntArray(chans.size) { i -> java.io.File(dir, "in_voltage${chans[i]}_raw").readText().trim().toIntOrNull() ?: -1 }
                     val now = android.os.SystemClock.elapsedRealtime()
                     var moved = false
-                    for (i in 0 until 8) if (last[i] < 0 || (v[i] >= 0 && Math.abs(v[i] - last[i]) >= 40)) moved = true
+                    for (i in v.indices) if (last[i] < 0 || (v[i] >= 0 && Math.abs(v[i] - last[i]) >= 40)) moved = true
                     if (now - lastLog >= 30_000L || (moved && now - lastLog >= 5_000L)) {
                         lastLog = now
-                        for (i in 0 until 8) last[i] = v[i]
+                        for (i in v.indices) last[i] = v[i]
                         val car = canSnap.volts12
                         EventLog.add("adc raw: " + v.joinToString(" ") + " | car 12V " + (car?.let { String.format("%.2f", it) } ?: "--"))
                     }
@@ -7456,7 +7505,7 @@ class MainActivity : Activity() {
                 fun gp(k: String): String = try { val pr = Runtime.getRuntime().exec(arrayOf("getprop", k)); pr.inputStream.bufferedReader().readText().trim().also { pr.destroy() } } catch (e: Exception) { "" }
                 val reasons = listOf("sys.boot.reason", "persist.sys.boot.reason", "sys.boot.reason.last", "ro.boot.bootreason").map { it to gp(it) }.filter { it.second.isNotEmpty() }
                 val restarted = lastEl >= 0 && nowEl < lastEl
-                val sb = StringBuilder("startup: Pulse up for ${uptimeSecs()} s (booted about ${f.format(java.util.Date(System.currentTimeMillis() - nowEl))}); ")
+                val sb = StringBuilder("startup: board ${boardInfo()}; Pulse up for ${uptimeSecs()} s (booted about ${f.format(java.util.Date(System.currentTimeMillis() - nowEl))}); ")
                 sb.append(when {
                     lastEl < 0 -> "no earlier run to compare with; "
                     restarted -> "THE PULSE RESTARTED since the app last ran (it had been up ${lastEl / 1000} s when last noted at ${f.format(java.util.Date(lastWall))}); "
@@ -7500,7 +7549,7 @@ class MainActivity : Activity() {
         val ver = try { packageManager.getPackageInfo(packageName, 0).versionName ?: "" } catch (e: Exception) { "" }
         if (prefs().getString("supplyScanVer", "") == ver) return
         prefs().edit().putString("supplyScanVer", ver).apply()
-        val out = StringBuilder("supply voltage scan (no root):\n")
+        val out = StringBuilder("supply voltage scan (no root), board ${boardInfo()}:\n")
         fun rd(f: java.io.File): String? = try { if (f.isFile && f.canRead()) f.readText().trim().take(60) else null } catch (e: Exception) { null }
         val key = Regex("volt|vbat|vin|vsys|curr|current|status|online|present|health|type|raw|scale|_input|^name$|capacity|power", RegexOption.IGNORE_CASE)
         fun dump(title: String, dir: String, max: Int) {
@@ -7895,7 +7944,11 @@ class MainActivity : Activity() {
         extraView?.let { it.animate().cancel(); it.visibility = View.GONE; it.alpha = 0f }
         if (Seasonal.active) { Seasonal.active = false; if (::roadView.isInitialized) roadView.invalidate() }
         extraDriven = false
-        if (useCan && prefs().getBoolean("pauseHidden", true) && pulse != null) {
+        inBackground = true
+        if (duckFrom >= 0 || duckFading) {
+            // the music is lowered for an open door: keep reading the doors until the volume is back
+            if (!duckWatchStarted) { duckWatchStarted = true; ui.postDelayed(duckWatch, 700); EventLog.add("hidden while the music is lowered: still watching the doors") }
+        } else if (useCan && prefs().getBoolean("pauseHidden", true) && pulse != null) {
             pulse?.stop(); pausedHidden = true
             EventLog.add("hidden: CAN reading paused")
         }
@@ -7904,6 +7957,7 @@ class MainActivity : Activity() {
     override fun onStart() {
         super.onStart()
         EventLog.add("started")
+        inBackground = false
         if (pausedHidden) {
             pausedHidden = false
             if (useCan) { pulse?.start(); EventLog.add("visible: CAN reading resumed") }
