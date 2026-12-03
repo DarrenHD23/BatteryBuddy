@@ -7282,7 +7282,7 @@ class MainActivity : Activity() {
         if (!::dashRoot.isInitialized || dashRoot.width <= 0) return
         if (cardHasCustom(dashCruise) || (cardMode >= 2 && cardView === dashCruise)) return      // placed by hand: it stays where it was put
         val r = IntArray(2); dashRoot.getLocationInWindow(r)
-        val lp = dashCruise.layoutParams as FrameLayout.LayoutParams
+        val lp = dashCruise.layoutParams as? FrameLayout.LayoutParams ?: return      // not attached to the dash right now (a rebuild is under way): skip this tick
         fun size(sz: Int) { val h = (sz * 1.55f).toInt(); if (lp.width != sz || lp.height != h) { lp.width = sz; lp.height = h; dashCruise.layoutParams = lp } }
         if (adasMode && prefs().getBoolean("adasHideGauges", false) && ::adasSpdBox.isInitialized && adasSpdBox.width > 0) {
             val sa = IntArray(2); adasSpdBox.getLocationInWindow(sa)
