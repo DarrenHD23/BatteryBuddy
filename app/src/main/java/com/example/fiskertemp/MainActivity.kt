@@ -7084,6 +7084,9 @@ class MainActivity : Activity() {
         styleDark(d)
     }
 
+    private var firstCanStart = true
+    private val canStartDelayMs = 5000L
+
     private fun applySource(pulseMode: Boolean) {
         useCan = pulseMode
         getSharedPreferences("prefs", MODE_PRIVATE).edit().putString("source", if (pulseMode) "pulse" else "dongle").apply()
@@ -7103,7 +7106,12 @@ class MainActivity : Activity() {
             close()                                   // let go of the dongle
             val p = pulse ?: PulseCan(this, { m -> log(m) }, { snap -> canSnap = snap }).also { pulse = it; it.flipPower = prefs().getBoolean("flipPower", false) }
             p.safeMode = prefs().getBoolean("canSafe", true)
-            p.start()
+            // at app start the CAN reading waits a few seconds (to see whether opening the bus right at start is behind the crashes); later switches start it at once
+            if (firstCanStart) {
+                firstCanStart = false
+                EventLog.add("CAN reading will start in ${canStartDelayMs / 1000} s")
+                ui.postDelayed({ if (useCan && pulse === p && !pausedHidden) p.start() }, canStartDelayMs)
+            } else p.start()
             Thread { rootCheck()?.let { w -> ui.post { toast(w) } } }.start()
             ui.post(canTick)
         } else {
