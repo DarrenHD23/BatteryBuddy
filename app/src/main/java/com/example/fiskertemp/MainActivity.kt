@@ -402,6 +402,7 @@ class MainActivity : Activity() {
         }
         InApp.init(this); InApp.log = { m -> EventLog.add(m) }; InApp.onChange = { refreshMediaCards() }
         logLastExits()
+        logStartupFacts()
         // a crash writes its stack trace to the event log before the app goes down
         val prevHandler = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { th, ex ->
@@ -1679,6 +1680,14 @@ class MainActivity : Activity() {
             }
         }, 8)
         box.add(Button(this).apply {
+            text = "Send event log for analysis"; isAllCaps = false
+            setOnClickListener {
+                darkDialog().setTitle("Send event log for analysis")
+                    .setMessage("This opens your email app with the event log attached, addressed to the developer. The log lists what the app saw and did (CAN readings, speed-limit and trip events, Bluetooth device names). Nothing is sent until you press send in your email app.")
+                    .setPositiveButton("Continue") { _, _ -> sendEventLog() }.setNegativeButton("Cancel", null).showDark()
+            }
+        }, 8)
+        box.add(Button(this).apply {
             text = "Show event log"; isAllCaps = false
             setOnClickListener {
                 var cleared = 0            // lines hidden by Clear log buffer (the saved log itself is kept; only Delete log removes it)
@@ -2534,6 +2543,7 @@ class MainActivity : Activity() {
         val s = canSnap
         // a new drive begins when the car goes from not ready to ready: the notice must be agreed to again
         if (s.ready != null) lastReadySeen = s.ready
+        saveRunMarks(s)
         p.flipPower = prefs().getBoolean("flipPower", false)
         if (s.avgTempC != lastTempC) { lastTempC = s.avgTempC; showTemp(s.avgTempC, useFahrenheit) }
         if (::climateView.isInitialized && climateView.visibility == View.VISIBLE) { climateView.fahrenheit = useFahrenheit; climateView.snap = s }
@@ -7360,6 +7370,84 @@ class MainActivity : Activity() {
                 }
             }
         }.also { it.isDaemon = true; it.start() }
+    }
+
+    /** Writes the newest part of the event log to a file and opens the email app with it attached, addressed to the developer. */
+    private fun sendEventLog() {
+        Thread {
+            try {
+                val dir = java.io.File(cacheDir, "share"); dir.mkdirs()
+                val f = java.io.File(dir, "BatteryBuddy-event-log.txt")
+                val ver = try { packageManager.getPackageInfo(packageName, 0).versionName } catch (e: Exception) { "?" }
+                val head = "Fisker Battery Buddy event log\nApp: $ver\nDevice: ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}\nPulse up for ${uptimeSecs()} s\n\n"
+                f.writeText(head + EventLog.text(20000))
+                val uri = Uri.parse("content://com.example.fiskertemp.logshare/" + f.name)
+                ui.post {
+                    val i = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_EMAIL, arrayOf("darrenhd@gmail.com"))
+                        putExtra(Intent.EXTRA_SUBJECT, "Fisker Battery Buddy event log ($ver)")
+                        putExtra(Intent.EXTRA_TEXT, "Event log attached. What happened (and about when):\n\n")
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        clipData = ClipData.newRawUri("event log", uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    try { startActivity(Intent.createChooser(i, "Send event log by email")) }
+                    catch (e: Exception) { toast("No email app found on this device. Use Show event log, then Copy.") }
+                }
+            } catch (e: Throwable) { ui.post { toast("Could not prepare the log: ${e.message}") } }
+        }.also { it.isDaemon = true }.start()
+    }
+
+    private var marksAt = 0L
+    private var minV12 = -1f
+
+    /** Every 30 s while the CAN is read: what a later start needs to tell a Pulse restart from an app restart, and the last 12 V battery reading. */
+    private fun saveRunMarks(s: CanSnapshot) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - marksAt < 30_000L) return
+        marksAt = now
+        val e = prefs().edit().putLong("lastElapsed", now).putLong("lastElapsedWall", System.currentTimeMillis())
+        s.volts12?.let { v ->
+            val fv = v.toFloat()
+            if (minV12 < 0f || fv < minV12) minV12 = fv
+            e.putFloat("lastV12", fv).putLong("lastV12At", System.currentTimeMillis()).putFloat("minV12", minV12)
+        }
+        e.apply()
+    }
+
+    /** At start, one line for the event log: Pulse uptime, whether the Pulse itself restarted since the app last ran, the boot reason Android gives (if any), and the last 12 V battery reading. */
+    private fun logStartupFacts() {
+        val p = prefs()
+        val nowEl = android.os.SystemClock.elapsedRealtime()
+        val lastEl = p.getLong("lastElapsed", -1L); val lastWall = p.getLong("lastElapsedWall", 0L)
+        val v = p.getFloat("lastV12", -1f); val vAt = p.getLong("lastV12At", 0L); val vMin = p.getFloat("minV12", -1f)
+        p.edit().putLong("lastElapsed", nowEl).putLong("lastElapsedWall", System.currentTimeMillis()).remove("minV12").apply()
+        Thread {
+            try {
+                val f = java.text.SimpleDateFormat("MM-dd HH:mm:ss", java.util.Locale.US)
+                fun gp(k: String): String = try { val pr = Runtime.getRuntime().exec(arrayOf("getprop", k)); pr.inputStream.bufferedReader().readText().trim().also { pr.destroy() } } catch (e: Exception) { "" }
+                val reasons = listOf("sys.boot.reason", "persist.sys.boot.reason", "sys.boot.reason.last", "ro.boot.bootreason").map { it to gp(it) }.filter { it.second.isNotEmpty() }
+                val restarted = lastEl >= 0 && nowEl < lastEl
+                val sb = StringBuilder("startup: Pulse up for ${uptimeSecs()} s (booted about ${f.format(java.util.Date(System.currentTimeMillis() - nowEl))}); ")
+                sb.append(when {
+                    lastEl < 0 -> "no earlier run to compare with; "
+                    restarted -> "THE PULSE RESTARTED since the app last ran (it had been up ${lastEl / 1000} s when last noted at ${f.format(java.util.Date(lastWall))}); "
+                    else -> "no Pulse restart since the app last ran (last noted ${f.format(java.util.Date(lastWall))}); "
+                })
+                sb.append("boot reason: ").append(if (reasons.isEmpty()) "none given by Android" else reasons.joinToString("  ") { "${it.first}=${it.second}" }).append("; ")
+                sb.append(if (v < 0f) "last 12V battery reading: none saved" else "last 12V battery reading before this start: ${String.format("%.2f", v)} V at ${f.format(java.util.Date(vAt))}" + (if (vMin > 0f) " (lowest ${String.format("%.2f", vMin)} V in that run)" else ""))
+                // the Pulse's own supply, if Android exposes one
+                try {
+                    val ps = java.io.File("/sys/class/power_supply").listFiles()?.mapNotNull { d ->
+                        val mv = java.io.File(d, "voltage_now").takeIf { it.canRead() }?.readText()?.trim()?.toLongOrNull() ?: return@mapNotNull null
+                        d.name + " " + String.format("%.2f", mv / 1_000_000.0) + " V"
+                    }
+                    if (!ps.isNullOrEmpty()) sb.append("; power supply: ").append(ps.joinToString(", "))
+                } catch (e: Exception) { }
+                EventLog.add(sb.toString())
+            } catch (e: Throwable) { EventLog.add("startup facts failed: ${e.message}") }
+        }.also { it.isDaemon = true }.start()
     }
 
     private fun uptimeSecs(): String = try { java.io.File("/proc/uptime").readText().trim().split(" ")[0].toDouble().toInt().toString() } catch (e: Exception) { "?" }

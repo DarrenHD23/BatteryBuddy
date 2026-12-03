@@ -33,6 +33,12 @@
         android:icon="@mipmap/ic_launcher"
         android:label="Fisker Battery Buddy"
         android:theme="@style/AppTheme">
+        <!-- serves the prepared event log to the email app (Settings > Send event log for analysis) -->
+        <provider
+            android:name=".LogShare"
+            android:authorities="com.example.fiskertemp.logshare"
+            android:exported="false"
+            android:grantUriPermissions="true" />
         <activity
             android:name=".MainActivity"
             android:exported="true"
