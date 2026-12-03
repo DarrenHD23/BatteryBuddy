@@ -404,6 +404,7 @@ class MainActivity : Activity() {
         logLastExits()
         logStartupFacts()
         startAdcWatch()
+        grantBluetoothWithRoot()
         // a crash writes its stack trace to the event log before the app goes down
         val prevHandler = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { th, ex ->
@@ -7430,6 +7431,19 @@ class MainActivity : Activity() {
                     catch (e: Exception) { toast("No email app found on this device. Use Show event log, then Copy.") }
                 }
             } catch (e: Throwable) { ui.post { toast("Could not prepare the log: ${e.message}") } }
+        }.also { it.isDaemon = true }.start()
+    }
+
+    /** The Bluetooth link check needs the "Nearby devices" permission; if it is missing and root works, grant it, so nobody has to find the setting. */
+    private fun grantBluetoothWithRoot() {
+        if (Build.VERSION.SDK_INT < 31) return
+        if (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED) return
+        Thread {
+            try {
+                val r = Root.exec("pm grant $packageName android.permission.BLUETOOTH_CONNECT; pm grant $packageName android.permission.BLUETOOTH_SCAN")
+                val now = checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+                EventLog.add("bluetooth: Nearby devices permission was missing; granted with root: " + (if (now) "yes" else "no (" + r.out.trim().take(120) + ")"))
+            } catch (e: Throwable) { EventLog.add("bluetooth: could not grant the permission: ${e.message}") }
         }.also { it.isDaemon = true }.start()
     }
 
