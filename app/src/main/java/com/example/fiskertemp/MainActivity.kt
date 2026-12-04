@@ -5950,6 +5950,7 @@ class MainActivity : Activity() {
                 climateView.fanControl = prefs().getBoolean("climateTx", true)
                 placeClimate()
                 climateView.bringToFront(); climateView.visibility = View.VISIBLE
+                if (::cardOverlay.isInitialized && cardOverlay.parent === climateView.parent) cardOverlay.bringToFront()      // the outline and grip are drawn over the Climate screen, not under it
                 if (::cautionView.isInitialized && cautionView.visibility == View.VISIBLE) cautionView.bringToFront()   // the beta notice stays on top
     }
 
@@ -7372,7 +7373,7 @@ class MainActivity : Activity() {
         dashStrip.setItems(everything)
         dashRow.setItems(everything)
         tripPanel.bevel = curLayout() == 3
-        if (::mediaCard.isInitialized) { mediaCard.l3 = curLayout() == 3; mediaCard.cardSelected = (cardSel === mediaCard) }
+        if (::mediaCard.isInitialized) { mediaCard.l3 = curLayout() == 3; mediaCard.xSel = true; mediaCard.cardSelected = (cardSel === mediaCard) }
         styleAllButton()
         if (tripPanel.visibility == View.VISIBLE || tripDlgView != null) {
             if (tripPanel.autoFit && !l2Applied) {
@@ -12306,6 +12307,7 @@ class MediaCardView(ctx: Context) : View(ctx) {
     var l2 = false                                    // Layout 2: the button column and star sit clear of the transport buttons
     var fullBleed = false                             // Layout 2: the art fills the card, the text sits centred over its lower part
     var onClose: (() -> Unit)? = null                 // when set, a small X sits in a top corner of the card and closes it
+    var xSel = false                                  // the X shows only while the card is selected (the main media card in every layout)
     var l3 = false                                    // Layout 3: the X shows only while the card is selected, and the four buttons are bigger and sit up along the right edge
         set(v) { if (field != v) { field = v; invalidate() } }
     var cardSelected = false
@@ -12401,7 +12403,7 @@ class MediaCardView(ctx: Context) : View(ctx) {
         val wide = w >= dp(520f) && !small
         // the close X: the top right corner (top left in right-hand drive on a wide card, where everything is mirrored)
         closeBtn.setEmpty()
-        if (onClose != null && (!l3 || cardSelected)) {
+        if (onClose != null && (!(l3 || xSel) || cardSelected)) {
             val xs = dp(if (small || h < dp(130f)) 24f else 28f); val inset = dp(6f)
             if (wide && rhd) closeBtn.set(inset, inset, inset + xs, inset + xs) else closeBtn.set(w - inset - xs, inset, w - inset, inset + xs)
         }
