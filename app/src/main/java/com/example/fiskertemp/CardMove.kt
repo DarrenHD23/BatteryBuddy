@@ -44,6 +44,7 @@ class CardGripOverlay(ctx: Context, private val provider: () -> List<Info>) : Vi
                 p.style = Paint.Style.STROKE; p.strokeWidth = 2f * d; p.color = Color.argb(230, 120, 190, 255); p.pathEffect = DashPathEffect(floatArrayOf(10 * d, 6 * d), 0f)
                 c.drawRoundRect(g.box, 14 * d, 14 * d, p); p.pathEffect = null
             }
+            var sideRect: RectF? = null
             if (g.cols > 0 && g.rows > 0) {
                 // while resizing: a little picture of the grid squares the card covers, with the count (columns x rows), in the middle of the card
                 val cell = 4f * d; val gap = 1f * d
@@ -53,11 +54,23 @@ class CardGripOverlay(ctx: Context, private val provider: () -> List<Info>) : Vi
                 p.style = Paint.Style.FILL; p.textSize = 18f * d; p.typeface = android.graphics.Typeface.DEFAULT_BOLD; p.textAlign = Paint.Align.LEFT
                 val tw = p.measureText(txt)
                 val pw = maxOf(gw, tw) + 24 * d; val ph = gh + 18f * d + 30 * d
-                val cx = g.box.centerX(); val cy = g.box.centerY()
-                val pr = RectF(cx - pw / 2, cy - ph / 2, cx + pw / 2, cy + ph / 2)
+                // outside the object, so the object being resized stays in view: above it if there is room, else below, else beside it
+                val gap8 = 8 * d; val vw = width.toFloat(); val vh = height.toFloat()
+                val cx = (g.box.centerX()).coerceIn(pw / 2 + 4 * d, maxOf(pw / 2 + 4 * d, vw - pw / 2 - 4 * d))
+                var cy = g.box.centerY()
+                if (g.box.top - gap8 - ph >= 4 * d) cy = g.box.top - gap8 - ph / 2
+                else if (g.box.bottom + gap8 + ph <= vh - 4 * d) cy = g.box.bottom + gap8 + ph / 2
+                else {
+                    val sideY = g.box.centerY().coerceIn(ph / 2 + 4 * d, maxOf(ph / 2 + 4 * d, vh - ph / 2 - 4 * d))
+                    val pr0 = if (g.box.left - gap8 - pw >= 4 * d) RectF(g.box.left - gap8 - pw, sideY - ph / 2, g.box.left - gap8, sideY + ph / 2)
+                              else if (g.box.right + gap8 + pw <= vw - 4 * d) RectF(g.box.right + gap8, sideY - ph / 2, g.box.right + gap8 + pw, sideY + ph / 2) else null
+                    if (pr0 != null) { cy = sideY; sideRect = pr0 }
+                }
+                val pr = sideRect ?: RectF(cx - pw / 2, cy - ph / 2, cx + pw / 2, cy + ph / 2)
+                val cx2 = pr.centerX()
                 p.color = Color.argb(225, 16, 22, 36); c.drawRoundRect(pr, 12 * d, 12 * d, p)
-                p.color = Color.WHITE; c.drawText(txt, cx - tw / 2, pr.top + 12 * d + 16 * d, p)
-                val x0 = cx - gw / 2; val y0 = pr.top + 12 * d + 24 * d
+                p.color = Color.WHITE; c.drawText(txt, cx2 - tw / 2, pr.top + 12 * d + 16 * d, p)
+                val x0 = cx2 - gw / 2; val y0 = pr.top + 12 * d + 24 * d
                 p.color = Color.argb(235, 120, 190, 255)
                 for (ri in 0 until shownR) for (ci in 0 until shownC) c.drawRect(x0 + ci * (cell + gap), y0 + ri * (cell + gap), x0 + ci * (cell + gap) + cell, y0 + ri * (cell + gap) + cell, p)
             }
