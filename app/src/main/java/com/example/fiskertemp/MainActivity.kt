@@ -7672,11 +7672,13 @@ class MainActivity : Activity() {
                 else if (!t.timedOut) EventLog.add("restart recording: there was no earlier recording (it starts with this build, or the app had not run with root before)")
             }
             // start it if it is not running (it dies with a restart of the Pulse; an app update or kill may also end it)
-            val up = Root.exec("pgrep -f 'bb_rec/rec[.]txt' 2>/dev/null | head -n 1").out.trim()
+            val up = Root.exec("pgrep -f 'bb_sync_v2' 2>/dev/null | head -n 1").out.trim()
             if (up.isEmpty()) {
-                val cmd = "mkdir -p $dir; chmod 777 $dir; nohup setsid logcat -b main,system,events,crash -v threadtime -f $dir/rec.txt -r 512 -n 3 " +
-                    "'*:W' ActivityManager:I ShutdownThread:V PowerManagerService:I Watchdog:V init:I lowmemorykiller:I am_kill:I am_proc_died:I am_low_memory:I am_crash:I am_anr:I >/dev/null 2>&1 &"
-                Root.exec(cmd)
+                // (version 2 also flushes the file to the flash every 2 s: after a sudden reset the last seconds before it were lost otherwise)
+                Root.exec("pkill -f 'logcat.*bb_rec/rec[.]txt' 2>/dev/null; true")
+                val script = "mkdir -p $dir; chmod 777 $dir; nohup setsid sh -c ': bb_sync_v2; logcat -b main,system,events,crash -v threadtime -f $dir/rec.txt -r 512 -n 3 " +
+                    "\"*:W\" ActivityManager:I ShutdownThread:V PowerManagerService:I Watchdog:V init:I lowmemorykiller:I am_kill:I am_proc_died:I am_low_memory:I am_crash:I am_anr:I >/dev/null 2>&1 & L=\$!; while kill -0 \$L 2>/dev/null; do sleep 2; sync; done' >/dev/null 2>&1 &"
+                Root.exec(script)
             }
         } catch (e: Throwable) { EventLog.add("restart recording failed: ${e.message}") }
     }
