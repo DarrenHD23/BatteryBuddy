@@ -3259,8 +3259,7 @@ class MainActivity : Activity() {
     /** Cards with no visible grip (hold to move only). */
     private fun noGrip(v: View) = autoPlaced(v) || (curLayout() == 3 && (v === dashMid || (::dashSpeedGauge.isInitialized && v === dashSpeedGauge)))      // the grip is drawn only while the item is selected
     /** The small items that cannot be resized at all (their grip area does nothing). */
-    private fun noResize(v: View) = autoPlaced(v) && v !== dashClock && !(::dashSpeedGauge.isInitialized && v === dashSpeedGauge) && !(::dashPowerGauge.isInitialized && v === dashPowerGauge) &&
-        !(::dashSlot.isInitialized && v === dashSlot) && !(::dashLight.isInitialized && v === dashLight) && !(::dashCruise.isInitialized && v === dashCruise) && !(::dashBatPct.isInitialized && (v === dashBatPct || v === dashRange)) && !(::dashTurnL.isInitialized && (v === dashTurnL || v === dashTurnR))
+    private fun noResize(v: View) = false      // every object can be resized (READY, the buttons, the drive mode and the others scale like the rest)
     /** The resize grip. On a small object the usual grip would cover the whole object, so it is bigger and sits just outside the bottom-right corner (kept inside the dashboard). */
     private fun cardGrip(box: RectF): RectF {
         if (Math.min(box.width(), box.height()) >= dp(84)) return RectF(box.right - dp(34), box.bottom - dp(34), box.right + dp(2), box.bottom + dp(2))
@@ -3916,6 +3915,7 @@ class MainActivity : Activity() {
                     cardScreenBox(v, b)
                     if (!noResize(v) && cardSel === v && cardGrip(b).contains(x, y)) {      // (the grip is only there once the card is selected)
                         cardMode = 3; cardName = name; cardView = v
+                        if (autoPlaced(v) && readCard(name) == null) { v.pivotX = 0f; v.pivotY = 0f }      // an item the layout places itself grows from its top-left corner, so the corner follows the finger
                         cardStartS = v.scaleX; cardBox0.set(b); cardGrabX = x - b.right; cardGrabY = y - b.bottom
                         dashRoot.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
                         if (::cardOverlay.isInitialized) cardOverlay.invalidate()
