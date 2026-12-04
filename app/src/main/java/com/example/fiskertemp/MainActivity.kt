@@ -3941,7 +3941,7 @@ class MainActivity : Activity() {
                     // the shortcuts page has its own long press on its tiles: there the card is picked up by its bottom strip only
                     val pg = (v as? PagerCardView)?.currentPage
                     if (pg is ShortcutsCardView && y < b.bottom - dp(18) * v.scaleY && y > b.top + dp(56) * v.scaleY) return false      // the app tiles keep their own long press: pick the card up by its title strip or the dots below
-                    if (v === climateView && y > b.top + dp(64)) continue         // the Climate screen is picked up by its top strip (the rest is buttons and dials)
+                    // (the Climate screen is picked up by a long press anywhere on it: its buttons only act on a quick tap, so a hold is never a button press)
                     // parked, a long press on the 3D car itself opens the full-screen viewer (the ring fills for a second): the card is not picked up from there,
                     // it is picked up by a long press on the rest of the road column
                     if (v === dashMid && viewerLayer == null && carView.speedKmh < 1f && cardSel !== v && carTouchRect()?.contains(ev.rawX, ev.rawY) == true) return false
