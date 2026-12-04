@@ -3855,7 +3855,7 @@ class MainActivity : Activity() {
                         val lp = v.layoutParams as? FrameLayout.LayoutParams
                         if (cardFreeSize(v) && lp != null) {
                             // free resize: width and height follow the finger separately
-                            val minW = if (v === climateView) dp(420) else dp(48); val minH = if (v === climateView) dp(150) else dp(24)      // the media card can be made any shape, down to two by one grid squares
+                            val minW = if (v === climateView) dp(480) else dp(48); val minH = if (v === climateView) dp(235) else dp(24)      // the media card can be made any shape, down to two by one grid squares
                             val w = nw.toInt().coerceIn(minW, maxOf(minW, dashRoot.width)); val h = nh.toInt().coerceIn(minH, maxOf(minH, if (v === climateView) climateMaxH() else dashRoot.height))
                             if (lp.width != w || lp.height != h) { lp.width = w; lp.height = h; if (v === climateView) { lp.rightMargin = 0; lp.bottomMargin = 0 }; v.layoutParams = lp }
                             v.scaleX = 1f; v.scaleY = 1f; cardSized = true
@@ -5987,7 +5987,7 @@ class MainActivity : Activity() {
         if (dashRoot.height <= 0) return Int.MAX_VALUE
         var mx = (dashRoot.height * 0.5f).toInt()
         if (climateHDp > 0) mx = minOf(mx, dp(climateHDp))
-        return maxOf(mx, dp(150))
+        return maxOf(mx, dp(235))
     }
 
     private fun placeClimate() {
@@ -6019,7 +6019,7 @@ class MainActivity : Activity() {
         }
         readCard("climate")?.takeIf { it.size == 5 }?.let { st ->
             val dn = resources.displayMetrics.density
-            lp.width = maxOf((st[3] * dn).toInt(), dp(420)); lp.height = (st[4] * dn).toInt().coerceIn(dp(150), climateMaxH()); lp.rightMargin = 0; lp.bottomMargin = 0; climateView.floating = true; climateSizedByUs = true
+            lp.width = maxOf((st[3] * dn).toInt(), dp(480)); lp.height = (st[4] * dn).toInt().coerceIn(dp(235), climateMaxH()); lp.rightMargin = 0; lp.bottomMargin = 0; climateView.floating = true; climateSizedByUs = true
         }
         climateView.layoutParams = lp
     }
@@ -12071,9 +12071,13 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         val hdrH = if (hasHeader) (h * 0.11f).coerceIn(dp(24f), dp(38f)) else 0f
         val hg = if (hasHeader) gap else 0f
         val avail = (h - 2 * pad - hdrH - hg - 2 * gap).coerceAtLeast(dp(60f))
-        val topH = avail * 0.46f; val chipH = avail * 0.27f; val tileH = avail * 0.27f
+        // with room, the four seats get a row of their own between the temperatures and the air direction row
+        val seatsRow = stage == 1 && !hideSeatIcons && avail >= dp(140f)
+        val topH = avail * (if (seatsRow) 0.31f else 0.46f); val seatH = if (seatsRow) avail * 0.25f else 0f
+        val chipH = avail * (if (seatsRow) 0.22f else 0.27f); val tileH = chipH
         val top0 = pad + hdrH + hg
-        val chipTop = top0 + topH + gap; val tilesTop = chipTop + chipH + gap
+        val seatTop = top0 + topH + gap
+        val chipTop = top0 + topH + gap + (if (seatsRow) seatH + gap else 0f); val tilesTop = chipTop + chipH + gap
         val drvRight = rhdSide
         if (hasHeader) {
             val cyh = pad + hdrH / 2f; val ps = hdrH * 0.88f
@@ -12131,36 +12135,34 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         }
         block(m, if (drvRight) "PASSENGER" else "DRIVER", if (drvRight) s.climPassT else s.climDrvT, !drvRight)
         block(w - m - blockW, if (drvRight) "DRIVER" else "PASSENGER", if (drvRight) s.climDrvT else s.climPassT, drvRight)
-        // ---- the middle: seats over the fan row (or the seat button beside the fan row on the short versions)
+        // ---- the middle: the fan - / level / + row, with the same size buttons as the temperatures (the + is under the left temperature's +)
         val midL = m + blockW + gap; val midR = w - m - blockW - gap; val midW = midR - midL
         val cxm = (midL + midR) / 2f
-        fun fanRow(x0: Float, y0: Float, fw: Float, fh: Float) {
-            val bw = minOf(fw * 0.30f, fh * 1.45f, dp(110f))
-            val rp = RectF(x0, y0, x0 + bw, y0 + fh)                 // + on the left: under the left temperature's +
-            val rm = RectF(x0 + fw - bw, y0, x0 + fw, y0 + fh)       // - on the right: under the right temperature's -
-            glassBtn(rp, 1); glassBtn(rm, 0)
-            val hw = maxOf(rp.width(), dp(40f)); val hh = maxOf(rp.height(), dp(40f))
-            fanPlus.set(rp.centerX() - hw / 2f, rp.centerY() - hh / 2f, rp.centerX() + hw / 2f, rp.centerY() + hh / 2f)
-            fanMinus.set(rm.centerX() - hw / 2f, rm.centerY() - hh / 2f, rm.centerX() + hw / 2f, rm.centerY() + hh / 2f)
-            val lv = if (s.climFan == 0) "Fan off" else "Fan ${s.climFan}"
-            fitText(lv, (rp.right + rm.left) / 2f, y0 + fh / 2f, (fh / d * 0.46f).coerceIn(11f, 26f), if (s.climFan == 0) ink(150) else ink(), true, rm.left - rp.right - dp(4f))
+        val txtW = dp(64f)
+        val withSeatBtn = !seatsRow && !hideSeatIcons && midW > 3 * bs + 2 * gap + dp(40f)      // too little height for the seat row: one seat button beside the fan buttons
+        val rowW = 2 * bs + txtW + (if (withSeatBtn) bs + gap else 0f)
+        val x0 = cxm - minOf(rowW, midW) / 2f
+        var xx = x0
+        if (withSeatBtn) {
+            seatBtn.set(xx, cy - bs / 2f, xx + bs, cy + bs / 2f)
+            drawSeatIcon(seatBtn, maxOf(maxOf(seatLevel(0, s), seatLevel(1, s)), maxOf(seatLevel(2, s), seatLevel(3, s))))
+            xx += bs + gap
         }
-        val seatsRow = stage == 1 && !hideSeatIcons && topH >= dp(76f)
+        val rp = RectF(xx, cy - bs / 2f, xx + bs, cy + bs / 2f)                      // + on the left
+        val rm = RectF(x0 + minOf(rowW, midW) - bs, cy - bs / 2f, x0 + minOf(rowW, midW), cy + bs / 2f)      // - on the right
+        glassBtn(rp, 1); glassBtn(rm, 0)
+        fanPlus.set(rp); fanMinus.set(rm)
+        run {
+            val lv = if (s.climFan == 0) "Fan off" else "Fan ${s.climFan}"
+            fitText(lv, (rp.right + rm.left) / 2f, cy, (topH / d * 0.40f).coerceIn(11f, 24f), if (s.climFan == 0) ink(150) else ink(), true, rm.left - rp.right - dp(4f))
+        }
         if (seatsRow) {
-            val sh = topH * 0.50f; val fh = topH - sh - dp(4f)
-            val isz = minOf(sh, (midW - 3 * dp(6f)) / 4f)
-            val tot = 4 * isz + 3 * dp(6f)
+            val isz = minOf(seatH, (w - 2 * m - 3 * dp(8f)) / 4f)
+            val sg = dp(8f); val tot = 4 * isz + 3 * sg
             val ordL = if (drvRight) 1 else 0; val ordR = if (drvRight) 0 else 1
             val order = intArrayOf(ordL, ordR, 2, 3)
-            for (i in 0 until 4) { val x = cxm - tot / 2f + i * (isz + dp(6f)); drawSeat(RectF(x, top0 + (sh - isz) / 2f, x + isz, top0 + (sh + isz) / 2f), order[i], s) }
-            fanRow(midL, top0 + sh + dp(4f), midW, fh)
-        } else if (!hideSeatIcons && l2 && midW > dp(150f)) {
-            // the short version: one seat button that opens a small window with the four seats, and the fan row beside it
-            val sb = minOf(topH, dp(54f))
-            seatBtn.set(midL, cy - sb / 2f, midL + sb, cy + sb / 2f)
-            drawSeatIcon(seatBtn, maxOf(maxOf(seatLevel(0, s), seatLevel(1, s)), maxOf(seatLevel(2, s), seatLevel(3, s))))
-            fanRow(midL + sb + gap, top0, midW - sb - gap, topH)
-        } else fanRow(midL, top0, midW, topH)
+            for (i in 0 until 4) { val x = w / 2f - tot / 2f + i * (isz + sg); drawSeat(RectF(x, seatTop + (seatH - isz) / 2f, x + isz, seatTop + (seatH + isz) / 2f), order[i], s) }
+        }
         // ---- air direction
         run {
             val names = listOf("Face", "Face + Feet", "Feet", "Feet + Screen", "Screen")
