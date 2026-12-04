@@ -839,7 +839,6 @@ class MainActivity : Activity() {
                 toast(msg)
             }
             hideSeatIcons = prefs().getBoolean("hideSeatIcons", false)
-            showText = prefs().getBoolean("climText", true)
             car3d = prefs().getBoolean("l2ClimateCar3d", true)
             l1Car3d = prefs().getBoolean("l1Car3d", false)
             paintIdx = prefs().getInt("carPaint", 3)
@@ -1814,14 +1813,6 @@ class MainActivity : Activity() {
             text = "Test root access"; isAllCaps = false
             setOnClickListener { Thread { val r = rootCheck(); ui.post { toast(r ?: "Root access is working (${Root.describe()})") } }.start() }
         }, 8)
-        box.add(CheckBox(this).apply {
-            text = "Show text on the climate buttons (air direction and function buttons). Untick it to show only the icons, drawn larger to fill each button"
-            isChecked = prefs().getBoolean("climText", true)
-            setOnCheckedChangeListener { _, on ->
-                prefs().edit().putBoolean("climText", on).apply()
-                if (::climateView.isInitialized) { climateView.showText = on; climateView.invalidate() }
-            }
-        }, 4)
         box.add(CheckBox(this).apply {
             text = "Let the Climate screen control the car: power, temperature, fan speed, air direction, A/C, front and rear defrost, recirc, sync, auto, the heated wheel and seat heating. This SENDS commands onto the car's CAN bus (everything else in the app stays read-only). On by default; untick it to make the app read-only again. Takes effect after the app restarts"
             isChecked = prefs().getBoolean("climateTx", true)
@@ -6449,11 +6440,9 @@ class MainActivity : Activity() {
             l2ClimTop = climTop; l2ClimH = room; l2ClimInline = inline
             l2FreeTop = top; l2FreeBottom = bottom; l2Room = bottom - top
             if (l2Third) { l2FreeTop = hDp - lowerBottom - 4; l2FreeBottom = hDp - 4 }   // third-height window: the media card covers the stat rows
-            val mini = inline && room >= 200 && room < 300     // a 2/3 split (the Media button swap below goes with this range)
-            // the full climate screen is drawn smaller only when it can stay readable (about 70% size or more); a shorter panel uses the short version with the big buttons
-            val miniDraw = mini && room >= 270
-            climateView.mini = miniDraw
-            climateView.compact = inline && room < 300 && !miniDraw
+            val mini = inline && room >= 200 && room < 300     // a 2/3 split: the full climate screen, drawn smaller
+            climateView.mini = mini
+            climateView.compact = inline && room < 300 && !mini
             // Media is on the swipe cards; Climate only needs its button when the panel is not already showing
             climateBtn.visibility = if (l2 && (inline || !climOn)) View.GONE else View.VISIBLE
             mediaBtn.visibility = if (l2) climateBtn.visibility else View.VISIBLE      // Layout 2: Media sits just beside Climate
@@ -10921,7 +10910,6 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         c3Body = out; c3BodyIdx = idx
         return out
     }
-    var showText = true                               // Settings: names on the climate buttons; off = the icons fill the whole button
     var hideSeatIcons = false                         // Settings: no seat buttons outside the car (the seats in the car drawing still work)
         set(v) { if (field != v) { field = v; invalidate() } }
     var onSeat: ((Int, Int) -> Unit)? = null          // seat heating: which (0 driver, 1 passenger, 2 rear left, 3 rear right), new level 0..3
@@ -11109,7 +11097,6 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
     }
     /** A seated occupant (solid shapes) with wavy air lines: mode 1 face, 2 face+feet, 3 feet, 4 feet+windshield, 5 windshield. */
     private fun modeIcon(cx: Float, cy: Float, r: Float, mode: Int, col: Int) {
-        if (AirIcons.draw(canvas, p, mode, cx, cy, r * 2.15f, col)) return
         val soft = Color.argb(Color.alpha(col) * 6 / 10, Color.red(col), Color.green(col), Color.blue(col))
         thick(cx + r * 0.15f, cy - r * 0.35f, cx + r * 0.32f, cy + r * 0.2f, r * 0.36f, soft)          // back
         thick(cx + r * 0.32f, cy + r * 0.25f, cx - r * 0.25f, cy + r * 0.3f, r * 0.3f, soft)           // thigh
@@ -11134,7 +11121,7 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
 
     private fun tileGap(small: Boolean) = dp(if (small) 6f else 8f)
 
-    private fun tile(i: Int, cols: Int, left: Float, top: Float, w: Float, h: Float, label: String, lit: Boolean, col: Int, small: Boolean, flat: Boolean = false, icon: (Float, Float, Float, Int) -> Unit) {
+    private fun tile(i: Int, cols: Int, left: Float, top: Float, w: Float, h: Float, label: String, lit: Boolean, col: Int, small: Boolean, icon: (Float, Float, Float, Int) -> Unit) {
         val rr = i / cols; val cc = i % cols
         val gp = tileGap(small)
         val tw = (w - gp * (cols - 1)) / cols
@@ -11143,18 +11130,6 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         if (i == 3) rearRect.set(r)
         val cr = dp(if (small) 14f else 20f)
         drawLiquidGlass(canvas, p, r, cr, dp(1f), if (lit) col else null, glassBase)
-        if (!showText) {
-            // text switched off: the icon fills the tile
-            icon(r.centerX(), r.centerY(), if (flat) minOf(h * 0.40f, tw * 0.34f) else minOf(h * 0.33f, tw * 0.34f), if (lit) Color.WHITE else Color.argb(150, 255, 255, 255))
-            return
-        }
-        if (flat) {
-            // a low tile (the smallest panels): the icon at the left, the name beside it
-            icon(r.left + h * 0.62f, r.centerY(), h * 0.27f, if (lit) Color.WHITE else Color.argb(150, 255, 255, 255))
-            val lx0 = r.left + h * 1.12f
-            fitText(label, (lx0 + r.right) / 2f, r.centerY() + dp(1f), (h / d * 0.30f).coerceIn(8f, 12f), if (lit) Color.WHITE else Color.argb(160, 255, 255, 255), true, r.right - lx0 - dp(4f))
-            return
-        }
         icon(r.centerX(), r.top + h * 0.39f, h * 0.21f, if (lit) Color.WHITE else Color.argb(150, 255, 255, 255))
         fitText(label, r.centerX(), r.bottom - h * 0.19f, (h / d * 0.17f).coerceIn(10f, 14f), if (lit) Color.WHITE else Color.argb(160, 255, 255, 255), true, tw - dp(8f))
     }
@@ -11179,9 +11154,6 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         val bs = (areaH * 0.20f).coerceIn(dp(34f), dp(52f))
         // ring + glow + tick marks reach 0.827*dd below the top at the open ends; the buttons go under that
         val dd = minOf(areaH * 0.80f, areaW * 0.88f, (areaH - bs - dp(6f)) / 0.827f)
-        // a small panel (a 1/3 or 2/3 split): too little room for the ring, so the temperature is shown with a - and a + on either side of it, sized to the space
-        if (dd < 100f * baseD) { simpleDial(      // (real dp: dp() shrinks along with a shrunk full screen, so it would never switch there)
-            x0, areaW, top, areaH, name, t, driver); return }
         val sw = dd * 0.075f
         val r = dd / 2f - sw * 1.6f
         val cx = x0 + areaW / 2f; val cy = top + dd / 2f
@@ -11220,24 +11192,6 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         val plus = RectF(cx + r * 0.7071f - bs / 2, by - bs / 2, cx + r * 0.7071f + bs / 2, by + bs / 2)
         glassBtn(minus, 0); glassBtn(plus, 1)
         tempBtns.add(minus); tempBtns.add(plus)
-        tempBtnInfo.add(Pair(driver, -1)); tempBtnInfo.add(Pair(driver, 1))
-    }
-
-    /** The small version of a temperature dial: the name, then - temperature + in one row. The buttons and the number follow the height and width they are given. */
-    private fun simpleDial(x0: Float, areaW: Float, top: Float, areaH: Float, name: String, t: Double?, driver: Boolean) {
-        val cx = x0 + areaW / 2f
-        val lab = (areaH * 0.26f).coerceIn(dp(10f), dp(16f))
-        text(name, cx, top + lab * 0.80f, (lab / d * 0.62f).coerceIn(8f, 11f), ink(if (dayBg) 230 else 190), true)
-        val rowTop = top + lab; val rowH = (areaH - lab).coerceAtLeast(dp(16f))
-        val bs = minOf(rowH, areaW * 0.30f, (if (mini) 90f else 46f) * baseD).coerceAtLeast(minOf(rowH, 22f * baseD))
-        val cyRow = rowTop + rowH / 2f
-        val minus = RectF(x0 + dp(2f), cyRow - bs / 2f, x0 + dp(2f) + bs, cyRow + bs / 2f)
-        val plus = RectF(x0 + areaW - dp(2f) - bs, cyRow - bs / 2f, x0 + areaW - dp(2f), cyRow + bs / 2f)
-        glassBtn(minus, 0); glassBtn(plus, 1)
-        fitText(temp(t), cx, cyRow + rowH * 0.10f, (rowH / d * 0.46f).coerceIn(14f, if (mini) 48f else 34f), if (t == null) off else ink(), true, areaW - 2 * bs - dp(8f))
-        // the touch areas are never smaller than a fingertip
-        fun hit(r: RectF): RectF { val w = maxOf(r.width(), 40f * baseD); val h = maxOf(r.height(), 40f * baseD); return RectF(r.centerX() - w / 2f, r.centerY() - h / 2f, r.centerX() + w / 2f, r.centerY() + h / 2f) }
-        tempBtns.add(hit(minus)); tempBtns.add(hit(plus))
         tempBtnInfo.add(Pair(driver, -1)); tempBtnInfo.add(Pair(driver, 1))
     }
 
@@ -11647,7 +11601,6 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
 
     /** The cabin from above with the airflow lit by the driver's air direction, and the fan speed bars under it. */
     private fun cabin(cx: Float, top: Float, areaW: Float, areaH: Float, s: CanSnapshot, small: Boolean, btnRef: Float = areaH, cu: CloseUp? = null) {
-        if (mini) { miniMiddle(cx, top, areaW, areaH, s); return }
         val barsH = (areaH * 0.15f).coerceIn(dp(20f), dp(40f))
         val labH = dp(if (small) 16f else 20f)
         val carH = areaH - barsH - labH - dp(10f)
@@ -11709,69 +11662,6 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         text(label, cx + dp(8f), ly, if (small) 13f else 15f, ink(), true)
     }
 
-    /**
-     * The 2/3 screen's middle column, with no car: the seat button on top, then the fan speed as + / level / - in one row.
-     * The fan + sits under the left dial's + and the fan - under the right dial's -, so the + buttons line up.
-     */
-    private fun miniMiddle(cx: Float, top: Float, areaW: Float, areaH: Float, s: CanSnapshot) {
-        carRect.setEmpty(); carZones.clear(); fanRect.setEmpty()
-        val gp = dp(6f)
-        val withSeat = !hideSeatIcons
-        val seatH = if (withSeat) (areaH * 0.52f).coerceIn(dp(30f), dp(80f)) else 0f
-        val fanH = if (withSeat) (areaH - seatH - gp).coerceIn(dp(24f), dp(70f)) else areaH.coerceIn(dp(24f), dp(70f))
-        val blockH = seatH + (if (withSeat) gp else 0f) + fanH
-        var y = top + (areaH - blockH).coerceAtLeast(0f) / 2f
-        seatBtn.setEmpty()
-        if (withSeat) {
-            val sq = minOf(seatH, areaW * 0.5f)
-            val seatSq = RectF(cx - sq / 2f, y + (seatH - sq) / 2f, cx + sq / 2f, y + (seatH + sq) / 2f)
-            seatBtn.set(seatSq)
-            drawSeatIcon(seatSq, maxOf(maxOf(seatLevel(0, s), seatLevel(1, s)), maxOf(seatLevel(2, s), seatLevel(3, s))))
-            y += seatH + gp
-        }
-        val bw = minOf(areaW * 0.31f, fanH * 1.5f, 120f * baseD)
-        val rm = RectF(cx + areaW / 2f - bw, y, cx + areaW / 2f, y + fanH)           // - on the right
-        val rp = RectF(cx - areaW / 2f, y, cx - areaW / 2f + bw, y + fanH)           // + on the left
-        glassBtn(rp, 1); glassBtn(rm, 0)
-        fun hit(r: RectF): RectF { val w = maxOf(r.width(), 40f * baseD); val h = maxOf(r.height(), 40f * baseD); return RectF(r.centerX() - w / 2f, r.centerY() - h / 2f, r.centerX() + w / 2f, r.centerY() + h / 2f) }
-        fanMinus.set(hit(rm)); fanPlus.set(hit(rp))
-        val midL = rp.right; val midR = rm.left
-        val lv = if (s.climFan == 0) "Off" else "${s.climFan}"
-        val tcx = (midL + midR) / 2f
-        text("FAN", tcx, y + fanH * 0.20f, (fanH / d * 0.17f).coerceIn(8f, 10f), ink(if (dayBg) 230 else 170), true)
-        fitText(lv, tcx, y + fanH * 0.62f, (fanH / d * 0.50f).coerceIn(14f, 30f), if (s.climFan == 0) ink(150) else on, true, midR - midL - dp(4f))
-    }
-
-    /** The heated seats window: four cards, each with the seat icon (and its level dots), the name under it and the level under that. */
-    private fun seatPanel(w: Float, h: Float, pr: RectF, s: CanSnapshot) {
-        p.style = Paint.Style.FILL; p.color = Color.argb(185, 0, 0, 0); canvas.drawRect(0f, 0f, w, h, p)
-        drawLiquidGlass(canvas, p, pr, dp(16f), dp(1f), null, glassBase)
-        val pad = dp(8f); val labH = dp(14f); val gap = dp(8f)
-        text("HEATED SEATS", pr.left + pad + dp(4f), pr.top + pad + labH * 0.45f, 9f, ink(if (dayBg) 230 else 170), true, Paint.Align.LEFT)
-        val cw = (pr.width() - 2 * pad - 3 * gap) / 4f
-        val ch = pr.height() - 2 * pad - labH
-        val top = pr.top + pad + labH
-        val drvRight = rhdSide
-        val ordL = if (drvRight) 1 else 0; val ordR = if (drvRight) 0 else 1
-        val order = intArrayOf(ordL, ordR, 2, 3)
-        val names = arrayOf(if (ordL == 0) "Driver" else "Front pass.", if (ordR == 0) "Driver" else "Front pass.", "Rear left", "Rear right")
-        val nameSz = (minOf(cw, ch) / d * 0.12f).coerceIn(9f, 16f); val lvlSz = nameSz * 0.85f
-        val textH = dp(nameSz) * 1.3f + dp(lvlSz) * 1.3f
-        val isz = minOf(cw - dp(10f), ch - textH - dp(6f)).coerceAtLeast(dp(20f))
-        seatRects.clear(); seatWho.clear()
-        for (i in 0 until 4) {
-            val who = order[i]; val lvl = seatLevel(who, s)
-            val card = RectF(pr.left + pad + i * (cw + gap), top, pr.left + pad + i * (cw + gap) + cw, top + ch)
-            drawLiquidGlass(canvas, p, card, dp(12f), dp(1f), if (lvl > 0) Color.parseColor("#F23A32") else null, glassBase)
-            val y0 = card.top + (ch - isz - textH) / 2f
-            val ic = RectF(card.centerX() - isz / 2f, y0, card.centerX() + isz / 2f, y0 + isz)
-            drawSeatIcon(ic, lvl, false)
-            text(names[i], card.centerX(), ic.bottom + dp(nameSz) * 0.75f, nameSz, Color.WHITE, true)
-            text(when (lvl) { 3 -> "High"; 2 -> "Medium"; 1 -> "Low"; else -> "Off" }, card.centerX(), ic.bottom + dp(nameSz) * 1.3f + dp(lvlSz) * 0.75f, lvlSz, Color.argb(190, 255, 255, 255), false)
-            seatRects.add(card); seatWho.add(who)
-        }
-    }
-
     private var seatsPlaced = false
     private val seatBtn = RectF()
     private var seatPanelOpen = false
@@ -11808,9 +11698,9 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         seatRects.add(r); seatWho.add(who)
     }
 
-    private fun drawSeatIcon(r: RectF, lvl: Int, glass: Boolean = true) {
+    private fun drawSeatIcon(r: RectF, lvl: Int) {
         val isz = r.width()
-        if (glass) drawLiquidGlass(canvas, p, r, isz * 0.30f, dp(1f), null, glassBase)
+        drawLiquidGlass(canvas, p, r, isz * 0.30f, dp(1f), null, glassBase)
         val x0 = r.left; val y0 = r.top
         fun px(v: Float) = x0 + v * isz
         fun py(v: Float) = y0 + v * isz
@@ -11921,16 +11811,7 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         return r.left
     }
 
-    private var drawFailAt = 0L
-    /** Draws the Climate screen; a drawing error is written to the event log (with its stack trace) instead of closing the app. */
     override fun onDraw(c: Canvas) {
-        try { drawAll(c) } catch (t: Throwable) {
-            val now = System.currentTimeMillis()
-            if (now - drawFailAt > 10000L) { drawFailAt = now; EventLog.add("climate screen drawing failed: " + android.util.Log.getStackTraceString(t).take(3000)) }
-        }
-    }
-
-    private fun drawAll(c: Canvas) {
         canvas = c
         val w = width.toFloat(); val h = height.toFloat()
         val s = snap
@@ -12005,12 +11886,12 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         val dialW = (w - cabinW - 3 * m) / 2f
         val drvRight = rhdSide
         seatRects.clear(); seatWho.clear()
-        seatBtn.setEmpty(); if (!mini) seatPanelOpen = false
+        seatBtn.setEmpty(); seatPanelOpen = false
         val bs0 = (dialH * 0.20f).coerceIn(dp(34f), dp(52f))
         val dd0 = minOf(dialH * 0.80f, dialW * 0.88f, (dialH - bs0 - dp(6f)) / 0.827f)
         val free0 = dialH - (dd0 * 0.827f + dp(6f) + bs0 + dp(10f))
         var dialH2 = dialH
-        if (hideSeatIcons || mini) seatsPlaced = true      // (the 2/3 screen has no car: one seat button opens the seat window)
+        if (hideSeatIcons) seatsPlaced = true
         else if (free0 >= dp(44f)) seatsPlaced = seatBesideCar(m, dialW, w - m - dialW, dialTop, dialH, s)
         else {
             // not enough room under the dials (the media card is also showing): shrink the dials a little and put the seat buttons in a row under them
@@ -12043,12 +11924,9 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
                 val lit = s.climSeen && s.climDrvMode == md
                 val cr = chipH * 0.32f
                 drawLiquidGlass(c, p, rr, cr, dp(1f), if (lit) on else null, glassBase)
-                if (!showText) modeIcon(rr.centerX(), rr.centerY(), minOf(chipH * 0.44f, rr.width() * 0.2f), md, if (lit) Color.WHITE else Color.argb(150, 255, 255, 255))
-                else {
-                    modeIcon(rr.left + chipH * 0.78f, rr.centerY(), chipH * 0.30f, md, if (lit) Color.WHITE else Color.argb(150, 255, 255, 255))
-                    val tx0 = rr.left + chipH * 1.18f
-                    fitText(names[md - 1], (tx0 + rr.right - dp(4f)) / 2f, rr.centerY(), if (small) 11f else 12f, if (lit) Color.WHITE else Color.argb(170, 255, 255, 255), true, rr.right - dp(6f) - tx0)
-                }
+                modeIcon(rr.left + chipH * 0.78f, rr.centerY(), chipH * 0.30f, md, if (lit) Color.WHITE else Color.argb(150, 255, 255, 255))
+                val tx0 = rr.left + chipH * 1.18f
+                fitText(names[md - 1], (tx0 + rr.right - dp(4f)) / 2f, rr.centerY(), if (small) 11f else 12f, if (lit) Color.WHITE else Color.argb(170, 255, 255, 255), true, rr.right - dp(6f) - tx0)
                 modeRects.add(rr)
             }
         }
@@ -12111,7 +11989,6 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
             else if (s.wheelHeat == null) text("Heated wheel status not received", w / 2, fy + dp(10f), 10f, Color.argb(120, 255, 255, 255))
         }
         drawNotice(w / 2, tilesTop - dp(26f), w - 2 * m)
-        if (mini && seatPanelOpen && !seatBtn.isEmpty) seatPanel(w, h, RectF(m, dp(6f), w - m, h - dp(6f)), s)
         if (paintOpen) paintPopup()
     }
 
@@ -12123,15 +12000,11 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         powerRect.setEmpty(); fanRect.setEmpty(); fanMinus.setEmpty(); fanPlus.setEmpty(); carRect.setEmpty(); wheelRect.setEmpty(); btnRects.clear(); carZones.clear()
         tempBtns.clear(); tempBtnInfo.clear(); modeRects.clear(); seatRects.clear(); seatWho.clear()
         val m = dp(10f); val gap = dp(6f); val pad = dp(6f)
-        val topH = (h * (if (h < dp(190f)) 0.34f else 0.40f)).coerceIn(dp(34f), dp(64f))      // (the smallest panels give the temperature row a little less, so every button fits)
-        // the air direction buttons (Face, Face + Feet, Feet, Feet + Screen, Screen) get their own low row, so every button is on the panel; the function tiles take what is left
-        val chipTop = pad + topH + gap
-        val chipH = ((h - 2 * pad - topH - gap) * 0.36f).coerceIn(dp(22f), dp(34f))
-        val tileH = (h - pad - (chipTop + chipH + gap)).coerceAtLeast(dp(26f))
-        val flatTiles = tileH < dp(52f)
+        val topH = (h * 0.40f).coerceIn(dp(38f), dp(64f))
+        val tileH = (h - 2 * pad - topH - gap).coerceAtLeast(dp(40f))
         val cy = pad + topH / 2f
+        val bs = minOf(topH, dp(38f))
         val blockW = (w - 2 * m) * 0.34f
-        val bs = minOf(topH, dp(60f), blockW * 0.30f)      // as big as the row allows
         fun block(x0: Float, name: String, t: Double?, driver: Boolean) {
             val minus = RectF(x0, cy - bs / 2, x0 + bs, cy + bs / 2)
             val plus = RectF(x0 + blockW - bs, cy - bs / 2, x0 + blockW, cy + bs / 2)
@@ -12146,49 +12019,52 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         block(m, if (drvRight) "PASSENGER" else "DRIVER", if (drvRight) s.climPassT else s.climDrvT, !drvRight)
         block(w - m - blockW, if (drvRight) "DRIVER" else "PASSENGER", if (drvRight) s.climDrvT else s.climPassT, drvRight)
         val midW0 = w - 2 * m - 2 * blockW - 2 * gap
-        // one seat heating button in the middle between the two temperatures: it opens the window with the four seats
+        // one seat heating button at the left of the middle: it opens a small panel with the four seats
         seatBtn.setEmpty()
-        if (l2 && !hideSeatIcons && midW0 > dp(60f)) {
-            val sb = minOf(topH, dp(54f), midW0 - dp(8f))
-            seatBtn.set(w / 2f - sb / 2f, cy - sb / 2f, w / 2f + sb / 2f, cy + sb / 2f)
+        var midX = w / 2f; var midW = midW0
+        if (l2 && !hideSeatIcons && midW0 > dp(150f)) {
+            val sb = minOf(topH, dp(44f))
+            seatBtn.set(w / 2f - midW0 / 2f, cy - sb / 2f, w / 2f - midW0 / 2f + sb, cy + sb / 2f)
             drawSeatIcon(seatBtn, maxOf(maxOf(seatLevel(0, s), seatLevel(1, s)), maxOf(seatLevel(2, s), seatLevel(3, s))))
-        } else {
-            text("Climate", w / 2f, cy - topH * 0.22f, 16f, ink(), true)
-            fitText("Cabin " + temp(s.cabinC) + "   Outside " + temp(s.outsideC), w / 2f, cy + topH * 0.22f, 11f, ink(if (dayBg) 235 else 200), false, midW0)
+            midX = seatBtn.right + dp(6f) + (midW0 - sb - dp(6f)) / 2f; midW = midW0 - sb - dp(6f)
         }
-        val tilesTop = chipTop + chipH + gap
-        run {
-            val names = listOf("Face", "Face + Feet", "Feet", "Feet + Screen", "Screen")
-            val cg = dp(6f); val cw = (w - 2 * m - 4 * cg) / 5f
-            for (i in 0 until 5) {
-                val rr = RectF(m + i * (cw + cg), chipTop, m + i * (cw + cg) + cw, chipTop + chipH)
-                val md = modeOrder[i]
-                val lit = s.climSeen && s.climDrvMode == md
-                drawLiquidGlass(canvas, p, rr, chipH * 0.32f, dp(1f), if (lit) on else null, glassBase)
-                if (!showText) modeIcon(rr.centerX(), rr.centerY(), minOf(chipH * 0.44f, rr.width() * 0.2f), md, if (lit) Color.WHITE else Color.argb(150, 255, 255, 255))
-                else {
-                    modeIcon(rr.left + chipH * 0.70f, rr.centerY(), chipH * 0.27f, md, if (lit) Color.WHITE else Color.argb(150, 255, 255, 255))
-                    val tx0 = rr.left + chipH * 1.08f
-                    fitText(names[md - 1], (tx0 + rr.right - dp(3f)) / 2f, rr.centerY(), (chipH / d * 0.36f).coerceIn(8f, 12f), if (lit) Color.WHITE else Color.argb(170, 255, 255, 255), true, rr.right - dp(4f) - tx0)
-                }
-                modeRects.add(rr)
-            }
-        }
+        text("Climate", midX, cy - topH * 0.22f, 16f, ink(), true)
+        fitText("Cabin " + temp(s.cabinC) + "   Outside " + temp(s.outsideC), midX, cy + topH * 0.22f, 11f, ink(if (dayBg) 235 else 200), false, midW)
+        val tilesTop = pad + topH + gap
         val cols = 7
-        tile(0, cols, m, tilesTop, w - 2 * m, tileH, "A/C", s.climAc, on, true, flatTiles) { x, yy, r, col -> snowflake(x, yy, r, col) }
-        tile(1, cols, m, tilesTop, w - 2 * m, tileH, "Heated wheel", s.climWheelOn(), Color.parseColor("#F23A32"), true, flatTiles) { x, yy, r, col -> wheel(x, yy, r, col) }
-        tile(2, cols, m, tilesTop, w - 2 * m, tileH, "Defrost", s.climMaxDefrost, Color.parseColor("#F23A32"), true, flatTiles) { x, yy, r, col -> defrost(x, yy, r, col) }
-        tile(3, cols, m, tilesTop, w - 2 * m, tileH, "Rear Defrost", s.rearDefrost == true, Color.parseColor("#F23A32"), true, flatTiles) { x, yy, r, col -> rearDefrost(x, yy, r, col) }
-        tile(4, cols, m, tilesTop, w - 2 * m, tileH, "Recirc", s.climSeen && !s.climOuterAir, cool, true, flatTiles) { x, yy, r, col -> recirc(x, yy, r, col, s.climOuterAir) }
-        tile(5, cols, m, tilesTop, w - 2 * m, tileH, "Sync", s.climSync, on, true, flatTiles) { x, yy, r, col -> sync(x, yy, r, col) }
-        tile(6, cols, m, tilesTop, w - 2 * m, tileH, "Auto", s.climAuto, on, true, flatTiles) { x, yy, r, col -> autoIcon(x, yy, r, col) }
+        tile(0, cols, m, tilesTop, w - 2 * m, tileH, "A/C", s.climAc, on, true) { x, yy, r, col -> snowflake(x, yy, r, col) }
+        tile(1, cols, m, tilesTop, w - 2 * m, tileH, "Heated wheel", s.climWheelOn(), Color.parseColor("#F23A32"), true) { x, yy, r, col -> wheel(x, yy, r, col) }
+        tile(2, cols, m, tilesTop, w - 2 * m, tileH, "Defrost", s.climMaxDefrost, Color.parseColor("#F23A32"), true) { x, yy, r, col -> defrost(x, yy, r, col) }
+        tile(3, cols, m, tilesTop, w - 2 * m, tileH, "Rear Defrost", s.rearDefrost == true, Color.parseColor("#F23A32"), true) { x, yy, r, col -> rearDefrost(x, yy, r, col) }
+        tile(4, cols, m, tilesTop, w - 2 * m, tileH, "Recirc", s.climSeen && !s.climOuterAir, cool, true) { x, yy, r, col -> recirc(x, yy, r, col, s.climOuterAir) }
+        tile(5, cols, m, tilesTop, w - 2 * m, tileH, "Sync", s.climSync, on, true) { x, yy, r, col -> sync(x, yy, r, col) }
+        tile(6, cols, m, tilesTop, w - 2 * m, tileH, "Auto", s.climAuto, on, true) { x, yy, r, col -> autoIcon(x, yy, r, col) }
         if (fanControl) {
             val gp = tileGap(true); val tw1 = (w - 2 * m - gp * (cols - 1)) / cols
             val wx = m + 1 * (tw1 + gp); wheelRect.set(wx, tilesTop, wx + tw1, tilesTop + tileH)
             for (ti in listOf(0, 2, 4, 5, 6)) { val xx = m + ti * (tw1 + gp); btnRects.add(RectF(xx, tilesTop, xx + tw1, tilesTop + tileH)) }
         }
         drawNotice(w / 2, tilesTop - dp(2f), w - 2 * m)
-        if (seatPanelOpen && !seatBtn.isEmpty) seatPanel(w, h, RectF(m, pad, w - m, h - pad), s)
+        if (seatPanelOpen && !seatBtn.isEmpty) {
+            // the seat panel: dims the screen, four seats in a row with names under them
+            p.style = Paint.Style.FILL; p.color = Color.argb(185, 0, 0, 0); canvas.drawRect(0f, 0f, w, h, p)
+            val pw = minOf(w - 2 * m, dp(460f)); val ph = h - 2 * pad
+            val pr = RectF(w / 2f - pw / 2f, pad, w / 2f + pw / 2f, pad + ph)
+            drawLiquidGlass(canvas, p, pr, dp(16f), dp(1f), null, glassBase)
+            val labH = dp(16f)
+            val isz = minOf(ph - labH - dp(14f), pw / 4f - dp(14f), dp(64f)).coerceAtLeast(dp(24f))
+            val cw = pw / 4f
+            val ordL = if (drvRight) 1 else 0; val ordR = if (drvRight) 0 else 1
+            val order = intArrayOf(ordL, ordR, 2, 3)
+            val names = arrayOf(seatName(ordL), seatName(ordR), "Rear left", "Rear right")
+            seatRects.clear(); seatWho.clear()
+            val top = pr.top + (ph - isz - labH) / 2f
+            for (i in 0 until 4) {
+                val cx0 = pr.left + cw * (i + 0.5f)
+                drawSeat(RectF(cx0 - isz / 2f, top, cx0 + isz / 2f, top + isz), order[i], s)
+                text(names[i], cx0, top + isz + labH * 0.7f, 11f, Color.argb(230, 255, 255, 255), true)
+            }
+        }
     }
 
     /** A tap on a seat heating button: the next level (off, low, medium, high). */
