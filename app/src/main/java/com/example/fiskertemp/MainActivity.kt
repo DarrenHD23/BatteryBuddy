@@ -3151,7 +3151,7 @@ class MainActivity : Activity() {
     private val cardLpRun = Runnable { cardStartDrag() }
     /** The card that was held and let go without moving: it stays selected (outline, grip and close button shown) until it is moved or resized, or the screen is tapped elsewhere. */
     private var cardSel: View? = null
-        set(v) { field = v; if (::mediaCard.isInitialized) mediaCard.cardSelected = (v === mediaCard) }
+        set(v) { field = v; if (::mediaCard.isInitialized) mediaCard.cardSelected = (v === mediaCard); if (::mediaPopup.isInitialized) mediaPopup.cardSelected = (v === mediaPopup) }
     private val cardRaised = ArrayList<View>()
     private var swPager: PagerCardView? = null; private var swIdx = 0; private var swX = 0f; private var swY = 0f
     private var cardSized = false                  // the media card was resized in this gesture (its width and height change, instead of a scale)
@@ -3308,7 +3308,9 @@ class MainActivity : Activity() {
                     val r = l + v.width * sc; val bt = t + v.height * sc
                     val m = 20f * d
                     if (r < m || l > par.width - m || bt < m || t > par.height - m) {
-                        prefs().edit().remove(cardKey(name)).apply(); st = null
+                        // not applied while it would be off the screen, but NOT forgotten: while the window changes size (full screen <-> split screen) the layout is briefly out of step
+                        // and the saved place of each size is still good afterwards
+                        st = null
                         v.translationX = 0f; v.translationY = 0f; v.scaleX = 1f; v.scaleY = 1f
                     }
                 }
@@ -7385,6 +7387,7 @@ class MainActivity : Activity() {
         dashRow.setItems(everything)
         tripPanel.bevel = curLayout() == 3
         if (::mediaCard.isInitialized) { mediaCard.l3 = curLayout() == 3; mediaCard.xSel = true; mediaCard.cardSelected = (cardSel === mediaCard) }
+        if (::mediaPopup.isInitialized) mediaPopup.cardSelected = (cardSel === mediaPopup)
         styleAllButton()
         if (tripPanel.visibility == View.VISIBLE || tripDlgView != null) {
             if (tripPanel.autoFit && !l2Applied) {
@@ -12337,7 +12340,7 @@ class MediaCardView(ctx: Context) : View(ctx) {
     var l2 = false                                    // Layout 2: the button column and star sit clear of the transport buttons
     var fullBleed = false                             // Layout 2: the art fills the card, the text sits centred over its lower part
     var onClose: (() -> Unit)? = null                 // when set, a small X sits in a top corner of the card and closes it
-    var xSel = false                                  // the X shows only while the card is selected (the main media card in every layout)
+    var xSel = true                                   // the X shows only while the card is selected (the main media card in every layout)
     var l3 = false                                    // Layout 3: the X shows only while the card is selected, and the four buttons are bigger and sit up along the right edge
         set(v) { if (field != v) { field = v; invalidate() } }
     var cardSelected = false
