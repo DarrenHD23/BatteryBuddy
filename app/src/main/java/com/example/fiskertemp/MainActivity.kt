@@ -1712,11 +1712,22 @@ class MainActivity : Activity() {
         box.add(Button(this).apply {
             text = "Send event log for analysis"; isAllCaps = false
             setOnClickListener {
-                darkDialog().setTitle("Send event log for analysis")
-                    .setMessage("This opens your email app with the event log attached, addressed to the developer. The log lists what the app saw and did (CAN readings, speed-limit and trip events, Bluetooth device names). Nothing is sent until you press send in your email app.")
+                if (LogUpload.ready && prefs().getBoolean("logSendOk", false)) { sendEventLogDirect(); return@setOnClickListener }
+                val what = "The log lists what the app saw and did (CAN readings, speed-limit and trip events, Bluetooth device names), the app version, the car name you set and a random install number."
+                if (LogUpload.ready) darkDialog().setTitle("Send event log for analysis")
+                    .setMessage("Allow the app to send its event log straight to the developer? $what\n\nYou are asked only this once; you can switch it off again below the button.")
+                    .setPositiveButton("Allow and send") { _, _ -> prefs().edit().putBoolean("logSendOk", true).apply(); sendEventLogDirect() }
+                    .setNeutralButton("Email instead") { _, _ -> sendEventLog() }
+                    .setNegativeButton("Cancel", null).showDark()
+                else darkDialog().setTitle("Send event log for analysis")
+                    .setMessage("This opens your email app with the event log attached, addressed to the developer. $what Nothing is sent until you press send in your email app.")
                     .setPositiveButton("Continue") { _, _ -> sendEventLog() }.setNegativeButton("Cancel", null).showDark()
             }
         }, 8)
+        if (LogUpload.ready) box.add(CheckBox(this).apply {
+            text = "Allow \"Send event log for analysis\" to send the log straight to the developer (no email needed)"; isChecked = prefs().getBoolean("logSendOk", false)
+            setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("logSendOk", on).apply() }
+        }, 4)
         box.add(Button(this).apply {
             text = "Show event log"; isAllCaps = false
             setOnClickListener {
@@ -2055,7 +2066,7 @@ class MainActivity : Activity() {
 
     // ------------------------------------------------------- Layout 2 presets (up to 6)
     /** Settings that belong to the car, the install or the user's data rather than to how the screen looks: a preset leaves them alone. */
-    private val presetSkip = setOf("currentPreset", "startupPreset", "presets", "presetsL2", "presetsL1", "devToken", "betaOn", "betaUnlocked", "updDeferred", "source", "legacyCan", "canSafe", "testNoCan", "testNoReader", "testOldIds", "testCruise", "testChgB1", "testChgB2", "testTx610", "climateTx", "radioFavs", "reopenSettings", "reopenDash", "adasRestore", "adasOn", "spdAdjMph", "spdAdjKmh", "packKwh", "disclaimerOk", "disclaimerAt", "disclaimerVer", "carName", "carPaint", "carWheel", "solarDay", "solarDayMin", "solarDayMax", "lastDriveMode", "simSlider", "simSolarSlider", "presetAutoSave", "climLast", "lastElapsed", "lastElapsedWall", "lastV12", "lastV12At", "minV12", "supplyScanVer", "panicLoggedBoot", "exitLogged", "guardianVer")
+    private val presetSkip = setOf("currentPreset", "startupPreset", "presets", "presetsL2", "presetsL1", "devToken", "betaOn", "betaUnlocked", "updDeferred", "source", "legacyCan", "canSafe", "testNoCan", "testNoReader", "testOldIds", "testCruise", "testChgB1", "testChgB2", "testTx610", "climateTx", "radioFavs", "reopenSettings", "reopenDash", "adasRestore", "adasOn", "spdAdjMph", "spdAdjKmh", "packKwh", "disclaimerOk", "disclaimerAt", "disclaimerVer", "carName", "carPaint", "carWheel", "solarDay", "solarDayMin", "solarDayMax", "lastDriveMode", "simSlider", "simSolarSlider", "presetAutoSave", "climLast", "lastElapsed", "lastElapsedWall", "lastV12", "lastV12At", "minV12", "supplyScanVer", "panicLoggedBoot", "exitLogged", "guardianVer", "logSendOk", "installId")
 
     private fun curLayout() = prefs().getInt("layout", 1).let { if (it == 2 || it == 3) it else 1 }
     // ---- built-in presets: shipped inside the app (assets/builtin_presets.json), always listed first, never changed, deleted or overwritten
@@ -7822,6 +7833,25 @@ class MainActivity : Activity() {
                 }
             }
         }.also { it.isDaemon = true; it.start() }
+    }
+
+    private fun installId(): String {
+        var id = prefs().getString("installId", null)
+        if (id.isNullOrEmpty()) { id = java.util.UUID.randomUUID().toString(); prefs().edit().putString("installId", id).apply() }
+        return id
+    }
+    /** Sends the newest part of the event log straight to the developer's receiver (the user allowed it once). Falls back to email when it cannot be sent. */
+    private fun sendEventLogDirect() {
+        toast("Sending the event log...")
+        Thread {
+            val ver = try { packageManager.getPackageInfo(packageName, 0).versionName ?: "?" } catch (e: Exception) { "?" }
+            val head = "Fisker Battery Buddy event log\nApp: $ver\nDevice: ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}\nPulse up for ${uptimeSecs()} s\n\n"
+            val err = LogUpload.send(head + EventLog.text(20000), installId(), ver, prefs().getString("carName", "").orEmpty().trim())
+            ui.post {
+                if (err == null) { toast("Event log sent. Thank you!"); EventLog.add("event log sent to the developer") }
+                else { EventLog.add("event log could not be sent: $err"); darkDialog().setTitle("Could not send the log").setMessage("$err.\n\nSend it by email instead?").setPositiveButton("Email") { _, _ -> sendEventLog() }.setNegativeButton("Cancel", null).showDark() }
+            }
+        }.also { it.isDaemon = true }.start()
     }
 
     /** Writes the newest part of the event log to a file and opens the email app with it attached, addressed to the developer. */
