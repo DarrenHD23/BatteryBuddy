@@ -396,7 +396,7 @@ class MainActivity : Activity() {
             startupPresetDone = true
             try {
                 val sn = prefs().getString("startupPreset", null)
-                val hit = if (sn == null) null else readPresets().firstOrNull { it.first.equals(sn, true) }
+                val hit = if (sn == null) null else (builtinPresets() + readPresets()).firstOrNull { it.first.equals(sn, true) }
                 if (hit != null) { writePresetToPrefs(hit.second); prefs().edit().putString("currentPreset", hit.first).apply(); EventLog.add("startup preset loaded: ${hit.first}") }
             } catch (e: Exception) { EventLog.add("startup preset failed: ${e.message}") }
         }
@@ -2041,6 +2041,50 @@ class MainActivity : Activity() {
     private val presetSkip = setOf("currentPreset", "startupPreset", "presets", "presetsL2", "presetsL1", "devToken", "betaOn", "betaUnlocked", "updDeferred", "source", "legacyCan", "canSafe", "testNoCan", "testNoReader", "testOldIds", "testCruise", "testChgB1", "testChgB2", "testTx610", "climateTx", "radioFavs", "reopenSettings", "reopenDash", "adasRestore", "adasOn", "spdAdjMph", "spdAdjKmh", "packKwh", "disclaimerOk", "disclaimerAt", "disclaimerVer", "carName", "carPaint", "carWheel", "solarDay", "solarDayMin", "solarDayMax", "lastDriveMode", "simSlider", "simSolarSlider", "presetAutoSave", "climLast", "lastElapsed", "lastElapsedWall", "lastV12", "lastV12At", "minV12", "supplyScanVer", "panicLoggedBoot", "exitLogged", "guardianVer")
 
     private fun curLayout() = prefs().getInt("layout", 1).let { if (it == 2 || it == 3) it else 1 }
+    // ---- built-in presets: shipped inside the app (assets/builtin_presets.json), always listed first, never changed, deleted or overwritten
+    private var builtinCache: List<Pair<String, org.json.JSONObject>>? = null
+    private fun builtinPresets(): List<Pair<String, org.json.JSONObject>> {
+        builtinCache?.let { return it }
+        val out = ArrayList<Pair<String, org.json.JSONObject>>()
+        try {
+            val txt = assets.open("builtin_presets.json").bufferedReader().use { it.readText() }
+            val arr = org.json.JSONArray(txt)
+            for (i in 0 until arr.length()) { val o = arr.getJSONObject(i); out.add(o.getString("name") to o.getJSONObject("data")) }
+        } catch (e: Exception) { }
+        builtinCache = out
+        return out
+    }
+    private fun isBuiltin(name: String?) = name != null && builtinPresets().any { it.first.equals(name, true) }
+
+    /** Presets > Send presets: the saved presets (and the screen as it is now) as one text file, by email, so they can be looked at or made built in. */
+    private fun sendPresets() {
+        Thread {
+            try {
+                val arr = org.json.JSONArray()
+                for ((n, d) in readPresets()) arr.put(org.json.JSONObject().put("name", n).put("data", d))
+                arr.put(org.json.JSONObject().put("name", "(current screen)").put("data", snapshotPrefs()))
+                val dir = java.io.File(cacheDir, "share"); dir.mkdirs()
+                val f = java.io.File(dir, "BatteryBuddy-presets.txt")
+                f.writeText(arr.toString())
+                val ver = try { packageManager.getPackageInfo(packageName, 0).versionName } catch (e: Exception) { "?" }
+                val uri = Uri.parse("content://com.example.fiskertemp.logshare/" + f.name)
+                ui.post {
+                    val i = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_EMAIL, arrayOf("darrenhd@gmail.com"))
+                        putExtra(Intent.EXTRA_SUBJECT, "Fisker Battery Buddy presets ($ver)")
+                        putExtra(Intent.EXTRA_TEXT, "Presets attached (your saved presets and the current screen).\n\n")
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        clipData = ClipData.newRawUri("presets", uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    try { startActivity(Intent.createChooser(i, "Send presets by email")) }
+                    catch (e: Exception) { toast("No email app found on this device.") }
+                }
+            } catch (e: Throwable) { ui.post { toast("Could not prepare the presets: ${e.message}") } }
+        }.also { it.isDaemon = true }.start()
+    }
+
     /** One shared list of up to 6 presets, whichever layout saved them (older per-layout lists are merged in the first time). */
     private fun readPresets(): MutableList<Pair<String, org.json.JSONObject>> {
         val out = ArrayList<Pair<String, org.json.JSONObject>>()
@@ -2300,7 +2344,7 @@ class MainActivity : Activity() {
 
     /** Layout 1's Presets button: Load or Save. */
     private fun showPresetsMenu() {
-        val d = darkDialog().setTitle("Presets").setItems(arrayOf("Load", "Save")) { dlg, w -> dlg.dismiss(); if (w == 0) showLoadPreset() else showSavePreset() }
+        val d = darkDialog().setTitle("Presets").setItems(arrayOf("Load", "Save", "Send presets")) { dlg, w -> dlg.dismiss(); if (w == 0) showLoadPreset() else if (w == 1) showSavePreset() else sendPresets() }
             .setNegativeButton("Cancel", null).showDark()
     }
 
@@ -2308,6 +2352,12 @@ class MainActivity : Activity() {
     private fun showSavePreset() {
         val list = readPresets()
         val cur = prefs().getString("currentPreset", null)
+        if (isBuiltin(cur)) {
+            darkDialog().setTitle("Save Preset")
+                .setMessage("\"$cur\" is a built-in preset and cannot be changed. Save your changes as a new preset with a name of your own; the built-in one stays as it is.")
+                .setPositiveButton("Save as new") { _, _ -> showSaveNewPreset() }.setNegativeButton("Cancel", null).showDark()
+            return
+        }
         val at = if (cur == null) -1 else list.indexOfFirst { it.first.equals(cur, true) }
         if (at < 0) { showSaveNewPreset(); return }
         val name = list[at].first
@@ -2339,6 +2389,7 @@ class MainActivity : Activity() {
         d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             val name = input.text.toString().trim()
             if (name.isEmpty()) { Toast.makeText(this, "Type a name for the preset", Toast.LENGTH_SHORT).show(); return@setOnClickListener }
+            if (isBuiltin(name)) { Toast.makeText(this, "That name belongs to a built-in preset: use a name of your own", Toast.LENGTH_LONG).show(); return@setOnClickListener }
             val list = readPresets()
             val at = list.indexOfFirst { it.first.equals(name, true) }
             if (at < 0 && list.size >= 12) { Toast.makeText(this, "12 presets are saved already: use a saved name to replace one, or delete one in Load Preset", Toast.LENGTH_LONG).show(); return@setOnClickListener }
@@ -2354,7 +2405,9 @@ class MainActivity : Activity() {
     }
 
     private fun showLoadPreset() {
-        val list = readPresets()
+        val userList = readPresets()
+        val nBuilt = builtinPresets().size
+        val list = (builtinPresets() + userList).toMutableList()
         if (list.isEmpty()) { darkDialog().setTitle("Load Preset").setMessage("None").setPositiveButton("OK", null).showDark(); return }
         var sel = -1
         val lv = ListView(this)
@@ -2375,7 +2428,7 @@ class MainActivity : Activity() {
                     addView(LinearLayout(this@MainActivity).apply {
                         orientation = LinearLayout.VERTICAL
                         addView(TextView(this@MainActivity).apply { text = pr.first; textSize = 16f; setTextColor(Color.parseColor("#F0F3F8")) })
-                        addView(TextView(this@MainActivity).apply { text = "Layout $lay"; textSize = 12f; setTextColor(Color.parseColor("#9FB3C4")) })
+                        addView(TextView(this@MainActivity).apply { text = if (position < nBuilt) "Layout $lay  \u00B7  built in, cannot be changed" else "Layout $lay"; textSize = 12f; setTextColor(Color.parseColor(if (position < nBuilt) "#7FD6A8" else "#9FB3C4")) })
                     }, LinearLayout.LayoutParams(0, -2, 1f))
                     isClickable = true; isFocusable = false
                     setOnClickListener { sel = position; notifyDataSetChanged() }
@@ -2418,9 +2471,10 @@ class MainActivity : Activity() {
         }
         d.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
             if (sel < 0) { Toast.makeText(this, "Select a preset first", Toast.LENGTH_SHORT).show(); return@setOnClickListener }
+            if (sel < nBuilt) { Toast.makeText(this, "Built-in presets cannot be deleted", Toast.LENGTH_SHORT).show(); return@setOnClickListener }
             if (list[sel].first.equals(prefs().getString("startupPreset", null), true)) prefs().edit().remove("startupPreset").apply()
             if (list[sel].first.equals(prefs().getString("currentPreset", null), true)) prefs().edit().remove("currentPreset").apply()
-            list.removeAt(sel); writePresets(list); d.dismiss(); showLoadPreset()
+            userList.removeAt(sel - nBuilt); writePresets(userList); d.dismiss(); showLoadPreset()
         }
     }
 
@@ -3181,6 +3235,93 @@ class MainActivity : Activity() {
     private var magSx = 0f; private var magSy = 0f; private var magStartX = 0f; private var magStartY = 0f
     private var magBmp: Bitmap? = null
     private fun magShown() = trashUiShown()
+    // ---- auto arrange: a button above the magnifier. It moves objects that overlap to the nearest free place (the road and car, the climate screen and the pop-up are left alone); pressed again it undoes the last arrange.
+    private var arrangeUndo: List<Triple<String, View, Pair<Float, Float>>>? = null
+    private fun autoBtnRect(): RectF { val m = magBtnRect(); return RectF(m.left, m.top - dp(8) - m.height(), m.right, m.top - dp(8)) }
+    private fun moveCardBy(name: String, v: View, dx: Float, dy: Float) {
+        cardEnd(false)
+        cardName = name; cardView = v; cardSized = false
+        cardStartTx = v.translationX; cardStartTy = v.translationY; cardStartS = v.scaleX
+        cardScreenBox(v, cardBox0)
+        if (!(autoPlaced(v) && readCard(name) == null)) { v.pivotX = 0f; v.pivotY = 0f }
+        cardMode = 2
+        v.translationX += dx; v.translationY += dy
+        cardEnd(true)
+    }
+    private fun autoArrange() {
+        if (!cardsAllowed()) return
+        val root = RectF(); cardScreenBox(dashRoot, root); root.set(root.left, root.top, root.left + dashRoot.width, root.top + dashRoot.height)
+        val skip = setOf("road", "climate", "popup")
+        val seen = HashSet<View>()
+        class It(val name: String, val v: View, val box: RectF)
+        val items = ArrayList<It>()
+        for ((n, v) in movableCards()) {
+            if (n in skip || !seen.add(v) || !cardShown(v)) continue
+            val b = RectF(); cardScreenBox(v, b); if (b.width() < 1f || b.height() < 1f) continue
+            items.add(It(n, v, b))
+        }
+        items.sortByDescending { it.box.width() * it.box.height() }
+        val gap = dp(6).toFloat(); val step = dp(GRID_DP.toInt()).toFloat()
+        val placed = ArrayList<RectF>()
+        fun free(r: RectF) = placed.none { RectF.intersects(RectF(it.left - gap, it.top - gap, it.right + gap, it.bottom + gap), r) }
+        val moves = ArrayList<Pair<It, Pair<Float, Float>>>()
+        var failed = 0
+        for (it in items) {
+            if (free(it.box)) { placed.add(RectF(it.box)); continue }
+            var found: RectF? = null; var best = Float.MAX_VALUE
+            val maxK = (Math.max(root.width(), root.height()) / step).toInt() + 1
+            var k = 1
+            while (k <= maxK && found == null) {
+                for (ix in -k..k) for (iy in -k..k) {
+                    if (Math.max(Math.abs(ix), Math.abs(iy)) != k) continue
+                    val dx = ix * step; val dy = iy * step
+                    val r = RectF(it.box.left + dx, it.box.top + dy, it.box.right + dx, it.box.bottom + dy)
+                    if (r.left < root.left || r.top < root.top || r.right > root.right || r.bottom > root.bottom) continue
+                    if (!free(r)) continue
+                    val dist = dx * dx + dy * dy
+                    if (dist < best) { best = dist; found = r }
+                }
+                k++
+            }
+            val f = found
+            if (f != null) { placed.add(f); moves.add(it to ((f.left - it.box.left) to (f.top - it.box.top))) } else { placed.add(RectF(it.box)); failed++ }
+        }
+        if (moves.isEmpty()) { toast(if (failed == 0) "Nothing overlaps" else "No free room to move $failed overlapping objects: make some smaller or move them away"); return }
+        arrangeUndo = moves.map { Triple(it.first.name, it.first.v, it.first.v.translationX to it.first.v.translationY) }
+        for ((it, d) in moves) moveCardBy(it.name, it.v, d.first, d.second)
+        applyCards()
+        toast("Moved ${moves.size} object${if (moves.size == 1) "" else "s"} so none overlap" + (if (failed > 0) " ($failed did not fit)" else "") + ". Tap the button again to undo.")
+    }
+    private fun undoArrange() {
+        val u = arrangeUndo ?: return
+        arrangeUndo = null
+        for ((n, v, t) in u) moveCardBy(n, v, t.first - v.translationX, t.second - v.translationY)
+        applyCards()
+        toast("Arrange undone")
+    }
+    private fun autoDrawButton(c: Canvas) {
+        if (!magShown()) { arrangeUndo = null; return }
+        val oa = IntArray(2); cardOverlay.getLocationInWindow(oa)
+        val r = autoBtnRect().apply { offset(-oa[0].toFloat(), -oa[1].toFloat()) }
+        val d = resources.displayMetrics.density
+        val undo = arrangeUndo != null
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.style = Paint.Style.FILL; p.color = if (undo) Color.argb(235, 38, 198, 218) else Color.argb(215, 20, 28, 44); c.drawRoundRect(r, 16 * d, 16 * d, p)
+        p.style = Paint.Style.STROKE; p.strokeWidth = 2f * d; p.color = if (undo) Color.WHITE else Color.argb(220, 120, 190, 255); c.drawRoundRect(r, 16 * d, 16 * d, p)
+        p.color = if (undo) Color.parseColor("#06222A") else Color.WHITE; p.strokeWidth = 2.6f * d; p.strokeCap = Paint.Cap.ROUND
+        val cx = r.centerX(); val cy = r.centerY()
+        if (!undo) {
+            // four tidy squares
+            val s = 9 * d; val g = 4 * d
+            for (i in 0..1) for (j in 0..1) c.drawRoundRect(RectF(cx - g / 2 - s + i * (s + g), cy - g / 2 - s + j * (s + g), cx - g / 2 + i * (s + g), cy - g / 2 + j * (s + g)), 2 * d, 2 * d, p)
+        } else {
+            // an arrow turning back
+            val rr = 11 * d
+            c.drawArc(RectF(cx - rr, cy - rr, cx + rr, cy + rr), 200f, 260f, false, p)
+            c.drawLine(cx - rr * 0.95f, cy - rr * 0.35f, cx - rr * 0.95f - 2 * d, cy - rr * 0.35f - 8 * d, p)
+            c.drawLine(cx - rr * 0.95f, cy - rr * 0.35f, cx - rr * 0.95f + 8 * d, cy - rr * 0.35f - 2 * d, p)
+        }
+    }
     private fun magBtnRect(): RectF { val tr = trashRects().first; return RectF(tr.left, tr.top - dp(8) - tr.height(), tr.right, tr.top - dp(8)) }
     private fun magRadius(): Float = Math.sqrt(0.16 * dashRoot.width * dashRoot.height / Math.PI).toFloat()
     private fun magClamp() {
@@ -3204,7 +3345,7 @@ class MainActivity : Activity() {
                 magTM = 0
                 if (trashUiShown()) {
                     val (tr, un, chips) = trashRects()
-                    if (magBtnRect().contains(x, y) || tr.contains(x, y) || un.contains(x, y) || chips.any { it.first.contains(x, y) }) return false      // the buttons work as usual
+                    if (magBtnRect().contains(x, y) || autoBtnRect().contains(x, y) || tr.contains(x, y) || un.contains(x, y) || chips.any { it.first.contains(x, y) }) return false      // the buttons work as usual
                 }
                 magSx = x; magSy = y; magStartX = magX; magStartY = magY
                 if (Math.hypot((x - magX).toDouble(), (y - magY).toDouble()) <= r) {
@@ -3381,7 +3522,7 @@ class MainActivity : Activity() {
         val chips = ArrayList<Pair<RectF, String>>()
         if (trashOpen) {
             val ch = dp(34).toFloat(); val cw = dp(190).toFloat(); val gap = dp(6).toFloat()
-            var bottom = trash.top - dp(8) - (ts + dp(8))      // (the magnifier button sits just above the can)
+            var bottom = trash.top - dp(8) - 2 * (ts + dp(8))      // (the magnifier and auto arrange buttons sit just above the can)
             for (n in trashedNames().toList()) { chips.add(RectF(trash.right - cw, bottom - ch, trash.right, bottom) to n); bottom -= ch + gap }
         }
         return Triple(trash, undo, chips)
@@ -3574,6 +3715,7 @@ class MainActivity : Activity() {
                     val (tr, un, chips) = trashRects()
                     val chip = chips.firstOrNull { it.first.contains(x, y) }
                     if (chip != null) { trashTouch = true; trashRestore(chip.second); if (trashedNames().isEmpty()) trashOpen = false; return true }
+                    if (magShown() && autoBtnRect().contains(x, y)) { trashTouch = true; if (arrangeUndo != null) undoArrange() else autoArrange(); cardOverlay.invalidate(); return true }
                     if (magShown() && magBtnRect().contains(x, y)) { trashTouch = true; if (magOn) closeMag() else openMag(); cardOverlay.invalidate(); return true }
                     if (tr.contains(x, y)) { trashTouch = true; trashOpen = !trashOpen; cardOverlay.invalidate(); return true }
                     if (un.contains(x, y)) { trashTouch = true; trashUndoLast(); cardOverlay.invalidate(); return true }
@@ -5135,7 +5277,7 @@ class MainActivity : Activity() {
             } else null
         }
         cardOverlay.gridStep = dp(GRID_DP.toInt()).toFloat()
-        cardOverlay.extraDraw = { c -> magDrawLens(c); trashDraw(c); magDrawButton(c) }
+        cardOverlay.extraDraw = { c -> magDrawLens(c); trashDraw(c); magDrawButton(c); autoDrawButton(c) }
         cardOverlay.translationZ = dp(200).toFloat()       // above every elevated sibling, in any window size
         f.addView(cardOverlay, FrameLayout.LayoutParams(-1, -1))
         return f
