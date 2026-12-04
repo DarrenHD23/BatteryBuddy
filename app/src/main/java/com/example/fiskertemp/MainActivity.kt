@@ -1964,7 +1964,7 @@ class MainActivity : Activity() {
     /** Layout 2 takes the middle column and the corners over; Original puts everything back where it was. */
     private var l3Applied = false
     private fun fillMid(l2: Boolean) {
-        for (v in listOf<View>(dashReady, dashSlot, dashCruise, dashLightDist, dashBrake, tripSpacer, tripPanel, chargeBar, l2Mid, carView, dashTurnL, dashTurnR, dashLight, mediaBtn, climateBtn, l2FlyBtn)) (v.parent as? ViewGroup)?.removeView(v)
+        for (v in listOf<View>(dashReady, dashSlot, dashCruise, dashHold, dashLightDist, dashBrake, tripSpacer, tripPanel, chargeBar, l2Mid, carView, dashTurnL, dashTurnR, dashLight, mediaBtn, climateBtn, l2FlyBtn)) (v.parent as? ViewGroup)?.removeView(v)
         for (v in listOf<View>(dashSlot, dashLight, dashLightDist, carView)) { v.translationX = 0f; v.translationY = 0f }
         (dashSignSrc.layoutParams as FrameLayout.LayoutParams).apply { width = FrameLayout.LayoutParams.WRAP_CONTENT; gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL; topMargin = 0 }
         (dashSign.layoutParams as FrameLayout.LayoutParams).gravity = Gravity.CENTER
@@ -2009,6 +2009,7 @@ class MainActivity : Activity() {
         }
         dashRoot.addView(dashCruise, FrameLayout.LayoutParams(dp(40), dp(62), Gravity.TOP or Gravity.START))      // last, so it is over everything
         dashCruise.translationX = 0f; dashCruise.translationY = 0f; cruisePlacedAt = 0L
+        dashRoot.addView(dashHold, FrameLayout.LayoutParams(dp(80), dp(80), Gravity.TOP or Gravity.START)); dashHold.translationX = 0f; dashHold.translationY = 0f
         for (tv in listOf(dashTurnL, dashTurnR)) { dashRoot.addView(tv, FrameLayout.LayoutParams(dp(30), dp(24), Gravity.TOP or Gravity.START)); tv.translationX = 0f; tv.translationY = 0f }
         for (tv in listOf(dashBatPct, dashRange)) { (tv.parent as? ViewGroup)?.removeView(tv); dashRoot.addView(tv, FrameLayout.LayoutParams(dp(110), dp(60), Gravity.TOP or Gravity.START)); tv.translationX = 0f; tv.translationY = 0f }
         dashMid.requestLayout(); dashRoot.requestLayout()
@@ -3216,6 +3217,7 @@ class MainActivity : Activity() {
         if (::dashSlot.isInitialized) l.add("sign" to dashSlot)
         if (::dashLight.isInitialized && dashLight.parent === dashRoot) l.add("light" to dashLight)
         if (::dashCruise.isInitialized) l.add("cruise" to dashCruise)
+        if (::dashHold.isInitialized) l.add("hold" to dashHold)
         if (::dashBatPct.isInitialized && dashBatPct.visibility == View.VISIBLE) { l.add("batPct" to dashBatPct); l.add("rangeStat" to dashRange) }
         if (::dashTurnL.isInitialized) { l.add("turnL" to dashTurnL); l.add("turnR" to dashTurnR) }
         adasBar?.let { l.add("adasbtn" to it) }
@@ -3659,7 +3661,7 @@ class MainActivity : Activity() {
         "road" -> "Road and car"; "gauge" -> "Gauge"; "gaugeS" -> "Speed gauge"; "gaugeP" -> "Power gauge"; "trip" -> "Trip card"; "compass" -> "Compass card"
         "media" -> "Media card"; "climate" -> "Climate card"; "popup" -> "Media pop-up"; "clock" -> "Clock"; "heading" -> "Compass heading"; "mode" -> "Drive mode"
         "ready" -> "READY"; "brake" -> "Brake light note"; "charge" -> "Battery bar"; "mediaBtn" -> "Media button"; "climBtn" -> "Climate button"; "flyBtn" -> "Menu button"
-        "testBtn" -> "Test button"; "allBtn" -> "All Objects button"; "sign" -> "Speed sign"; "light" -> "Traffic light"; "cruise" -> "Cruise symbol"
+        "testBtn" -> "Test button"; "allBtn" -> "All Objects button"; "sign" -> "Speed sign"; "light" -> "Traffic light"; "cruise" -> "Cruise symbol"; "hold" -> "Hold symbol"
         "turnL" -> "Left turn arrow"; "turnR" -> "Right turn arrow"; "adasbtn" -> "ADAS View button"; else -> n
     }
     /** The trash can, the Undo button and (when open) the list of what is in the trash, in window coordinates. */
@@ -5069,6 +5071,7 @@ class MainActivity : Activity() {
         val light = Typeface.create("sans-serif-light", Typeface.NORMAL)
         dashSign = SpeedSignView(this).apply { alpha = 0f }
         dashCruise = CruiseSymbolView(this).apply { alpha = 0f; elevation = dp(30).toFloat() }
+        dashHold = HoldSymView(this).apply { alpha = 0f; elevation = dp(25).toFloat() }
         dashBatPct = GaugeStatView(this).apply { visibility = View.GONE; elevation = dp(20).toFloat() }
         dashRange = GaugeStatView(this).apply { visibility = View.GONE; elevation = dp(20).toFloat() }
         dashTurnL = TurnArrowView(this, true).apply { alpha = 0f; elevation = dp(30).toFloat() }
@@ -7185,6 +7188,7 @@ class MainActivity : Activity() {
             else -> { dashSpeedGauge.bottomValue = "--"; dashSpeedGauge.bottomColor = null }
         }
         dashSpeedGauge.hold = s.hold == true || s.holdEsp == true
+        placeHold(dashSpeedGauge.hold)
         if (s.ready != true) drivenSinceReady = false
         else if ((s.speedKmh ?: 0.0) > 2.0) drivenSinceReady = true
         dashReady.visibility = if (s.ready == true && !drivenSinceReady) View.VISIBLE else View.INVISIBLE
@@ -7695,6 +7699,25 @@ class MainActivity : Activity() {
 
     // TEMPORARY charging test window (movable, resizable): shows what the car says about charging while plugged in or charging
     private lateinit var dashCruise: CruiseSymbolView
+    private lateinit var dashHold: HoldSymView
+    /** The Hold symbol sits where the gauge used to draw it until it has been moved by hand; it follows the gauge, and a saved move or size is kept relative to that spot. */
+    private fun placeHold(on: Boolean) {
+        if (!::dashHold.isInitialized || !::dashRoot.isInitialized || !::dashSpeedGauge.isInitialized) return
+        val g = dashSpeedGauge
+        g.holdExternal = true
+        dashHold.alpha = if (on) 1f else 0f
+        if (dashHold.day != g.day) { dashHold.day = g.day; dashHold.invalidate() }
+        if (g.holdRho <= 0f || g.width <= 0 || dashRoot.width <= 0 || dashHold.parent !== dashRoot) return
+        val ga = IntArray(2); g.getLocationInWindow(ga); val ra = IntArray(2); dashRoot.getLocationInWindow(ra)
+        val sc = g.scaleX
+        val size = Math.round(g.holdRho * sc / 0.30f).coerceAtLeast(dp(24))
+        val cx = ga[0] - ra[0] + g.holdX * sc; val cy = ga[1] - ra[1] + g.holdY * sc
+        val lp = dashHold.layoutParams as FrameLayout.LayoutParams
+        val l = Math.round(cx - size / 2f); val t = Math.round(cy - size / 2f)
+        if (Math.abs(lp.width - size) > 1 || Math.abs(lp.leftMargin - l) > 1 || Math.abs(lp.topMargin - t) > 1) {
+            lp.width = size; lp.height = size; lp.leftMargin = l; lp.topMargin = t; dashHold.layoutParams = lp
+        }
+    }
     private lateinit var dashBatPct: GaugeStatView
     /** Layout 3: the battery percentage and the range, either side of the kW reading under the gauge. They sit on the gauge's box (so they follow it) and can be moved and resized like the other objects. */
     private fun updateGaugeStats(s: CanSnapshot) {
@@ -8773,6 +8796,10 @@ class ArcGaugeView(ctx: Context, var mirrored: Boolean, private val zeroFrac: Fl
     var bottomLabel = ""; var bottomValue = ""; var bottomColor: Int? = null
     var day = false
     var hold = false
+    /** True once the Hold symbol is its own movable object on the dashboard: the gauge then only tells where its own spot is (holdX, holdY, holdRho in this view's pixels). */
+    var holdExternal = false
+    var holdX = 0f; var holdY = 0f; var holdRho = 0f
+    private val holdPts = FloatArray(2)
     var ready = false
     var barFrac: Float? = null
     private var shown = 0f
@@ -9117,7 +9144,11 @@ class ArcGaugeView(ctx: Context, var mirrored: Boolean, private val zeroFrac: Fl
 
     /** The auto-hold symbol (an H in a circle between two arcs) with READY in green under it, in the open side of the gauge. */
     private fun drawHoldAndReady(c: Canvas, x: Float, cy: Float, r: Float) {
-        if (!hold) return
+        run {
+            val m = c.matrix; holdPts[0] = x; holdPts[1] = cy; m.mapPoints(holdPts)
+            holdX = holdPts[0]; holdY = holdPts[1]; holdRho = m.mapRadius(r * 0.13f)
+        }
+        if (!hold || holdExternal) return
         val sym = if (day) Color.parseColor("#3A4656") else Color.WHITE
         val green = if (day) Color.parseColor("#2E9E1F") else Color.parseColor("#7CFF3A")
         val rho = r * 0.13f
@@ -10699,6 +10730,29 @@ class CoverDrawable(private val bmp: android.graphics.Bitmap, private val scrim:
     override fun setColorFilter(cf: android.graphics.ColorFilter?) { paint.colorFilter = cf }
     @Suppress("OVERRIDE_DEPRECATION")
     override fun getOpacity(): Int = android.graphics.PixelFormat.OPAQUE
+}
+
+/** The auto-hold symbol as its own object (an H in a circle between two arcs); it can be moved and resized like the other small items. */
+class HoldSymView(ctx: Context) : View(ctx) {
+    var day = false
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val rect = RectF()
+    override fun onDraw(c: Canvas) {
+        val x = width / 2f; val y = height / 2f
+        val rho = minOf(width, height) * 0.30f
+        val sym = if (day) Color.parseColor("#3A4656") else Color.WHITE
+        p.style = Paint.Style.STROKE; p.strokeWidth = rho * 0.09f; p.color = sym
+        c.drawCircle(x, y, rho, p)
+        rect.set(x - rho * 1.45f, y - rho * 1.45f, x + rho * 1.45f, y + rho * 1.45f)
+        p.strokeCap = Paint.Cap.ROUND
+        c.drawArc(rect, 145f, 70f, false, p)
+        c.drawArc(rect, -35f, 70f, false, p)
+        p.strokeCap = Paint.Cap.BUTT
+        p.style = Paint.Style.FILL; p.textAlign = Paint.Align.CENTER
+        p.typeface = Typeface.create("sans-serif-thin", Typeface.NORMAL)
+        p.textSize = rho * 1.3f
+        c.drawText("H", x, y + rho * 0.45f, p)
+    }
 }
 
 /** The auto-hold symbol: an H in a circle between two arcs. */
