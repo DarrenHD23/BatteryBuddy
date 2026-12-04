@@ -989,6 +989,14 @@ class MainActivity : Activity() {
     @Suppress("OVERRIDE_DEPRECATION")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_PICK_PRESETS && resultCode == RESULT_OK) {
+            val u = data?.data ?: return
+            Thread {
+                val txt = try { contentResolver.openInputStream(u)?.use { it.readBytes().toString(Charsets.UTF_8) } } catch (e: Exception) { null }
+                ui.post { if (txt == null) toast("That file could not be read.") else importPresetsText(txt) }
+            }.start()
+            return
+        }
         if (requestCode == REQ_PICK_AUDIO && resultCode == RESULT_OK) {
             val au = data?.data ?: return
             var nm = "Music file"
@@ -2054,6 +2062,121 @@ class MainActivity : Activity() {
         builtinCache = out
         return out
     }
+    // ---- a preset's own custom background picture: kept by content (files/preset_bg/<hash>.jpg), named in the preset as "_bg"; built-in ones can be bundled as assets/builtin_bg/<hash>.jpg
+    private fun presetBgDir() = java.io.File(filesDir, "preset_bg").also { it.mkdirs() }
+    private var bgHashCache: Pair<Long, String>? = null
+    private fun sha16(b: ByteArray) = java.security.MessageDigest.getInstance("SHA-1").digest(b).joinToString("") { "%02x".format(it) }.take(16)
+    private fun customBgHash(): String? {
+        val f = customBgFile(); if (!f.isFile) return null
+        val m = f.lastModified() + f.length()
+        bgHashCache?.let { if (it.first == m) return it.second }
+        val h = sha16(f.readBytes()); bgHashCache = m to h; return h
+    }
+    private fun bgBytesFor(hash: String): ByteArray? {
+        if (!hash.matches(Regex("[0-9a-f]{16}"))) return null
+        val f = java.io.File(presetBgDir(), "$hash.jpg")
+        if (f.isFile) return f.readBytes()
+        return try { assets.open("builtin_bg/$hash.jpg").use { it.readBytes() } } catch (e: Exception) { null }
+    }
+    /** A preset that is being put in place brings its own custom picture back. */
+    private fun restorePresetBg(data: org.json.JSONObject) {
+        val h = data.optJSONObject("_bg")?.optString("v") ?: return
+        val b = bgBytesFor(h)
+        if (b == null) { EventLog.add("preset: its custom background picture is missing"); return }
+        try { customBgFile().writeBytes(b); bgBitmap = null; bgBitmapIdx = 0 } catch (e: Exception) { EventLog.add("preset: could not put its background back: ${e.message}") }
+    }
+    private fun presetEntryJson(name: String, data: org.json.JSONObject): org.json.JSONObject {
+        val e = org.json.JSONObject().put("name", name).put("data", data)
+        var bytes: ByteArray? = data.optJSONObject("_bg")?.optString("v")?.let { bgBytesFor(it) }
+        if (bytes == null && data.optJSONObject("bgPic")?.optInt("v") == CUSTOM_BG && customBgFile().isFile) bytes = customBgFile().readBytes()
+        if (bytes != null) e.put("bg", android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP))
+        return e
+    }
+
+    private val REQ_PICK_PRESETS = 4721
+    /** Presets > Load presets from a file: a file made by "Send presets" (or from a friend). */
+    private fun loadPresetsFromFile() {
+        toast("Looking for preset files...")
+        Thread {
+            val found = ArrayList<String>()
+            if (Updater.rootAvailable()) {
+                val r = Root.exec("find /storage -maxdepth 6 -type f \\( -iname '*presets*.txt' -o -iname '*presets*.json' \\) ! -path '*/Android/*' ! -path '*/.*' 2>/dev/null | head -60", 20)
+                for (l in r.out.lines()) { val t = l.trim(); if (t.startsWith("/")) found.add(t) }
+            }
+            ui.post {
+                if (found.isEmpty()) { openPresetPicker(); return@post }
+                val labels = Array(found.size) { i -> found[i].substringAfterLast('/') + "\n" + found[i].substringBeforeLast('/').removePrefix("/storage/") }
+                darkDialog().setTitle("Choose a preset file").setItems(labels) { _, i ->
+                    Thread {
+                        val tmp = java.io.File(cacheDir, "presets.tmp")
+                        val q = "'" + found[i].replace("'", "'\\''") + "'"
+                        Root.exec("cp $q ${tmp.path} && chmod 666 ${tmp.path}", 20)
+                        val txt = try { if (tmp.exists()) tmp.readText() else null } catch (e: Exception) { null }
+                        tmp.delete()
+                        ui.post { if (txt == null) toast("That file could not be read.") else importPresetsText(txt) }
+                    }.start()
+                }.setNeutralButton("Other...") { _, _ -> openPresetPicker() }.setNegativeButton("Cancel", null).showDark()
+            }
+        }.start()
+    }
+    private fun openPresetPicker() {
+        try { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), REQ_PICK_PRESETS) }
+        catch (e: Exception) { toast("This device has no file picker app.") }
+    }
+    /** Checks a presets file, shows what is in it and adds the ones the user ticks to their own presets (nothing is loaded or changed until they do that from Load). */
+    private fun importPresetsText(txt: String) {
+        class Got(val name: String, val data: org.json.JSONObject, val bg: ByteArray?)
+        val got = ArrayList<Got>()
+        try {
+            if (txt.length > 12_000_000) throw RuntimeException("file too large")
+            val t = txt.trim()
+            val arr = if (t.startsWith("[")) org.json.JSONArray(t) else org.json.JSONObject(t).getJSONArray("presets")
+            for (i in 0 until arr.length()) {
+                val e = arr.getJSONObject(i)
+                val name = e.getString("name").trim().take(65); if (name.isEmpty()) continue
+                val src = e.getJSONObject("data")
+                val clean = org.json.JSONObject()
+                for (k in src.keys()) {
+                    if (k in presetSkip || k == "_bg" || k.length > 64) continue      // car and install settings (and the update token) are never taken from a file
+                    val v = src.optJSONObject(k) ?: continue
+                    if (v.optString("t") !in setOf("b", "s", "i", "l", "f", "ss") || !v.has("v")) continue
+                    clean.put(k, v)
+                }
+                if (!clean.has("layout")) continue
+                var bg: ByteArray? = null
+                if (e.has("bg")) {
+                    val b = android.util.Base64.decode(e.getString("bg"), android.util.Base64.DEFAULT)
+                    val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    android.graphics.BitmapFactory.decodeByteArray(b, 0, b.size, o)
+                    if (b.size <= 8_000_000 && o.outWidth in 1..5000 && o.outHeight in 1..5000) bg = b
+                }
+                got.add(Got(name, clean, bg))
+            }
+        } catch (e: Exception) { toast("That file is not a presets file (${e.message?.take(60)})."); return }
+        if (got.isEmpty()) { toast("No presets found in that file."); return }
+        val checked = BooleanArray(got.size) { true }
+        val labels = Array(got.size) { i -> got[i].name + (if (got[i].bg != null) "  \u00B7  with its own background picture" else "") }
+        darkDialog().setTitle("Presets in the file").setMultiChoiceItems(labels, checked) { _, i, on -> checked[i] = on }
+            .setPositiveButton("Add to my presets") { _, _ ->
+                val list = readPresets(); var added = 0; var full = 0
+                for (i in got.indices) {
+                    if (!checked[i]) continue
+                    if (list.size >= 12) { full++; continue }
+                    var n = if (got[i].name == "(current screen)") "Shared screen" else got[i].name
+                    val base = n; var k = 2
+                    while (isBuiltin(n) || list.any { it.first.equals(n, true) }) { n = "$base ($k)"; k++ }
+                    val d = got[i].data
+                    val b = got[i].bg
+                    if (b != null && d.optJSONObject("bgPic")?.optInt("v") == CUSTOM_BG) {
+                        val h = sha16(b)
+                        try { java.io.File(presetBgDir(), "$h.jpg").writeBytes(b); d.put("_bg", org.json.JSONObject().put("t", "bg").put("v", h)) } catch (e: Exception) { }
+                    }
+                    list.add(n to d); added++
+                }
+                writePresets(list)
+                toast(if (added == 0) "Nothing added: 12 presets are saved already (delete one in Load Preset)" else "Added $added preset${if (added == 1) "" else "s"}" + (if (full > 0) ", $full did not fit (12 is the most)" else "") + ". Use Load to open one.")
+            }.setNegativeButton("Cancel", null).showDark()
+    }
     private fun isBuiltin(name: String?) = name != null && builtinPresets().any { it.first.equals(name, true) }
 
     /** Presets > Send presets: the saved presets (and the screen as it is now) as one text file, by email, so they can be looked at or made built in. */
@@ -2061,8 +2184,8 @@ class MainActivity : Activity() {
         Thread {
             try {
                 val arr = org.json.JSONArray()
-                for ((n, d) in readPresets()) arr.put(org.json.JSONObject().put("name", n).put("data", d))
-                arr.put(org.json.JSONObject().put("name", "(current screen)").put("data", snapshotPrefs()))
+                for ((n, d) in readPresets()) arr.put(presetEntryJson(n, d))
+                arr.put(presetEntryJson("(current screen)", snapshotPrefs()))
                 val dir = java.io.File(cacheDir, "share"); dir.mkdirs()
                 val f = java.io.File(dir, "BatteryBuddy-presets.txt")
                 f.writeText(arr.toString())
@@ -2126,6 +2249,12 @@ class MainActivity : Activity() {
                 else -> continue
             }
             o.put(k, e)
+        }
+        // the custom background picture goes with the preset (kept by content, so presets with different pictures each keep their own)
+        if (prefs().getInt("bgPic", 0) == CUSTOM_BG) customBgHash()?.let { h ->
+            val f = java.io.File(presetBgDir(), "$h.jpg")
+            if (!f.exists()) try { customBgFile().copyTo(f) } catch (e: Exception) { }
+            o.put("_bg", org.json.JSONObject().put("t", "bg").put("v", h))
         }
         o.put("layout", org.json.JSONObject().put("t", "i").put("v", curLayout()))
         o.put("adasOn", org.json.JSONObject().put("t", "b").put("v", adasMode))      // the ADAS view is on or off right now (not a setting of its own)
@@ -2344,7 +2473,7 @@ class MainActivity : Activity() {
 
     /** Layout 1's Presets button: Load or Save. */
     private fun showPresetsMenu() {
-        val d = darkDialog().setTitle("Presets").setItems(arrayOf("Load", "Save", "Send presets")) { dlg, w -> dlg.dismiss(); if (w == 0) showLoadPreset() else if (w == 1) showSavePreset() else sendPresets() }
+        val d = darkDialog().setTitle("Presets").setItems(arrayOf("Load", "Save", "Send presets", "Load presets from a file")) { dlg, w -> dlg.dismiss(); if (w == 0) showLoadPreset() else if (w == 1) showSavePreset() else if (w == 2) sendPresets() else loadPresetsFromFile() }
             .setNegativeButton("Cancel", null).showDark()
     }
 
@@ -2480,11 +2609,12 @@ class MainActivity : Activity() {
 
     /** Puts every saved setting back (settings the preset does not hold go back to their defaults), then rebuilds the screen like a restart. */
     private fun writePresetToPrefs(data: org.json.JSONObject) {
+        restorePresetBg(data)
         autoSaveHoldUntil = android.os.SystemClock.uptimeMillis() + 8000
         val ed = prefs().edit()
         for (k in prefs().all.keys) if (k !in presetSkip) ed.remove(k)
         for (k in data.keys()) {
-            if (k == "adasOn") continue
+            if (k == "adasOn" || k == "_bg") continue
             val e = data.getJSONObject(k)
             when (e.getString("t")) {
                 "b" -> ed.putBoolean(k, e.getBoolean("v"))
@@ -2502,7 +2632,7 @@ class MainActivity : Activity() {
         // read back what was written, and log any setting that did not stick
         var bad = 0; val now = prefs().all
         for (k in data.keys()) {
-            if (k == "adasOn") continue
+            if (k == "adasOn" || k == "_bg") continue
             val e = data.getJSONObject(k)
             val want: Any? = when (e.getString("t")) { "b" -> e.getBoolean("v"); "s" -> e.getString("v"); "i" -> e.getInt("v"); "l" -> e.getLong("v"); "f" -> e.getDouble("v").toFloat(); else -> null }
             if (want != null && now[k] != want) { bad++; EventLog.add("preset: $k is ${now[k]}, wanted $want") }
