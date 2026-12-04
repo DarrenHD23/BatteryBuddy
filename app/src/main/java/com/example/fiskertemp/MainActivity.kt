@@ -11156,6 +11156,8 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         val bs = (areaH * 0.20f).coerceIn(dp(34f), dp(52f))
         // ring + glow + tick marks reach 0.827*dd below the top at the open ends; the buttons go under that
         val dd = minOf(areaH * 0.80f, areaW * 0.88f, (areaH - bs - dp(6f)) / 0.827f)
+        // a small panel (a 1/3 or 2/3 split): too little room for the ring, so the temperature is shown with a - and a + on either side of it, sized to the space
+        if (dd < dp(100f)) { simpleDial(x0, areaW, top, areaH, name, t, driver); return }
         val sw = dd * 0.075f
         val r = dd / 2f - sw * 1.6f
         val cx = x0 + areaW / 2f; val cy = top + dd / 2f
@@ -11194,6 +11196,24 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         val plus = RectF(cx + r * 0.7071f - bs / 2, by - bs / 2, cx + r * 0.7071f + bs / 2, by + bs / 2)
         glassBtn(minus, 0); glassBtn(plus, 1)
         tempBtns.add(minus); tempBtns.add(plus)
+        tempBtnInfo.add(Pair(driver, -1)); tempBtnInfo.add(Pair(driver, 1))
+    }
+
+    /** The small version of a temperature dial: the name, then - temperature + in one row. The buttons and the number follow the height and width they are given. */
+    private fun simpleDial(x0: Float, areaW: Float, top: Float, areaH: Float, name: String, t: Double?, driver: Boolean) {
+        val cx = x0 + areaW / 2f
+        val lab = (areaH * 0.26f).coerceIn(dp(10f), dp(16f))
+        text(name, cx, top + lab * 0.80f, (lab / d * 0.62f).coerceIn(8f, 11f), ink(if (dayBg) 230 else 190), true)
+        val rowTop = top + lab; val rowH = (areaH - lab).coerceAtLeast(dp(16f))
+        val bs = minOf(rowH, areaW * 0.30f, dp(46f)).coerceAtLeast(minOf(rowH, dp(22f)))
+        val cyRow = rowTop + rowH / 2f
+        val minus = RectF(x0 + dp(2f), cyRow - bs / 2f, x0 + dp(2f) + bs, cyRow + bs / 2f)
+        val plus = RectF(x0 + areaW - dp(2f) - bs, cyRow - bs / 2f, x0 + areaW - dp(2f), cyRow + bs / 2f)
+        glassBtn(minus, 0); glassBtn(plus, 1)
+        fitText(temp(t), cx, cyRow + rowH * 0.10f, (rowH / d * 0.46f).coerceIn(14f, 34f), if (t == null) off else ink(), true, areaW - 2 * bs - dp(8f))
+        // the touch areas are never smaller than a fingertip
+        fun hit(r: RectF): RectF { val w = maxOf(r.width(), dp(40f)); val h = maxOf(r.height(), dp(40f)); return RectF(r.centerX() - w / 2f, r.centerY() - h / 2f, r.centerX() + w / 2f, r.centerY() + h / 2f) }
+        tempBtns.add(hit(minus)); tempBtns.add(hit(plus))
         tempBtnInfo.add(Pair(driver, -1)); tempBtnInfo.add(Pair(driver, 1))
     }
 
