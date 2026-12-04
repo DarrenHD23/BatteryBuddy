@@ -1715,8 +1715,8 @@ class MainActivity : Activity() {
                 if (LogUpload.ready && prefs().getBoolean("logSendOk", false)) { sendEventLogDirect(); return@setOnClickListener }
                 val what = "The log lists what the app saw and did (CAN readings, speed-limit and trip events, Bluetooth device names), the app version, the car name you set and a random install number."
                 if (LogUpload.ready) darkDialog().setTitle("Send event log for analysis")
-                    .setMessage("Allow the app to send its event log straight to the developer? $what\n\nYou are asked only this once; you can switch it off again below the button.")
-                    .setPositiveButton("Allow and send") { _, _ -> prefs().edit().putBoolean("logSendOk", true).apply(); sendEventLogDirect() }
+                    .setMessage("Do you agree to allow the app to send the event log to the developer for application crash analysis? The log lists what the app saw and may include information such as CAN bus readings, and other car data such as speed, trip statistics, and Bluetooth device names. It also carries the app version, the car name you set and a random install number.\n\nThe information will ONLY be used for application crash analysis and will be deleted after the analysis is complete.\n\nYou are asked only this once. You can switch it off again below the button in settings.")
+                    .setPositiveButton("Agree and send") { _, _ -> prefs().edit().putBoolean("logSendOk", true).apply(); sendEventLogDirect() }
                     .setNeutralButton("Email instead") { _, _ -> sendEventLog() }
                     .setNegativeButton("Cancel", null).showDark()
                 else darkDialog().setTitle("Send event log for analysis")
