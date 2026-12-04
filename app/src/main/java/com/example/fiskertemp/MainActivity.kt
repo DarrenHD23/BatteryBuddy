@@ -6589,7 +6589,8 @@ class MainActivity : Activity() {
                     ui.post {
                         pulse?.stop()
                         finishAndRemoveTask()
-                        ui.postDelayed({ android.os.Process.killProcess(android.os.Process.myPid()) }, 1200)
+                        // (a separate handler: onDestroy clears every callback of ui, which is why the first version of this never fired)
+                        Handler(Looper.getMainLooper()).postDelayed({ android.os.Process.killProcess(android.os.Process.myPid()) }, 1200)
                     }
                 } else {
                     ui.post {
