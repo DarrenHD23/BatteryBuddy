@@ -31,11 +31,28 @@ object Updater {
         return c
     }
 
+    /** Why the last check or download failed, in plain words (for the message and the event log). */
+    @Volatile var lastError = ""
+    private fun why(e: Exception): String = when (e) {
+        is java.net.UnknownHostException -> "this device cannot look up github.com (no internet or DNS)"
+        is java.net.SocketTimeoutException -> "GitHub did not answer in time (slow or no connection)"
+        is javax.net.ssl.SSLException -> "a secure connection to GitHub could not be made (" + (e.message ?: "TLS error").take(80) + "); check the device's date and time"
+        is java.net.ConnectException -> "could not connect to GitHub (no internet?)"
+        else -> e.javaClass.simpleName + ": " + (e.message ?: "").take(80)
+    }
+    private fun whyHttp(c: HttpURLConnection): String {
+        val code = c.responseCode
+        val left = c.getHeaderField("X-RateLimit-Remaining")
+        return if ((code == 403 || code == 429) && left == "0") "GitHub's hourly limit for this internet connection is used up (HTTP $code); try again in a while"
+        else "GitHub answered HTTP $code"
+    }
+
     /** The newest release (by build number) that has an APK attached, or null if none / offline. Call off the main thread. */
     fun latest(beta: Boolean = false, installed: Int = 0, token: String = ""): Release? = try {
         val dev = token.isNotEmpty()    // with the owner's token GitHub also lists the draft developer builds, and the APKs download through the API
+        lastError = ""
         val c = open(API, token)
-        if (c.responseCode != 200) null else {
+        if (c.responseCode != 200) { lastError = whyHttp(c); null } else {
             val arr = JSONArray(c.inputStream.bufferedReader().readText())
             var best: Release? = null
             val notesBy = HashMap<Int, Pair<String, String>>()    // build -> (title, notes) for every release, tests included
@@ -65,7 +82,7 @@ object Updater {
             }
             best
         }
-    } catch (e: Exception) { null }
+    } catch (e: Exception) { lastError = why(e); null }
 
     /** Every release's notes from the first build to the newest, newest first, as (title, notes). Pre-releases only if [beta]; drafts only with the owner's [token]. Null if offline. Call off the main thread. */
     fun allNotes(beta: Boolean = false, token: String = ""): List<Pair<String, String>>? = try {

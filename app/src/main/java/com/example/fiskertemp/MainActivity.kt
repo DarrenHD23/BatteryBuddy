@@ -6483,13 +6483,15 @@ class MainActivity : Activity() {
         Thread {
             val r = Updater.latest(prefs().getBoolean("betaOn", false), Updater.installedBuild(this), prefs().getString("devToken", "") ?: "")
             val have = Updater.installedBuild(this)
+            if (r == null) EventLog.add("update check failed: " + Updater.lastError.ifEmpty { "no answer" })
+            val err = Updater.lastError
             ui.post {
                 if (r != null && r.build > have) {
                     pendingUpdate = r
                     if (manual || prefs().getInt("updDeferred", 0) != r.build) showUpdateDialog(r) else refreshUpdateBtn()
                 } else {
                     pendingUpdate = null; refreshUpdateBtn()
-                    if (manual) toast(if (r == null) "Could not check for updates (is the internet connected?)" else "You have the latest version (build $have)")
+                    if (manual) toast(if (r == null) "Could not check for updates: " + err.ifEmpty { "is the internet connected?" } else "You have the latest version (build $have)")
                 }
             }
         }.start()
