@@ -11123,7 +11123,7 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
 
     private fun tileGap(small: Boolean) = dp(if (small) 6f else 8f)
 
-    private fun tile(i: Int, cols: Int, left: Float, top: Float, w: Float, h: Float, label: String, lit: Boolean, col: Int, small: Boolean, icon: (Float, Float, Float, Int) -> Unit) {
+    private fun tile(i: Int, cols: Int, left: Float, top: Float, w: Float, h: Float, label: String, lit: Boolean, col: Int, small: Boolean, flat: Boolean = false, icon: (Float, Float, Float, Int) -> Unit) {
         val rr = i / cols; val cc = i % cols
         val gp = tileGap(small)
         val tw = (w - gp * (cols - 1)) / cols
@@ -11132,6 +11132,13 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         if (i == 3) rearRect.set(r)
         val cr = dp(if (small) 14f else 20f)
         drawLiquidGlass(canvas, p, r, cr, dp(1f), if (lit) col else null, glassBase)
+        if (flat) {
+            // a low tile (the smallest panels): the icon at the left, the name beside it
+            icon(r.left + h * 0.62f, r.centerY(), h * 0.27f, if (lit) Color.WHITE else Color.argb(150, 255, 255, 255))
+            val lx0 = r.left + h * 1.12f
+            fitText(label, (lx0 + r.right) / 2f, r.centerY() + dp(1f), (h / d * 0.30f).coerceIn(8f, 12f), if (lit) Color.WHITE else Color.argb(160, 255, 255, 255), true, r.right - lx0 - dp(4f))
+            return
+        }
         icon(r.centerX(), r.top + h * 0.39f, h * 0.21f, if (lit) Color.WHITE else Color.argb(150, 255, 255, 255))
         fitText(label, r.centerX(), r.bottom - h * 0.19f, (h / d * 0.17f).coerceIn(10f, 14f), if (lit) Color.WHITE else Color.argb(160, 255, 255, 255), true, tw - dp(8f))
     }
@@ -12022,8 +12029,12 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         powerRect.setEmpty(); fanRect.setEmpty(); fanMinus.setEmpty(); fanPlus.setEmpty(); carRect.setEmpty(); wheelRect.setEmpty(); btnRects.clear(); carZones.clear()
         tempBtns.clear(); tempBtnInfo.clear(); modeRects.clear(); seatRects.clear(); seatWho.clear()
         val m = dp(10f); val gap = dp(6f); val pad = dp(6f)
-        val topH = (h * 0.40f).coerceIn(dp(38f), dp(64f))
-        val tileH = (h - 2 * pad - topH - gap).coerceAtLeast(dp(40f))
+        val topH = (h * (if (h < dp(190f)) 0.34f else 0.40f)).coerceIn(dp(34f), dp(64f))      // (the smallest panels give the temperature row a little less, so every button fits)
+        // the air direction buttons (Face, Face + Feet, Feet, Feet + Screen, Screen) get their own low row, so every button is on the panel; the function tiles take what is left
+        val chipTop = pad + topH + gap
+        val chipH = ((h - 2 * pad - topH - gap) * 0.36f).coerceIn(dp(22f), dp(34f))
+        val tileH = (h - pad - (chipTop + chipH + gap)).coerceAtLeast(dp(26f))
+        val flatTiles = tileH < dp(52f)
         val cy = pad + topH / 2f
         val bs = minOf(topH, dp(38f))
         val blockW = (w - 2 * m) * 0.34f
@@ -12052,15 +12063,29 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         }
         text("Climate", midX, cy - topH * 0.22f, 16f, ink(), true)
         fitText("Cabin " + temp(s.cabinC) + "   Outside " + temp(s.outsideC), midX, cy + topH * 0.22f, 11f, ink(if (dayBg) 235 else 200), false, midW)
-        val tilesTop = pad + topH + gap
+        val tilesTop = chipTop + chipH + gap
+        run {
+            val names = listOf("Face", "Face + Feet", "Feet", "Feet + Screen", "Screen")
+            val cg = dp(6f); val cw = (w - 2 * m - 4 * cg) / 5f
+            for (i in 0 until 5) {
+                val rr = RectF(m + i * (cw + cg), chipTop, m + i * (cw + cg) + cw, chipTop + chipH)
+                val md = modeOrder[i]
+                val lit = s.climSeen && s.climDrvMode == md
+                drawLiquidGlass(canvas, p, rr, chipH * 0.32f, dp(1f), if (lit) on else null, glassBase)
+                modeIcon(rr.left + chipH * 0.70f, rr.centerY(), chipH * 0.27f, md, if (lit) Color.WHITE else Color.argb(150, 255, 255, 255))
+                val tx0 = rr.left + chipH * 1.08f
+                fitText(names[md - 1], (tx0 + rr.right - dp(3f)) / 2f, rr.centerY(), (chipH / d * 0.36f).coerceIn(8f, 12f), if (lit) Color.WHITE else Color.argb(170, 255, 255, 255), true, rr.right - dp(4f) - tx0)
+                modeRects.add(rr)
+            }
+        }
         val cols = 7
-        tile(0, cols, m, tilesTop, w - 2 * m, tileH, "A/C", s.climAc, on, true) { x, yy, r, col -> snowflake(x, yy, r, col) }
-        tile(1, cols, m, tilesTop, w - 2 * m, tileH, "Heated wheel", s.climWheelOn(), Color.parseColor("#F23A32"), true) { x, yy, r, col -> wheel(x, yy, r, col) }
-        tile(2, cols, m, tilesTop, w - 2 * m, tileH, "Defrost", s.climMaxDefrost, Color.parseColor("#F23A32"), true) { x, yy, r, col -> defrost(x, yy, r, col) }
-        tile(3, cols, m, tilesTop, w - 2 * m, tileH, "Rear Defrost", s.rearDefrost == true, Color.parseColor("#F23A32"), true) { x, yy, r, col -> rearDefrost(x, yy, r, col) }
-        tile(4, cols, m, tilesTop, w - 2 * m, tileH, "Recirc", s.climSeen && !s.climOuterAir, cool, true) { x, yy, r, col -> recirc(x, yy, r, col, s.climOuterAir) }
-        tile(5, cols, m, tilesTop, w - 2 * m, tileH, "Sync", s.climSync, on, true) { x, yy, r, col -> sync(x, yy, r, col) }
-        tile(6, cols, m, tilesTop, w - 2 * m, tileH, "Auto", s.climAuto, on, true) { x, yy, r, col -> autoIcon(x, yy, r, col) }
+        tile(0, cols, m, tilesTop, w - 2 * m, tileH, "A/C", s.climAc, on, true, flatTiles) { x, yy, r, col -> snowflake(x, yy, r, col) }
+        tile(1, cols, m, tilesTop, w - 2 * m, tileH, "Heated wheel", s.climWheelOn(), Color.parseColor("#F23A32"), true, flatTiles) { x, yy, r, col -> wheel(x, yy, r, col) }
+        tile(2, cols, m, tilesTop, w - 2 * m, tileH, "Defrost", s.climMaxDefrost, Color.parseColor("#F23A32"), true, flatTiles) { x, yy, r, col -> defrost(x, yy, r, col) }
+        tile(3, cols, m, tilesTop, w - 2 * m, tileH, "Rear Defrost", s.rearDefrost == true, Color.parseColor("#F23A32"), true, flatTiles) { x, yy, r, col -> rearDefrost(x, yy, r, col) }
+        tile(4, cols, m, tilesTop, w - 2 * m, tileH, "Recirc", s.climSeen && !s.climOuterAir, cool, true, flatTiles) { x, yy, r, col -> recirc(x, yy, r, col, s.climOuterAir) }
+        tile(5, cols, m, tilesTop, w - 2 * m, tileH, "Sync", s.climSync, on, true, flatTiles) { x, yy, r, col -> sync(x, yy, r, col) }
+        tile(6, cols, m, tilesTop, w - 2 * m, tileH, "Auto", s.climAuto, on, true, flatTiles) { x, yy, r, col -> autoIcon(x, yy, r, col) }
         if (fanControl) {
             val gp = tileGap(true); val tw1 = (w - 2 * m - gp * (cols - 1)) / cols
             val wx = m + 1 * (tw1 + gp); wheelRect.set(wx, tilesTop, wx + tw1, tilesTop + tileH)
