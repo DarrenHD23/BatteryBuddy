@@ -5,8 +5,8 @@ import java.net.URL
 
 /** Sends the event log straight to the developer's log receiver (server/log-receiver), once the user has allowed it. Empty URL = not set up: the email way is used. */
 object LogUpload {
-    const val URL = ""          // e.g. "https://bb-logs.yourname.workers.dev/log"
-    const val KEY = ""          // the same value as the Worker's APP_KEY
+    const val URL = "https://bb-log-sender.darrenhd.workers.dev/log"
+    const val KEY = "kj54;234j2;34kj2134;jkadsfasdf"          // the same value as the Worker's APP_KEY
     val ready get() = URL.isNotEmpty() && KEY.isNotEmpty()
 
     /** Blocking: call from a thread. Returns null when sent, else a short reason. */
