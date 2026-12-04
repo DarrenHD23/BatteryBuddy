@@ -2181,11 +2181,22 @@ class MainActivity : Activity() {
 
     /** Presets > Send presets: the saved presets (and the screen as it is now) as one text file, by email, so they can be looked at or made built in. */
     private fun sendPresets() {
+        val all = ArrayList<Pair<String, org.json.JSONObject>>()
+        for (b in builtinPresets()) all.add(b)
+        all.addAll(readPresets())
+        if (all.isEmpty()) { toast("No saved presets to share yet. Use Save first."); return }
+        val checked = BooleanArray(all.size)
+        darkDialog().setTitle("Share a Preset").setMultiChoiceItems(Array(all.size) { all[it].first }, checked) { _, i, on -> checked[i] = on }
+            .setPositiveButton("Share") { _, _ ->
+                val pick = all.filterIndexed { i, _ -> checked[i] }
+                if (pick.isEmpty()) toast("Tick at least one preset to share.") else sendPresetList(pick)
+            }.setNegativeButton("Cancel", null).showDark()
+    }
+    private fun sendPresetList(list: List<Pair<String, org.json.JSONObject>>) {
         Thread {
             try {
                 val arr = org.json.JSONArray()
-                for ((n, d) in readPresets()) arr.put(presetEntryJson(n, d))
-                arr.put(presetEntryJson("(current screen)", snapshotPrefs()))
+                for ((n, d) in list) arr.put(presetEntryJson(n, d))
                 val dir = java.io.File(cacheDir, "share"); dir.mkdirs()
                 val f = java.io.File(dir, "BatteryBuddy-presets.txt")
                 f.writeText(arr.toString())
@@ -2196,12 +2207,12 @@ class MainActivity : Activity() {
                         type = "text/plain"
                         putExtra(Intent.EXTRA_EMAIL, arrayOf("darrenhd@gmail.com"))
                         putExtra(Intent.EXTRA_SUBJECT, "Fisker Battery Buddy presets ($ver)")
-                        putExtra(Intent.EXTRA_TEXT, "Presets attached (your saved presets and the current screen).\n\n")
+                        putExtra(Intent.EXTRA_TEXT, "Preset file attached. In Fisker Battery Buddy open Presets > Load presets from a file to add it.\n\n")
                         putExtra(Intent.EXTRA_STREAM, uri)
                         clipData = ClipData.newRawUri("presets", uri)
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     }
-                    try { startActivity(Intent.createChooser(i, "Send presets by email")) }
+                    try { startActivity(Intent.createChooser(i, "Share a Preset by email")) }
                     catch (e: Exception) { toast("No email app found on this device.") }
                 }
             } catch (e: Throwable) { ui.post { toast("Could not prepare the presets: ${e.message}") } }
@@ -2473,7 +2484,7 @@ class MainActivity : Activity() {
 
     /** Layout 1's Presets button: Load or Save. */
     private fun showPresetsMenu() {
-        val d = darkDialog().setTitle("Presets").setItems(arrayOf("Load", "Save", "Send presets", "Load presets from a file")) { dlg, w -> dlg.dismiss(); if (w == 0) showLoadPreset() else if (w == 1) showSavePreset() else if (w == 2) sendPresets() else loadPresetsFromFile() }
+        val d = darkDialog().setTitle("Presets").setItems(arrayOf("Load", "Save", "Share a Preset", "Load presets from a file")) { dlg, w -> dlg.dismiss(); if (w == 0) showLoadPreset() else if (w == 1) showSavePreset() else if (w == 2) sendPresets() else loadPresetsFromFile() }
             .setNegativeButton("Cancel", null).showDark()
     }
 
