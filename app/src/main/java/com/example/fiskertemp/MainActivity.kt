@@ -1604,14 +1604,6 @@ class MainActivity : Activity() {
                 if (::climateView.isInitialized) climateView.hideSeatIcons = on
             }
         }, 4)
-        box.add(CheckBox(this).apply {
-            text = "Show the \"All Objects ON / OFF\" button on the dashboard (shows every object on the screen with example readings, handy for arranging and presets; the button can be moved)"; isChecked = prefs().getBoolean("devAllObjects", false)
-            setOnCheckedChangeListener { _, on ->
-                prefs().edit().putBoolean("devAllObjects", on).apply()
-                if (::allBtn.isInitialized) allBtn.visibility = if (on) View.VISIBLE else View.GONE
-                if (!on && allObjects) { allObjects = false; allBtn.text = "All Objects ON"; ui.removeCallbacks(allTick); renderDash() }
-            }
-        }, 4)
         box.add(TextView(this).apply { text = "LAYOUT 3 OPTIONS"; textSize = 15f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.parseColor("#6AA8FF")) }, 30)
         box.add(TextView(this).apply { text = "Used only while Layout 3 is selected. Layout 3 has one combined gauge, so the gauge arcs, speed-side and battery-bar options in Dashboard do not apply to it."; textSize = 12f; setTextColor(Color.parseColor("#B8C2D0")) }, 2)
         box.add(CheckBox(this).apply {
@@ -1682,6 +1674,14 @@ class MainActivity : Activity() {
             setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("pauseHidden", on).apply() }
         }, 0)
         box.add(TextView(this).apply { text = "TOOLS AND TESTS"; textSize = 15f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.parseColor("#6AA8FF")) }, 30)
+        box.add(CheckBox(this).apply {
+            text = "Show the \"All Objects ON / OFF\" button on the dashboard in every layout (shows every object on the screen with example readings, handy for arranging and presets; the button can be moved)"; isChecked = prefs().getBoolean("devAllObjects", false)
+            setOnCheckedChangeListener { _, on ->
+                prefs().edit().putBoolean("devAllObjects", on).apply()
+                if (::allBtn.isInitialized) allBtn.visibility = if (on) View.VISIBLE else View.GONE
+                if (!on && allObjects) { allObjects = false; allBtn.text = "All Objects ON"; ui.removeCallbacks(allTick); renderDash() }
+            }
+        }, 8)
         box.add(Button(this).apply {
             text = "Developer options"; isAllCaps = false
             setOnClickListener { askDevPassword() }
