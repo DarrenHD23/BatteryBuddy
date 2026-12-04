@@ -7630,11 +7630,39 @@ class MainActivity : Activity() {
                 } catch (e: Exception) { }
                 EventLog.add(sb.toString())
                 readRebootRecorder(restarted)
+                alwaysOnRecorder(restarted)
                 readPanicEvidence(restarted, reasons.joinToString(" ") { it.second })
                 scanSupplyVoltage()
                 logGuardianInfo()
             } catch (e: Throwable) { EventLog.add("startup facts failed: ${e.message}") }
         }.also { it.isDaemon = true }.start()
+    }
+
+    /** With root: a small always-on recording of the system log (only the lines that matter for a restart, in two or three small files in /data/local/tmp/bb_rec).
+     *  After a Pulse restart the recording of the run before it is read first: who asked for the restart, what the system was doing, and the last lines before it stopped.
+     *  Then a new recording starts. Without root nothing is done. */
+    private fun alwaysOnRecorder(restarted: Boolean) {
+        try {
+            if (!Updater.rootAvailable()) return
+            val dir = "/data/local/tmp/bb_rec"
+            if (restarted) {
+                // keep the recording of the earlier run: move it aside before the new one starts
+                Root.exec("rm -rf $dir.prev; [ -d $dir ] && mv $dir $dir.prev; true")
+                val r = Root.exec("cat $dir.prev/rec.txt.2 $dir.prev/rec.txt.1 $dir.prev/rec.txt 2>/dev/null | grep -aiE 'powerctl|reboot|shutdown|ShutdownThread|PowerManagerService|Restarting system|userrequested|sysrq|watchdog|lowmemory|am_kill|am_proc_died|am_low_memory|Force stopping|kill.*discord|discord|guardian|retechimagine|android.os.Process|FATAL|init: ' | tail -n 60 | cut -c1-230", 15)
+                if (r.timedOut) EventLog.add("restart recording: timed out reading the earlier recording")
+                else EventLog.add("restart recording (system log kept from before the Pulse restarted, restart-related lines):\n" + r.out.trim().take(7000).ifBlank { "(no matching lines)" })
+                val t = Root.exec("cat $dir.prev/rec.txt.2 $dir.prev/rec.txt.1 $dir.prev/rec.txt 2>/dev/null | tail -n 30 | cut -c1-230", 15)
+                if (!t.timedOut && t.out.isNotBlank()) EventLog.add("restart recording, the last lines before it stopped:\n" + t.out.trim().take(5000))
+                else if (!t.timedOut) EventLog.add("restart recording: there was no earlier recording (it starts with this build, or the app had not run with root before)")
+            }
+            // start it if it is not running (it dies with a restart of the Pulse; an app update or kill may also end it)
+            val up = Root.exec("pgrep -f 'bb_rec/rec[.]txt' 2>/dev/null | head -n 1").out.trim()
+            if (up.isEmpty()) {
+                val cmd = "mkdir -p $dir; chmod 777 $dir; nohup setsid logcat -b main,system,events,crash -v threadtime -f $dir/rec.txt -r 512 -n 3 " +
+                    "'*:W' ActivityManager:I ShutdownThread:V PowerManagerService:I Watchdog:V init:I lowmemorykiller:I am_kill:I am_proc_died:I am_low_memory:I am_crash:I am_anr:I >/dev/null 2>&1 &"
+                Root.exec(cmd)
+            }
+        } catch (e: Throwable) { EventLog.add("restart recording failed: ${e.message}") }
     }
 
     /** After an update with root the system log was being recorded; if the Pulse restarted meanwhile, copy what the system said about the restart (and who asked for it) into the event log. */
