@@ -6440,9 +6440,11 @@ class MainActivity : Activity() {
             l2ClimTop = climTop; l2ClimH = room; l2ClimInline = inline
             l2FreeTop = top; l2FreeBottom = bottom; l2Room = bottom - top
             if (l2Third) { l2FreeTop = hDp - lowerBottom - 4; l2FreeBottom = hDp - 4 }   // third-height window: the media card covers the stat rows
-            val mini = inline && room >= 200 && room < 300     // a 2/3 split: the full climate screen, drawn smaller
-            climateView.mini = mini
-            climateView.compact = inline && room < 300 && !mini
+            val mini = inline && room >= 200 && room < 300     // a 2/3 split (the Media button swap below goes with this range)
+            // the full climate screen is drawn smaller only when it can stay readable (about 70% size or more); a shorter panel uses the short version with the big buttons
+            val miniDraw = mini && room >= 270
+            climateView.mini = miniDraw
+            climateView.compact = inline && room < 300 && !miniDraw
             // Media is on the swipe cards; Climate only needs its button when the panel is not already showing
             climateBtn.visibility = if (l2 && (inline || !climOn)) View.GONE else View.VISIBLE
             mediaBtn.visibility = if (l2) climateBtn.visibility else View.VISIBLE      // Layout 2: Media sits just beside Climate
