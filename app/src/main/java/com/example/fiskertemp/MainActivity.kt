@@ -11921,7 +11921,16 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         return r.left
     }
 
+    private var drawFailAt = 0L
+    /** Draws the Climate screen; a drawing error is written to the event log (with its stack trace) instead of closing the app. */
     override fun onDraw(c: Canvas) {
+        try { drawAll(c) } catch (t: Throwable) {
+            val now = System.currentTimeMillis()
+            if (now - drawFailAt > 10000L) { drawFailAt = now; EventLog.add("climate screen drawing failed: " + android.util.Log.getStackTraceString(t).take(3000)) }
+        }
+    }
+
+    private fun drawAll(c: Canvas) {
         canvas = c
         val w = width.toFloat(); val h = height.toFloat()
         val s = snap
