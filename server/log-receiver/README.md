@@ -8,5 +8,5 @@
    - `ADMIN_KEY` (optional): a long random string; then `https://<worker>/list?k=ADMIN_KEY` lists logs and `/log?id=<name>&k=ADMIN_KEY` opens one.
 4. Deploy. The Worker address (e.g. `https://bb-logs.yourname.workers.dev/log`) goes in `LogUpload.kt` (`URL`).
 
-Limits built in: 1 MB per log, one log per install per minute, logs kept 30 days.
+Limits built in: 3 MB per log as sent (compressed; 6 MB unpacked), one log per install per minute, logs kept 30 days.
 The app key is inside the app, so it only keeps casual abuse out; rotate `APP_KEY` (and the app) if it is ever misused.

@@ -17,7 +17,10 @@ object LogUpload {
             c.setRequestProperty("Content-Type", "text/plain; charset=utf-8")
             c.setRequestProperty("X-BB-Key", KEY); c.setRequestProperty("X-BB-Install", install); c.setRequestProperty("X-BB-Ver", ver)
             c.setRequestProperty("X-BB-Car", java.net.URLEncoder.encode(car, "UTF-8"))
-            val b = text.toByteArray(Charsets.UTF_8)
+            val bos = java.io.ByteArrayOutputStream()
+            java.util.zip.GZIPOutputStream(bos).use { it.write(text.toByteArray(Charsets.UTF_8)) }
+            val b = bos.toByteArray()
+            c.setRequestProperty("X-BB-Gzip", "1")
             c.setFixedLengthStreamingMode(b.size)
             c.outputStream.use { it.write(b) }
             val code = c.responseCode

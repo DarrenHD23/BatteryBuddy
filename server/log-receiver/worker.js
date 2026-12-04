@@ -7,9 +7,12 @@
 //   LOGS           KV namespace
 //   APP_KEY        secret: must equal LOG_KEY in the app (LogUpload.kt)
 //   DISCORD_WEBHOOK  optional secret: a Discord webhook URL
+//   RESEND_KEY     optional secret: a Resend API key; with MAIL_TO the log is emailed as an attachment
+//   MAIL_TO        optional secret: the address to email the log to (with Resend's free sandbox: the address you signed up with)
 //   ADMIN_KEY      optional secret: lets you open GET /list and GET /log?id=... in a browser with ?k=ADMIN_KEY
 
-const MAX_BYTES = 1_000_000;
+const MAX_SENT = 3_000_000;       // as sent (the app sends it gzip-compressed)
+const MAX_TEXT = 6_000_000;       // after unpacking
 const MIN_GAP_SECONDS = 60;
 
 export default {
@@ -28,9 +31,14 @@ export default {
     if (req.method !== "POST" || url.pathname !== "/log") return new Response("not found", { status: 404 });
     if (req.headers.get("x-bb-key") !== env.APP_KEY) return new Response("no", { status: 403 });
     const len = parseInt(req.headers.get("content-length") || "0", 10);
-    if (len > MAX_BYTES) return new Response("too large", { status: 413 });
-    const text = await req.text();
-    if (text.length > MAX_BYTES) return new Response("too large", { status: 413 });
+    if (len > MAX_SENT) return new Response("too large", { status: 413 });
+    let text;
+    try {
+      text = req.headers.get("x-bb-gzip") === "1"
+        ? await new Response(req.body.pipeThrough(new DecompressionStream("gzip"))).text()
+        : await req.text();
+    } catch (e) { return new Response("bad body", { status: 400 }); }
+    if (text.length > MAX_TEXT) return new Response("too large", { status: 413 });
 
     const install = (req.headers.get("x-bb-install") || "unknown").slice(0, 40).replace(/[^A-Za-z0-9-]/g, "");
     const rl = "rl:" + install;
@@ -47,6 +55,23 @@ export default {
       form.append("content", `New event log: build ${ver}${car ? ", car \"" + car + "\"" : ""}, install ${install.slice(0, 8)}, ${text.length} chars`);
       form.append("files[0]", new Blob([text], { type: "text/plain" }), `event-log-${ver}-${install.slice(0, 8)}.txt`);
       try { await fetch(env.DISCORD_WEBHOOK, { method: "POST", body: form }); } catch (e) {}
+    }
+    if (env.RESEND_KEY && env.MAIL_TO) {
+      try {
+        const bytes = new TextEncoder().encode(text);
+        let bin = ""; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+        await fetch("https://api.resend.com/emails", {
+          method: "POST",
+          headers: { "Authorization": "Bearer " + env.RESEND_KEY, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            from: "Battery Buddy <onboarding@resend.dev>",
+            to: [env.MAIL_TO],
+            subject: `Battery Buddy event log: build ${ver}${car ? ", " + car : ""}`,
+            text: `New event log.\nBuild: ${ver}\nCar: ${car || "(not named)"}\nInstall: ${install}\nSize: ${text.length} characters\n\nThe log is attached.`,
+            attachments: [{ filename: `event-log-${ver}-${install.slice(0, 8)}.txt`, content: btoa(bin) }]
+          })
+        });
+      } catch (e) {}
     }
     return new Response("ok");
   }
