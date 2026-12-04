@@ -1604,6 +1604,14 @@ class MainActivity : Activity() {
                 if (::climateView.isInitialized) climateView.hideSeatIcons = on
             }
         }, 4)
+        box.add(CheckBox(this).apply {
+            text = "Show the \"All Objects ON / OFF\" button on the dashboard (shows every object on the screen with example readings, handy for arranging and presets; the button can be moved)"; isChecked = prefs().getBoolean("devAllObjects", false)
+            setOnCheckedChangeListener { _, on ->
+                prefs().edit().putBoolean("devAllObjects", on).apply()
+                if (::allBtn.isInitialized) allBtn.visibility = if (on) View.VISIBLE else View.GONE
+                if (!on && allObjects) { allObjects = false; allBtn.text = "All Objects ON"; ui.removeCallbacks(allTick); renderDash() }
+            }
+        }, 4)
         box.add(TextView(this).apply { text = "LAYOUT 3 OPTIONS"; textSize = 15f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.parseColor("#6AA8FF")) }, 30)
         box.add(TextView(this).apply { text = "Used only while Layout 3 is selected. Layout 3 has one combined gauge, so the gauge arcs, speed-side and battery-bar options in Dashboard do not apply to it."; textSize = 12f; setTextColor(Color.parseColor("#B8C2D0")) }, 2)
         box.add(CheckBox(this).apply {
@@ -4192,14 +4200,6 @@ class MainActivity : Activity() {
             text = "Charging test window: always show it"; isChecked = prefs().getBoolean("chgAlways", false)
             setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("chgAlways", on).apply(); chgClosed = false }
         }, 0)
-        devBox.add(CheckBox(this).apply {
-            text = "Show the \"All Objects ON / OFF\" button on the dashboard (test: turns every possible object on or off; the button can be moved)"; isChecked = prefs().getBoolean("devAllObjects", false)
-            setOnCheckedChangeListener { _, on ->
-                prefs().edit().putBoolean("devAllObjects", on).apply()
-                if (::allBtn.isInitialized) allBtn.visibility = if (on) View.VISIBLE else View.GONE
-                if (!on && allObjects) { allObjects = false; allBtn.text = "All Objects ON"; ui.removeCallbacks(allTick); renderDash() }
-            }
-        }, 8)
         fun ink(v: View) {
             if (v is android.widget.CompoundButton) { v.background = null; v.setTextColor(Color.WHITE) }
             if (v is ViewGroup) for (k in 0 until v.childCount) ink(v.getChildAt(k))
