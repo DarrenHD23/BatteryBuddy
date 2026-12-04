@@ -71,12 +71,13 @@ class CardGripOverlay(ctx: Context, private val provider: () -> List<Info>) : Vi
             }
             if (!g.active) continue      // the grip shows only on the card that is selected (held) for moving or resizing
             // the grip: a small dark chip with three diagonal strokes
-            val r = RectF(g.grip.right - 24 * d, g.grip.bottom - 24 * d, g.grip.right - 4 * d, g.grip.bottom - 4 * d)
-            p.style = Paint.Style.FILL; p.color = Color.argb(if (g.active) 210 else 120, 20, 28, 44); c.drawRoundRect(r, 7 * d, 7 * d, p)
-            p.style = Paint.Style.STROKE; p.strokeWidth = 1.6f * d; p.strokeCap = Paint.Cap.ROUND; p.color = Color.argb(if (g.active) 255 else 200, 255, 255, 255)
+            val big = g.grip.width() > 40 * d      // (a small object: the grip is bigger and outside its corner)
+            val r = if (big) RectF(g.grip.left + 4 * d, g.grip.top + 4 * d, g.grip.right - 4 * d, g.grip.bottom - 4 * d) else RectF(g.grip.right - 24 * d, g.grip.bottom - 24 * d, g.grip.right - 4 * d, g.grip.bottom - 4 * d)
+            p.style = Paint.Style.FILL; p.color = Color.argb(if (g.active) 210 else 120, 20, 28, 44); c.drawRoundRect(r, (if (big) 11 else 7) * d, (if (big) 11 else 7) * d, p)
+            p.style = Paint.Style.STROKE; p.strokeWidth = (if (big) 2.2f else 1.6f) * d; p.strokeCap = Paint.Cap.ROUND; p.color = Color.argb(if (g.active) 255 else 200, 255, 255, 255)
             for (i in 0..2) {
-                val o = (4 + i * 4.5f) * d
-                path.reset(); path.moveTo(r.right - 4 * d, r.bottom - 4 * d - o); path.lineTo(r.right - 4 * d - o, r.bottom - 4 * d)
+                val o = (if (big) 7 + i * 7f else 4 + i * 4.5f) * d
+                val m = (if (big) 8 else 4) * d; path.reset(); path.moveTo(r.right - m, r.bottom - m - o); path.lineTo(r.right - m - o, r.bottom - m)
                 c.drawPath(path, p)
             }
         }

@@ -3056,7 +3056,17 @@ class MainActivity : Activity() {
     /** The small items that cannot be resized at all (their grip area does nothing). */
     private fun noResize(v: View) = autoPlaced(v) && v !== dashClock && !(::dashSpeedGauge.isInitialized && v === dashSpeedGauge) && !(::dashPowerGauge.isInitialized && v === dashPowerGauge) &&
         !(::dashSlot.isInitialized && v === dashSlot) && !(::dashLight.isInitialized && v === dashLight) && !(::dashCruise.isInitialized && v === dashCruise) && !(::dashBatPct.isInitialized && (v === dashBatPct || v === dashRange)) && !(::dashTurnL.isInitialized && (v === dashTurnL || v === dashTurnR))
-    private fun cardGrip(box: RectF) = RectF(box.right - dp(34), box.bottom - dp(34), box.right + dp(2), box.bottom + dp(2))
+    /** The resize grip. On a small object the usual grip would cover the whole object, so it is bigger and sits just outside the bottom-right corner (kept inside the dashboard). */
+    private fun cardGrip(box: RectF): RectF {
+        if (Math.min(box.width(), box.height()) >= dp(84)) return RectF(box.right - dp(34), box.bottom - dp(34), box.right + dp(2), box.bottom + dp(2))
+        val sz = dp(52).toFloat()
+        var l = box.right - dp(6); var t = box.bottom - dp(6)
+        if (::dashRoot.isInitialized && dashRoot.width > 0) {
+            val r = RectF(); cardScreenBox(dashRoot, r); r.set(r.left, r.top, r.left + dashRoot.width, r.top + dashRoot.height)
+            l = l.coerceAtMost(r.right - sz).coerceAtLeast(r.left); t = t.coerceAtMost(r.bottom - sz).coerceAtLeast(r.top)
+        }
+        return RectF(l, t, l + sz, t + sz)
+    }
     private fun cardsAllowed() = dashShown && ::dashRoot.isInitialized && viewerLayer == null      // (also in the ADAS view: the cards still showing there can be moved and resized)
     /** Is the climate screen drawn over this card? (then its grip is not shown) */
     private fun cardCovered(v: View): Boolean {
@@ -3201,9 +3211,10 @@ class MainActivity : Activity() {
                     if (magFine && sel != null) {
                         val name = movableCards().firstOrNull { it.second === sel }?.first
                         if (name == null) { magTM = -1; return true }
-                        val b = RectF(); cardScreenBox(sel, b); val g = cardGrip(b)
-                        val gx = magX + (g.centerX() - magX) * z; val gy = magY + (g.centerY() - magY) * z
-                        val grip = !noResize(sel) && Math.hypot((x - gx).toDouble(), (y - gy).toDouble()) < dp(36)
+                        val b = RectF(); cardScreenBox(sel, b)
+                        // (the same place the lens draws the grip chip: the magnified corner of the object, the chip a fixed size inside it)
+                        val gx = magX + (b.right - magX) * z - dp(22); val gy = magY + (b.bottom - magY) * z - dp(22)
+                        val grip = !noResize(sel) && Math.hypot((x - gx).toDouble(), (y - gy).toDouble()) < dp(40)
                         cardName = name; cardView = sel; cardSized = false
                         cardStartTx = sel.translationX; cardStartTy = sel.translationY; cardStartS = sel.scaleX
                         cardScreenBox(sel, cardBox0)
@@ -3252,7 +3263,11 @@ class MainActivity : Activity() {
                         // a tap on an object in the lens selects it (the topmost one under the tap) and switches to fine mode
                         val px = magX + (x - magX) / z; val py = magY + (y - magY) / z
                         val hit = movableCards().filter { cardShown(it.second) && !cardCovered(it.second) }.asReversed().firstOrNull { val bb = RectF(); cardScreenBox(it.second, bb); bb.contains(px, py) }
-                        if (hit != null) { cardSel = hit.second; magFine = true; dashRoot.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS) }
+                        if (hit != null) {
+                            cardSel = hit.second; magFine = true; dashRoot.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                            // bring the object's resize corner to the middle of the lens, so the grip is right there (drag anywhere in the lens still nudges the object)
+                            if (!noResize(hit.second)) { val hb = RectF(); cardScreenBox(hit.second, hb); magX = hb.right - dp(10); magY = hb.bottom - dp(10); magClamp() }
+                        }
                     }
                     3, 4 -> { cardEnd(true); applyCards() }
                 }
@@ -3315,10 +3330,11 @@ class MainActivity : Activity() {
         if (sel != null) { p.style = Paint.Style.STROKE; p.strokeWidth = 2f * d; p.color = if (magFine) Color.argb(255, 38, 198, 218) else Color.argb(230, 120, 190, 255)
         p.pathEffect = android.graphics.DashPathEffect(floatArrayOf(10 * d, 6 * d), 0f); c.drawRoundRect(mb, 14 * d * z, 14 * d * z, p); p.pathEffect = null }
         if (sel != null && !noResize(sel)) {
-            val gr = RectF(mb.right - 30 * d, mb.bottom - 30 * d, mb.right - 4 * d, mb.bottom - 4 * d)
-            p.style = Paint.Style.FILL; p.color = Color.argb(235, 20, 28, 44); c.drawRoundRect(gr, 8 * d, 8 * d, p)
-            p.style = Paint.Style.STROKE; p.strokeWidth = 1.8f * d; p.strokeCap = Paint.Cap.ROUND; p.color = Color.WHITE
-            for (i in 0..2) { val o = (5 + i * 5f) * d; c.drawLine(gr.right - 5 * d, gr.bottom - 5 * d - o, gr.right - 5 * d - o, gr.bottom - 5 * d, p) }
+            val gr = RectF(mb.right - 40 * d, mb.bottom - 40 * d, mb.right - 4 * d, mb.bottom - 4 * d)
+            p.style = Paint.Style.FILL; p.color = Color.argb(240, 20, 28, 44); c.drawRoundRect(gr, 10 * d, 10 * d, p)
+            p.style = Paint.Style.STROKE; p.strokeWidth = 2f * d; p.strokeCap = Paint.Cap.ROUND; p.color = if (magFine) Color.parseColor("#26C6DA") else Color.WHITE; c.drawRoundRect(gr, 10 * d, 10 * d, p)
+            p.color = Color.WHITE
+            for (i in 0..2) { val o = (7 + i * 7f) * d; c.drawLine(gr.right - 7 * d, gr.bottom - 7 * d - o, gr.right - 7 * d - o, gr.bottom - 7 * d, p) }
         }
         // a cross hair at the lens centre
         p.style = Paint.Style.STROKE; p.strokeWidth = 1f * d; p.color = Color.argb(140, 38, 198, 218)
