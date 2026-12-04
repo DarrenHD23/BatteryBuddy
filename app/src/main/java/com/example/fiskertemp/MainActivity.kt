@@ -6586,13 +6586,11 @@ class MainActivity : Activity() {
                 if (Updater.rootAvailable()) {
                     prefs().edit().commit()
                     if (!Updater.installRoot(this, apk)) throw RuntimeException("could not start the installer")
-                    // the installer replaces the app a moment from now: close it, take its card out of Recents and end the process, so nothing of the old version stays in memory (it is not started again)
+                    // the installer replaces the app a moment from now: close it and take its card out of Recents (the install itself ends the old process; killing it here took the installer down with it, so the update never ran)
                     EventLog.add("update: installer started, closing the app (it does not restart by itself)")
                     ui.post {
                         pulse?.stop()
                         finishAndRemoveTask()
-                        // (a separate handler: onDestroy clears every callback of ui, which is why the first version of this never fired)
-                        Handler(Looper.getMainLooper()).postDelayed({ android.os.Process.killProcess(android.os.Process.myPid()) }, 1200)
                     }
                 } else {
                     ui.post {
