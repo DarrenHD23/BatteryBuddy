@@ -3862,7 +3862,7 @@ class MainActivity : Activity() {
                         if (cardFreeSize(v) && lp != null) {
                             // free resize: width and height follow the finger separately
                             val minW = if (v === climateView) dp(480) else dp(48); val minH = if (v === climateView) dp(235) else dp(24)      // the media card can be made any shape, down to two by one grid squares
-                            val w = nw.toInt().coerceIn(minW, maxOf(minW, dashRoot.width)); val h = nh.toInt().coerceIn(minH, maxOf(minH, if (v === climateView) climateMaxH() else dashRoot.height))
+                            val w = nw.toInt().coerceIn(minW, maxOf(minW, dashRoot.width)); val h = nh.toInt().coerceIn(minH, maxOf(minH, if (v === climateView) climateMaxH(v.translationY) else dashRoot.height))
                             if (lp.width != w || lp.height != h) { lp.width = w; lp.height = h; if (v === climateView) { lp.rightMargin = 0; lp.bottomMargin = 0 }; v.layoutParams = lp }
                             v.scaleX = 1f; v.scaleY = 1f; cardSized = true
                             if (v === climateView) { climateView.floating = true; climateSizedByUs = true } else mediaSizedByUs = true
@@ -5989,11 +5989,12 @@ class MainActivity : Activity() {
     }
 
     /** The tallest the user can make the Climate screen by hand: half the screen, and never more than the full-screen size. */
-    private fun climateMaxH(): Int {
+    private fun climateMaxH(extraTop: Float = 0f): Int {
         if (dashRoot.height <= 0) return Int.MAX_VALUE
-        if (!isFullWindow()) {      // split screen: as tall as the rest of the window allows, from where the card starts
-            val top = (climateView.layoutParams as? FrameLayout.LayoutParams)?.topMargin ?: 0
-            return maxOf(dashRoot.height - top, dp(235))
+        val fullH = try { android.os.Build.VERSION.SDK_INT < 30 || windowManager.currentWindowMetrics.bounds.height() >= windowManager.maximumWindowMetrics.bounds.height() * 0.8 } catch (e: Exception) { true }
+        if (!fullH) {      // split screen: as tall as the rest of the window allows, from where the card sits (moved by extraTop)
+            val top = ((climateView.layoutParams as? FrameLayout.LayoutParams)?.topMargin ?: 0) + extraTop
+            return maxOf((dashRoot.height - top).toInt(), dp(235))
         }
         var mx = (dashRoot.height * 0.5f).toInt()
         if (climateHDp > 0) mx = minOf(mx, dp(climateHDp))
@@ -6006,7 +6007,9 @@ class MainActivity : Activity() {
         val k = cardKey("climate"); val dn = resources.displayMetrics.density
         if (on) {
             if (!climateView.maximized) { climPrevSize = prefs().getString(k, null); climPrevSaved = true }
-            prefs().edit().putString(k, "0,0,1,${(dashRoot.width - dp(16)) / dn},${climateMaxH() / dn}").apply()
+            val top = (climateView.layoutParams as? FrameLayout.LayoutParams)?.topMargin ?: 0
+            // moved up to the top of the window and as tall as it: the whole window
+            prefs().edit().putString(k, "0,${-top / dn},1,${(dashRoot.width - dp(16)) / dn},${climateMaxH(-top.toFloat()) / dn}").apply()
         } else {
             val pv = climPrevSize
             if (climPrevSaved && pv != null) prefs().edit().putString(k, pv).apply() else prefs().edit().remove(k).apply()
@@ -6046,8 +6049,8 @@ class MainActivity : Activity() {
         }
         readCard("climate")?.takeIf { it.size == 5 }?.let { st ->
             val dn = resources.displayMetrics.density
-            lp.width = maxOf((st[3] * dn).toInt(), dp(480)); lp.height = (st[4] * dn).toInt().coerceIn(dp(235), climateMaxH()); lp.rightMargin = 0; lp.bottomMargin = 0; climateView.floating = true; climateSizedByUs = true
-            climateView.maximized = lp.height >= climateMaxH() - dp(6) && lp.width >= dashRoot.width - dp(24)
+            lp.width = maxOf((st[3] * dn).toInt(), dp(480)); lp.height = (st[4] * dn).toInt().coerceIn(dp(235), climateMaxH(st[1] * dn)); lp.rightMargin = 0; lp.bottomMargin = 0; climateView.floating = true; climateSizedByUs = true
+            climateView.maximized = lp.height >= climateMaxH(st[1] * dn) - dp(6) && lp.width >= dashRoot.width - dp(24)
         }
         climateView.layoutParams = lp
     }
@@ -10978,6 +10981,21 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
     var bgColor = Color.parseColor("#0B0F1A")          // solid, from the dashboard's current background
     var bgTopColor = Color.parseColor("#050A14")       // the top of that gradient
     var onMax: (() -> Unit)? = null; var onRestore: (() -> Unit)? = null; var maximized = false
+    /** The maximize and restore buttons (the full screen version of the header): the left edge of the pair is [left]. */
+    private fun maxRestAt(left: Float, cy: Float, bsz: Float) {
+        maxRect.set(left, cy - bsz / 2f, left + bsz, cy + bsz / 2f); restRect.set(left + bsz + dp(6f), cy - bsz / 2f, left + 2 * bsz + dp(6f), cy + bsz / 2f)
+        for (r in listOf(maxRect, restRect)) {
+            p.style = Paint.Style.FILL; p.color = Color.argb(40, 255, 255, 255); canvas.drawRoundRect(r, r.width() * 0.3f, r.width() * 0.3f, p)
+            stroke(Color.argb(100, 255, 255, 255), 1.2f); canvas.drawRoundRect(r, r.width() * 0.3f, r.width() * 0.3f, p)
+        }
+        val ga = bsz * 0.22f
+        stroke(if (maximized) ink(110) else ink(), 1.9f)
+        canvas.drawRoundRect(maxRect.centerX() - ga, maxRect.centerY() - ga, maxRect.centerX() + ga, maxRect.centerY() + ga, 2f * d, 2f * d, p)
+        stroke(if (maximized) ink() else ink(110), 1.9f)
+        val rc = restRect.centerX(); val rcy = restRect.centerY(); val sa = ga * 0.78f
+        canvas.drawRoundRect(rc - ga, rcy - ga + sa * 0.5f, rc + sa * 0.5f, rcy + ga, 2f * d, 2f * d, p)
+        canvas.drawRoundRect(rc - sa * 0.5f, rcy - ga, rc + ga, rcy + sa * 0.5f, 2f * d, 2f * d, p)
+    }
     private val maxRect = RectF(); private val restRect = RectF()
     var onPower: ((Boolean) -> Unit)? = null        // true = turn the climate system on, false = shut it down
     private val powerRect = RectF()
@@ -11961,17 +11979,21 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
             val ph = dp(if (small) 26f else 32f)
             p.typeface = Typeface.DEFAULT_BOLD; p.textSize = dp(if (small) 18f else 22f); val titleW = p.measureText("Climate")
             val outLab = if (closeUp) "Out" else "Outside"
+            maxRect.setEmpty(); restRect.setEmpty()
+            val bz = minOf(headH * 0.8f, dp(40f))
+            if (flip) maxRestAt(m, powerRect.centerY(), bz) else maxRestAt(w - m - 2 * bz - dp(6f), powerRect.centerY(), bz)
+            val pillR = w - m - 2 * bz - dp(16f)
             if (flip) {
                 val out = temp(s.outsideC); val cab = temp(s.cabinC)
                 val pw = { lab: String, v: String -> p.typeface = Typeface.DEFAULT; p.textSize = dp(if (small) 11f else 12f); val a = p.measureText(lab)
                     p.typeface = Typeface.DEFAULT_BOLD; p.textSize = dp(if (small) 13f else 15f); dp(if (closeUp) 9f else 12f) * 2 + a + dp(if (closeUp) 5f else 6f) + p.measureText(v) }
                 val oW = pw(outLab, out)
-                pill(m + oW, powerRect.centerY(), ph, outLab, out, small, closeUp)
-                val rEdge = m + oW + dp(8f) + pw("Cabin", cab)
+                pill(m + 2 * bz + dp(16f) + oW, powerRect.centerY(), ph, outLab, out, small, closeUp)
+                val rEdge = m + 2 * bz + dp(16f) + oW + dp(8f) + pw("Cabin", cab)
                 pill(rEdge, powerRect.centerY(), ph, "Cabin", cab, small, closeUp)
                 hdrL = rEdge; hdrR = powerRect.left - dp(12f) - titleW
             } else {
-                val l1 = pill(w - m, powerRect.centerY(), ph, outLab, temp(s.outsideC), small, closeUp)
+                val l1 = pill(pillR, powerRect.centerY(), ph, outLab, temp(s.outsideC), small, closeUp)
                 hdrR = pill(l1 - dp(8f), powerRect.centerY(), ph, "Cabin", temp(s.cabinC), small, closeUp)
                 hdrL = powerRect.right + dp(12f) + titleW
             }
@@ -12304,6 +12326,8 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         }
         if (!seatBtn.isEmpty && seatBtn.contains(e.x, e.y)) { seatPanelOpen = true; invalidate(); return true }
         val slop = dp(10f)
+        if (!maxRect.isEmpty && e.x > maxRect.left - slop / 2 && e.x < maxRect.right + slop / 2 && e.y > maxRect.top - slop && e.y < maxRect.bottom + slop) { onMax?.invoke(); return true }
+        if (!restRect.isEmpty && e.x > restRect.left - slop / 2 && e.x < restRect.right + slop && e.y > restRect.top - slop && e.y < restRect.bottom + slop) { onRestore?.invoke(); return true }
         if (stage >= 1) {
             for (cr in listOf(closeSmall, closeSmall2)) if (!cr.isEmpty && e.x > cr.left - slop && e.x < cr.right + slop && e.y > cr.top - slop && e.y < cr.bottom + slop) { onClose?.invoke(); return true }
             if (!maxRect.isEmpty && e.x > maxRect.left - slop / 2 && e.x < maxRect.right + slop / 2 && e.y > maxRect.top - slop && e.y < maxRect.bottom + slop) { onMax?.invoke(); return true }
