@@ -7800,11 +7800,12 @@ class MainActivity : Activity() {
         val st = if (nowMs - s.ccAt < 2000L) s.ccSts else null
         val inGear = (s.gear ?: 4) != 1                                   // not in Park (an unknown gear counts as driving)
         val arranging = cardSel != null                                    // while objects are being arranged it is shown even when parked, so it can be found, moved and resized
-        val show = signTest || arranging || (st != null && inGear)
-        val on = signTest || st == 3 || st == 4                            // engaged (4 = the driver is pressing the accelerator, cruise stays on)
+        val demo = signTest || allObjects                                 // the test buttons show the cruise symbol too
+        val show = demo || arranging || (st != null && inGear)
+        val on = demo || st == 3 || st == 4                            // engaged (4 = the driver is pressing the accelerator, cruise stays on)
         val mphW = speedMph()
-        val raw = if (signTest) 100 else s.ccSet
-        val shown = raw?.let { if (signTest || s.ccMph == mphW) it else if (mphW) Math.round(it * 0.621371).toInt() else Math.round(it * 1.609344).toInt() }
+        val raw = if (demo) 100 else s.ccSet
+        val shown = raw?.let { if (demo || s.ccMph == mphW) it else if (mphW) Math.round(it * 0.621371).toInt() else Math.round(it * 1.609344).toInt() }
         if (on && shown != null) lastCcShown = shown                       // remember the set speed; it stays visible (grey) after cruise is switched off
         val txt = if (on) (shown?.toString() ?: "--") else (shown ?: lastCcShown)?.toString() ?: (if (arranging) "--" else "")
         val key = "$on/$txt"
