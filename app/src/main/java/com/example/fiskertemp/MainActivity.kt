@@ -3861,7 +3861,7 @@ class MainActivity : Activity() {
                         val lp = v.layoutParams as? FrameLayout.LayoutParams
                         if (cardFreeSize(v) && lp != null) {
                             // free resize: width and height follow the finger separately
-                            val minW = if (v === climateView) dp(480) else dp(48); val minH = if (v === climateView) dp(235) else dp(24)      // the media card can be made any shape, down to two by one grid squares
+                            val minW = if (v === climateView) dp(480) else dp(48); val minH = if (v === climateView) dp(245) else dp(24)      // the media card can be made any shape, down to two by one grid squares
                             val w = nw.toInt().coerceIn(minW, maxOf(minW, dashRoot.width)); val h = nh.toInt().coerceIn(minH, maxOf(minH, if (v === climateView) climateMaxH(v.translationY) else dashRoot.height))
                             if (lp.width != w || lp.height != h) { lp.width = w; lp.height = h; if (v === climateView) { lp.rightMargin = 0; lp.bottomMargin = 0 }; v.layoutParams = lp }
                             v.scaleX = 1f; v.scaleY = 1f; cardSized = true
@@ -5994,11 +5994,11 @@ class MainActivity : Activity() {
         val fullH = try { android.os.Build.VERSION.SDK_INT < 30 || windowManager.currentWindowMetrics.bounds.height() >= windowManager.maximumWindowMetrics.bounds.height() * 0.8 } catch (e: Exception) { true }
         if (!fullH) {      // split screen: as tall as the rest of the window allows, from where the card sits (moved by extraTop)
             val top = ((climateView.layoutParams as? FrameLayout.LayoutParams)?.topMargin ?: 0) + extraTop
-            return maxOf((dashRoot.height - top).toInt(), dp(235))
+            return maxOf((dashRoot.height - top).toInt(), dp(245))
         }
         var mx = (dashRoot.height * 0.5f).toInt()
         if (climateHDp > 0) mx = minOf(mx, dp(climateHDp))
-        return maxOf(mx, dp(235))
+        return maxOf(mx, dp(245))
     }
 
     private var climPrevSize: String? = null; private var climPrevSaved = false
@@ -6049,7 +6049,7 @@ class MainActivity : Activity() {
         }
         readCard("climate")?.takeIf { it.size == 5 }?.let { st ->
             val dn = resources.displayMetrics.density
-            lp.width = maxOf((st[3] * dn).toInt(), dp(480)); lp.height = (st[4] * dn).toInt().coerceIn(dp(235), climateMaxH(st[1] * dn)); lp.rightMargin = 0; lp.bottomMargin = 0; climateView.floating = true; climateSizedByUs = true
+            lp.width = maxOf((st[3] * dn).toInt(), dp(480)); lp.height = (st[4] * dn).toInt().coerceIn(dp(245), climateMaxH(st[1] * dn)); lp.rightMargin = 0; lp.bottomMargin = 0; climateView.floating = true; climateSizedByUs = true
             climateView.maximized = lp.height >= climateMaxH(st[1] * dn) - dp(6) && lp.width >= dashRoot.width - dp(24)
         }
         climateView.layoutParams = lp
@@ -12188,7 +12188,7 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         val blockW = (w - 2 * m) * 0.31f
         val bs = minOf(topH, blockW * 0.30f, dp(84f))
         val cy = top0 + topH / 2f
-        val withLabel = topH >= dp(58f)
+        val withLabel = topH >= dp(50f)
         fun block(x0: Float, name: String, t: Double?, driver: Boolean) {
             val minus = RectF(x0, cy - bs / 2f, x0 + bs, cy + bs / 2f)
             val plus = RectF(x0 + blockW - bs, cy - bs / 2f, x0 + blockW, cy + bs / 2f)
