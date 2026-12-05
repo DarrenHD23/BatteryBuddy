@@ -27,7 +27,7 @@ object ExtUpdate {
     @Volatile var speedAt = 0L
     @Volatile var busy = false
 
-    fun enabled(ctx: Context) = ctx.getSharedPreferences("prefs", Context.MODE_PRIVATE).getBoolean("extUpdate", false)
+    fun enabled(ctx: Context) = ctx.getSharedPreferences("prefs", Context.MODE_PRIVATE).getBoolean("extUpdate", true)
     fun channel(ctx: Context) = if (ctx.getSharedPreferences("prefs", Context.MODE_PRIVATE).getBoolean("betaOn", false)) "beta" else "stable"
     fun manifestUrl(ctx: Context) = BASE + "latest-" + channel(ctx) + ".json"
 

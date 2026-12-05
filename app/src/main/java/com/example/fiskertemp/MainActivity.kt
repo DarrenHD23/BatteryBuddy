@@ -402,8 +402,6 @@ class MainActivity : Activity() {
         }
         InApp.init(this); InApp.log = { m -> EventLog.add(m) }; InApp.onChange = { refreshMediaCards() }
         logLastExits()
-        logStartupFacts()
-        startAdcWatch()
         askNearbyDevices()
         // a crash writes its stack trace to the event log before the app goes down
         val prevHandler = Thread.getDefaultUncaughtExceptionHandler()
@@ -1160,7 +1158,7 @@ class MainActivity : Activity() {
         }, 8)
         box.add(CheckBox(this).apply {
             text = "Let the CoastPilot app update Battery Buddy (it downloads the update on your phone and hands it over; only files signed with this app's own key are installed, and never while the car is moving)"
-            isChecked = prefs().getBoolean("extUpdate", false)
+            isChecked = prefs().getBoolean("extUpdate", true)
             setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("extUpdate", on).apply(); EventLog.add("updates from CoastPilot " + (if (on) "on" else "off")) }
         }, 8)
         box.add(Button(this).apply {
@@ -2794,7 +2792,6 @@ class MainActivity : Activity() {
         val s = canSnap
         // a new drive begins when the car goes from not ready to ready: the notice must be agreed to again
         if (s.ready != null) lastReadySeen = s.ready
-        saveRunMarks(s)
         p.flipPower = prefs().getBoolean("flipPower", false)
         if (s.avgTempC != lastTempC) { lastTempC = s.avgTempC; showTemp(s.avgTempC, useFahrenheit) }
         if (::climateView.isInitialized && climateView.visibility == View.VISIBLE) { climateView.fahrenheit = useFahrenheit; climateView.snap = s }
@@ -7958,219 +7955,6 @@ class MainActivity : Activity() {
         }, 3000L)
     }
 
-    private var adcThread: Thread? = null
-    private var boardText: String? = null
-
-    /** Which board the Pulse is built on (model, board, device, hardware), for the voltage log lines; read once. */
-    private fun boardInfo(): String {
-        boardText?.let { return it }
-        fun gp(k: String): String = try { val pr = Runtime.getRuntime().exec(arrayOf("getprop", k)); pr.inputStream.bufferedReader().readText().trim().also { pr.destroy() } } catch (e: Exception) { "" }
-        val dt = try { java.io.File("/proc/device-tree/model").readText().trim('\u0000', ' ', '\n') } catch (e: Exception) { "" }
-        val t = listOf("model" to dt, "product" to gp("ro.product.model"), "board" to gp("ro.product.board"), "device" to gp("ro.product.device"), "hardware" to gp("ro.hardware"), "platform" to gp("ro.board.platform"))
-            .filter { it.second.isNotEmpty() }.joinToString(", ") { "${it.first}=${it.second}" }.ifEmpty { "board unknown" }
-        boardText = t
-        return t
-    }
-
-    /** Logs the Pulse's eight ADC inputs (raw counts, 12 bit) with the car's 12 V reading: every 30 s, and at once (at most every 5 s) when one moves, so a dip on the Pulse's own supply shows up and the channel that follows the supply can be picked out. Reads a few small files; no root. */
-    private fun startAdcWatch() {
-        val dir = try { java.io.File("/sys/bus/iio/devices").listFiles()?.firstOrNull { java.io.File(it, "in_voltage0_raw").canRead() } } catch (e: Exception) { null } ?: return
-        adcThread = Thread {
-            // boards differ (Radxa Rock 5C, Orange Pi 5 Pro...): what is fitted and which channel carries the supply is not assumed
-            val chans = (dir.list() ?: emptyArray()).mapNotNull { Regex("in_voltage(\\d+)_raw").matchEntire(it)?.groupValues?.get(1)?.toIntOrNull() }.sorted()
-            if (chans.isEmpty()) return@Thread
-            EventLog.add("adc: " + boardInfo() + "; " + dir.name + " channels " + chans.joinToString(",") + "; scale " + (try { java.io.File(dir, "in_voltage_scale").readText().trim() } catch (e: Exception) { "?" }) + " mV per count")
-            val last = IntArray(chans.size) { -1 }
-            var lastLog = 0L
-            while (!Thread.currentThread().isInterrupted) {
-                try { Thread.sleep(2000) } catch (e: InterruptedException) { return@Thread }
-                try {
-                    val v = IntArray(chans.size) { i -> java.io.File(dir, "in_voltage${chans[i]}_raw").readText().trim().toIntOrNull() ?: -1 }
-                    val now = android.os.SystemClock.elapsedRealtime()
-                    var moved = false
-                    for (i in v.indices) if (last[i] < 0 || (v[i] >= 0 && Math.abs(v[i] - last[i]) >= 40)) moved = true
-                    if (now - lastLog >= 30_000L || (moved && now - lastLog >= 5_000L)) {
-                        lastLog = now
-                        for (i in v.indices) last[i] = v[i]
-                        val car = canSnap.volts12
-                        EventLog.add("adc raw: " + v.joinToString(" ") + " | car 12V " + (car?.let { String.format("%.2f", it) } ?: "--"))
-                    }
-                } catch (e: Exception) { }
-            }
-        }.also { it.isDaemon = true; it.start() }
-    }
-
-    private var marksAt = 0L
-    private var minV12 = -1f
-
-    /** Every 30 s while the CAN is read: what a later start needs to tell a Pulse restart from an app restart, and the last 12 V battery reading. */
-    private fun saveRunMarks(s: CanSnapshot) {
-        val now = android.os.SystemClock.elapsedRealtime()
-        if (now - marksAt < 30_000L) return
-        marksAt = now
-        val e = prefs().edit().putLong("lastElapsed", now).putLong("lastElapsedWall", System.currentTimeMillis())
-        s.volts12?.let { v ->
-            val fv = v.toFloat()
-            if (minV12 < 0f || fv < minV12) minV12 = fv
-            e.putFloat("lastV12", fv).putLong("lastV12At", System.currentTimeMillis()).putFloat("minV12", minV12)
-        }
-        e.apply()
-    }
-
-    /** At start, one line for the event log: Pulse uptime, whether the Pulse itself restarted since the app last ran, the boot reason Android gives (if any), and the last 12 V battery reading. */
-    private fun logStartupFacts() {
-        val p = prefs()
-        val nowEl = android.os.SystemClock.elapsedRealtime()
-        val lastEl = p.getLong("lastElapsed", -1L); val lastWall = p.getLong("lastElapsedWall", 0L)
-        val v = p.getFloat("lastV12", -1f); val vAt = p.getLong("lastV12At", 0L); val vMin = p.getFloat("minV12", -1f)
-        p.edit().putLong("lastElapsed", nowEl).putLong("lastElapsedWall", System.currentTimeMillis()).remove("minV12").apply()
-        Thread {
-            try {
-                val f = java.text.SimpleDateFormat("MM-dd HH:mm:ss", java.util.Locale.US)
-                fun gp(k: String): String = try { val pr = Runtime.getRuntime().exec(arrayOf("getprop", k)); pr.inputStream.bufferedReader().readText().trim().also { pr.destroy() } } catch (e: Exception) { "" }
-                val reasons = listOf("sys.boot.reason", "persist.sys.boot.reason", "sys.boot.reason.last", "ro.boot.bootreason").map { it to gp(it) }.filter { it.second.isNotEmpty() }
-                val restarted = lastEl >= 0 && nowEl < lastEl
-                val sb = StringBuilder("startup: board ${boardInfo()}; Pulse up for ${uptimeSecs()} s (booted about ${f.format(java.util.Date(System.currentTimeMillis() - nowEl))}); ")
-                sb.append(when {
-                    lastEl < 0 -> "no earlier run to compare with; "
-                    restarted -> "THE PULSE RESTARTED since the app last ran (it had been up ${lastEl / 1000} s when last noted at ${f.format(java.util.Date(lastWall))}); "
-                    else -> "no Pulse restart since the app last ran (last noted ${f.format(java.util.Date(lastWall))}); "
-                })
-                sb.append("boot reason: ").append(if (reasons.isEmpty()) "none given by Android" else reasons.joinToString("  ") { "${it.first}=${it.second}" }).append("; ")
-                sb.append(if (v < 0f) "last 12V battery reading: none saved" else "last 12V battery reading before this start: ${String.format("%.2f", v)} V at ${f.format(java.util.Date(vAt))}" + (if (vMin > 0f) " (lowest ${String.format("%.2f", vMin)} V in that run)" else ""))
-                // the Pulse's own supply, if Android exposes one
-                try {
-                    val ps = java.io.File("/sys/class/power_supply").listFiles()?.mapNotNull { d ->
-                        val mv = java.io.File(d, "voltage_now").takeIf { it.canRead() }?.readText()?.trim()?.toLongOrNull() ?: return@mapNotNull null
-                        d.name + " " + String.format("%.2f", mv / 1_000_000.0) + " V"
-                    }
-                    if (!ps.isNullOrEmpty()) sb.append("; power supply: ").append(ps.joinToString(", "))
-                } catch (e: Exception) { }
-                EventLog.add(sb.toString())
-                readRebootRecorder(restarted)
-                alwaysOnRecorder(restarted)
-                readPanicEvidence(restarted, reasons.joinToString(" ") { it.second })
-                scanSupplyVoltage()
-                logGuardianInfo()
-            } catch (e: Throwable) { EventLog.add("startup facts failed: ${e.message}") }
-        }.also { it.isDaemon = true }.start()
-    }
-
-    /** With root: a small always-on recording of the system log (only the lines that matter for a restart, in two or three small files in /data/local/tmp/bb_rec).
-     *  After a Pulse restart the recording of the run before it is read first: who asked for the restart, what the system was doing, and the last lines before it stopped.
-     *  Then a new recording starts. Without root nothing is done. */
-    private fun alwaysOnRecorder(restarted: Boolean) {
-        try {
-            if (!Updater.rootAvailable()) return
-            val dir = "/data/local/tmp/bb_rec"
-            if (restarted) {
-                // keep the recording of the earlier run: move it aside before the new one starts
-                Root.exec("rm -rf $dir.prev; [ -d $dir ] && mv $dir $dir.prev; true")
-                val r = Root.exec("cat $dir.prev/rec.txt.2 $dir.prev/rec.txt.1 $dir.prev/rec.txt 2>/dev/null | grep -aiE 'powerctl|reboot|shutdown|ShutdownThread|PowerManagerService|Restarting system|userrequested|sysrq|watchdog|lowmemory|am_kill|am_proc_died|am_low_memory|Force stopping|kill.*discord|discord|guardian|retechimagine|android.os.Process|FATAL|init: ' | tail -n 60 | cut -c1-230", 15)
-                if (r.timedOut) EventLog.add("restart recording: timed out reading the earlier recording")
-                else EventLog.add("restart recording (system log kept from before the Pulse restarted, restart-related lines):\n" + r.out.trim().take(7000).ifBlank { "(no matching lines)" })
-                val t = Root.exec("cat $dir.prev/rec.txt.2 $dir.prev/rec.txt.1 $dir.prev/rec.txt 2>/dev/null | tail -n 30 | cut -c1-230", 15)
-                if (!t.timedOut && t.out.isNotBlank()) EventLog.add("restart recording, the last lines before it stopped:\n" + t.out.trim().take(5000))
-                else if (!t.timedOut) EventLog.add("restart recording: there was no earlier recording (it starts with this build, or the app had not run with root before)")
-            }
-            // start it if it is not running (it dies with a restart of the Pulse; an app update or kill may also end it)
-            val up = Root.exec("pgrep -f 'bb_sync_v2' 2>/dev/null | head -n 1").out.trim()
-            if (up.isEmpty()) {
-                // (version 2 also flushes the file to the flash every 2 s: after a sudden reset the last seconds before it were lost otherwise)
-                Root.exec("pkill -f 'logcat.*bb_rec/rec[.]txt' 2>/dev/null; true")
-                val script = "mkdir -p $dir; chmod 777 $dir; nohup setsid sh -c ': bb_sync_v2; logcat -b main,system,events,crash -v threadtime -f $dir/rec.txt -r 512 -n 3 " +
-                    "\"*:W\" ActivityManager:I ShutdownThread:V PowerManagerService:I Watchdog:V init:I lowmemorykiller:I am_kill:I am_proc_died:I am_low_memory:I am_crash:I am_anr:I >/dev/null 2>&1 & L=\$!; while kill -0 \$L 2>/dev/null; do sleep 2; sync; done' >/dev/null 2>&1 &"
-                Root.exec(script)
-            }
-        } catch (e: Throwable) { EventLog.add("restart recording failed: ${e.message}") }
-    }
-
-    /** After an update with root the system log was being recorded; if the Pulse restarted meanwhile, copy what the system said about the restart (and who asked for it) into the event log. */
-    private fun readRebootRecorder(restarted: Boolean) {
-        try {
-            val chk = Root.exec("ls /data/local/tmp/bb_logcat.txt* 2>/dev/null | head -n 3")
-            if (chk.timedOut || chk.out.isBlank()) return
-            if (restarted) {
-                val r = Root.exec("cat /data/local/tmp/bb_logcat.txt.1 /data/local/tmp/bb_logcat.txt 2>/dev/null | grep -aiE 'powerctl|reboot|shutdown|ShutdownThread|PowerManagerService|Restarting system|userrequested|sysrq|Force stopping|installPackage|PACKAGE_REPLACED|package_added|watchdog|guardian|retechimagine|pulse.*(kill|restart|reboot)' | tail -n 70 | cut -c1-230")
-                if (r.timedOut) EventLog.add("restart recorder: timed out reading the saved system log")
-                else EventLog.add("restart recorder (system log from the update, restart-related lines):\n" + r.out.trim().take(7000).ifBlank { "(no matching lines)" })
-                val t = Root.exec("tail -n 25 /data/local/tmp/bb_logcat.txt 2>/dev/null | cut -c1-230")
-                if (!t.timedOut && t.out.isNotBlank()) EventLog.add("restart recorder, the last lines before it stopped:\n" + t.out.trim().take(5000))
-            }
-            Root.exec("rm -f /data/local/tmp/bb_logcat.txt*")
-        } catch (e: Throwable) { EventLog.add("restart recorder failed: ${e.message}") }
-    }
-
-    /** Once per app version, with root: what the Pulse's own software keeps in its guardian folder (a possible watchdog that could restart the Pulse when an app is replaced). Read-only, sizes capped. */
-    private fun logGuardianInfo() {
-        try {
-            val ver = try { packageManager.getPackageInfo(packageName, 0).versionName ?: "" } catch (e: Exception) { "" }
-            if (prefs().getString("guardianVer", "") == ver) return
-            prefs().edit().putString("guardianVer", ver).apply()
-            val r = Root.exec("d=/data/local/tmp/pulse_guardian; echo '--folder'; ls -lAR \"${'$'}d\" 2>&1 | head -n 40; " +
-                "echo '--small files'; for f in \"${'$'}d\"/* \"${'$'}d\"/*/*; do [ -f \"${'$'}f\" ] && [ \"${'$'}(wc -c < \"${'$'}f\")\" -lt 2000 ] && { echo \"== ${'$'}f\"; head -c 500 \"${'$'}f\" | tr -c '[:print:]\\n' '?'; echo; }; done 2>/dev/null | head -n 60; " +
-                "echo '--Pulse packages'; pm list packages 2>/dev/null | grep -iE 'retechimagine|pulse|guardian' | head -n 8; " +
-                "echo '--Pulse processes'; ps -A 2>/dev/null | grep -iE 'retechimagine|guardian' | head -n 8", 12)
-            if (r.timedOut) EventLog.add("guardian info: root shell timed out")
-            else EventLog.add("guardian info (the Pulse's own software, read-only):\n" + r.out.trim().take(4000).ifBlank { "(nothing found)" })
-        } catch (e: Throwable) { EventLog.add("guardian info failed: ${e.message}") }
-    }
-
-    /** With root, after a Pulse restart that looks like a crash (kernel panic, watchdog, or an unexplained restart): copies what the kernel kept in pstore (its last console lines, the panic dump) into the event log. Read-only, once per boot, a little after start so it never competes with the CAN reader. */
-    private fun readPanicEvidence(restarted: Boolean, reasonText: String) {
-        try {
-            val crashy = Regex("panic|wdt|watchdog|thermal|oops|hw_|unknown|kernel", RegexOption.IGNORE_CASE).containsMatchIn(reasonText)
-            if (!restarted && !crashy) return
-            val bootKey = ((System.currentTimeMillis() - android.os.SystemClock.elapsedRealtime()) / 120000L).toString()
-            val p = prefs()
-            if (p.getString("panicLoggedBoot", "") == bootKey) return
-            p.edit().putString("panicLoggedBoot", bootKey).apply()
-            Thread { try { Thread.sleep(20000) } catch (e: InterruptedException) { }; panicEvidenceNow(reasonText) }.also { it.isDaemon = true }.start()
-        } catch (e: Throwable) { EventLog.add("panic evidence failed: ${e.message}") }
-    }
-
-    private fun panicEvidenceNow(reasonText: String) {
-        try {
-            val cmd = "cd /sys/fs/pstore 2>/dev/null || { echo 'no pstore folder'; exit; }; ls -l | head -n 12; " +
-                "for f in dmesg-ramoops*; do [ -f \"${'$'}f\" ] && { echo \"== ${'$'}f (first lines)\"; head -n 60 \"${'$'}f\" | cut -c1-200; }; done; " +
-                "for f in console-ramoops*; do [ -f \"${'$'}f\" ] && { echo \"== ${'$'}f: panic/oops/driver lines\"; " +
-                "grep -aE 'Kernel panic|Oops|BUG:|Unable to handle|Internal error|Call trace|pc : |lr : |SError|watchdog|wdt|mcp251|spi[0-9]|thermal|Hardware name|Modules linked' \"${'$'}f\" | tail -n 40 | cut -c1-200; " +
-                "echo \"== ${'$'}f: last 40 lines\"; tail -n 40 \"${'$'}f\" | cut -c1-200; }; done"
-            val r = Root.exec(cmd)
-            if (r.timedOut) EventLog.add("panic evidence: root shell timed out")
-            else EventLog.add("panic evidence (kernel's saved log from before the restart; boot reason: ${reasonText.ifBlank { "none" }}):\n" + r.out.trim().take(8000).ifBlank { "(nothing saved)" })
-        } catch (e: Throwable) { EventLog.add("panic evidence failed: ${e.message}") }
-    }
-
-    /** Once per app version: lists every file the Pulse exposes (without root) that could hold its own supply voltage, with the values now, so the event log shows whether one exists. */
-    private fun scanSupplyVoltage() {
-        val ver = try { packageManager.getPackageInfo(packageName, 0).versionName ?: "" } catch (e: Exception) { "" }
-        if (prefs().getString("supplyScanVer", "") == ver) return
-        prefs().edit().putString("supplyScanVer", ver).apply()
-        val out = StringBuilder("supply voltage scan (no root), board ${boardInfo()}:\n")
-        fun rd(f: java.io.File): String? = try { if (f.isFile && f.canRead()) f.readText().trim().take(60) else null } catch (e: Exception) { null }
-        val key = Regex("volt|vbat|vin|vsys|curr|current|status|online|present|health|type|raw|scale|_input|^name$|capacity|power", RegexOption.IGNORE_CASE)
-        fun dump(title: String, dir: String, max: Int) {
-            val dirs = try { java.io.File(dir).listFiles()?.sortedBy { it.name } } catch (e: Exception) { null }
-            if (dirs.isNullOrEmpty()) { out.append("$title: none\n"); return }
-            out.append("$title:\n")
-            for (d in dirs.take(max)) {
-                val vals = try { d.listFiles()?.sortedBy { it.name }?.filter { key.containsMatchIn(it.name) }?.mapNotNull { f -> rd(f)?.let { f.name + "=" + it } } } catch (e: Exception) { null }
-                out.append("  ${d.name}: ").append(if (vals.isNullOrEmpty()) "(nothing readable)" else vals.take(14).joinToString(" ")).append("\n")
-            }
-        }
-        dump("power_supply", "/sys/class/power_supply", 12)
-        dump("hwmon", "/sys/class/hwmon", 12)
-        dump("iio (ADC channels)", "/sys/bus/iio/devices", 8)
-        try {
-            val pr = Runtime.getRuntime().exec(arrayOf("getprop"))
-            val hits = pr.inputStream.bufferedReader().readLines().filter { Regex("volt|vbat|batt|acc|vin|power.?off|reboot|shutdown", RegexOption.IGNORE_CASE).containsMatchIn(it) }.take(25)
-            pr.destroy()
-            out.append("related properties: ").append(if (hits.isEmpty()) "none" else "\n  " + hits.joinToString("\n  ")).append("\n")
-        } catch (e: Exception) { }
-        EventLog.add(out.toString().trim().take(4500))
-    }
-
     private fun uptimeSecs(): String = try { java.io.File("/proc/uptime").readText().trim().split(" ")[0].toDouble().toInt().toString() } catch (e: Exception) { "?" }
 
     /** At start: how long the Pulse has been up and what Android and the kernel kept about the last crash or restart (needs root). */
@@ -8560,7 +8344,7 @@ class MainActivity : Activity() {
         }
     }
 
-    override fun onDestroy() { EventLog.add("app stopped"); adcThread?.interrupt(); heartbeat?.interrupt(); stallWatch?.interrupt(); try { gpsListener?.let { (getSystemService(LOCATION_SERVICE) as android.location.LocationManager).removeUpdates(it) } } catch (e: Exception) { }; InApp.useExternal(); if (layoutRecreating) pulse?.saveTrip(); mediaWatcher?.stop(); try { btReceiver?.let { unregisterReceiver(it) } } catch (e: Exception) { }; pulse?.stop(); ui.removeCallbacksAndMessages(null); close(); super.onDestroy() }
+    override fun onDestroy() { EventLog.add("app stopped"); heartbeat?.interrupt(); stallWatch?.interrupt(); try { gpsListener?.let { (getSystemService(LOCATION_SERVICE) as android.location.LocationManager).removeUpdates(it) } } catch (e: Exception) { }; InApp.useExternal(); if (layoutRecreating) pulse?.saveTrip(); mediaWatcher?.stop(); try { btReceiver?.let { unregisterReceiver(it) } } catch (e: Exception) { }; pulse?.stop(); ui.removeCallbacksAndMessages(null); close(); super.onDestroy() }
 
     /** Send an AT or OBD command; read until the ELM '>' prompt (3 s timeout). */
     @Synchronized
