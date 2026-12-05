@@ -800,7 +800,7 @@ class MainActivity : Activity() {
         }
         edgeBox.addView(btnBar, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, dp(8), dp(16)) })
         climateView = ClimateScreenView(this).apply {
-            visibility = View.GONE; onClose = { visibility = View.GONE; if (l2Applied) l2ClimClosed = true else prefs().edit().putBoolean("l1Climate", false).apply() }      // Layout 1: remember that Climate was closed (presets and restarts keep it closed)
+            visibility = View.GONE; onClose = { visibility = View.GONE; if (l2Applied) l2ClimClosed = true else l1ClimOpen = false }      // Layout 1: remember that Climate was closed (presets and restarts keep it closed)
             onMax = { climateMaximize(true) }; onRestore = { climateMaximize(false) }
             onPower = { turnOn ->
                 val msg = pulse?.sendClimatePower(turnOn) ?: "CAN reader is not running"
@@ -3075,9 +3075,28 @@ class MainActivity : Activity() {
     private lateinit var l2LoadBtn: TextView
     private lateinit var l2SaveBtn: TextView
     private var l2ClimTop = 0; private var l2ClimH = 0; private var l2ClimInline = false; private var wasL2Clim = false
-    private var l2ClimClosed: Boolean      // Layout 2: the user closed the Climate screen; kept as a setting, so a relayout, a restart or a loaded preset leaves it closed
-        get() = prefs().getBoolean("l2ClimClosed", false)
-        set(v) { prefs().edit().putBoolean("l2ClimClosed", v).apply() }
+    /** What the user last chose for the Climate screen and the media card is remembered for each layout and each window size (full, 2/3, half, third) on its own, and kept in presets. */
+    private fun clsKey(base: String) = "${base}_L${curLayout()}_${cardCls()}"
+    private fun clsHas(base: String) = prefs().contains(clsKey(base))
+    private fun clsGet(base: String, legacy: String?, legacyAnyClass: Boolean, def: Boolean): Boolean {
+        val p = prefs(); val k = clsKey(base)
+        if (p.contains(k)) return p.getBoolean(k, def)
+        if (legacy != null && (legacyAnyClass || cardCls() == "full") && p.contains(legacy)) return p.getBoolean(legacy, def)
+        return def
+    }
+    private fun clsSet(base: String, v: Boolean) { prefs().edit().putBoolean(clsKey(base), v).apply() }
+    private var l2ClimClosed: Boolean      // Layout 2: the user closed the Climate screen (for this window size); a relayout, a restart or a loaded preset leaves it closed
+        get() = clsGet("climClosed", "l2ClimClosed", true, false)
+        set(v) { clsSet("climClosed", v) }
+    /** Layouts 1 and 3: is the Climate screen open (it comes up by itself in full screen unless it was closed there; in a split it is open only if it was left open in that size). */
+    private var l1ClimOpen: Boolean
+        get() = clsGet("climOpen", "l1Climate", false, cardCls() == "full")
+        set(v) { clsSet("climOpen", v) }
+    /** The media card (full screen) or the pop-up (split), for this layout and window size. Defaults to what the old single setting said. */
+    private var mediaWanted: Boolean
+        get() = clsGet("mediaOn", "fullMedia", true, prefs().getBoolean("fullMedia", true))
+        set(v) { clsSet("mediaOn", v) }
+    private var lastSplitCls: String? = null; private var lastL2Cls: String? = null
     private var l2WantMedia = false
     private val mediaReconcile = Runnable {
         // after a split-screen change: a media card nothing asked for must not stay on screen (it was left under the Climate screen)
@@ -5340,8 +5359,8 @@ class MainActivity : Activity() {
             background = chipBg(12)
             setOnClickListener {
                 if (l2MediaInPlace) { l2MediaInPlace = false; l2ClimHidden = false; relayoutDash(); return@setOnClickListener }
-                if (climateView.visibility == View.VISIBLE) { climateView.visibility = View.GONE; if (l2Applied && l2ClimInline) l2ClimHidden = true; if (l2Applied) l2ClimClosed = true else prefs().edit().putBoolean("l1Climate", false).apply() }
-                else { l2ClimHidden = false; if (l2Applied) l2ClimClosed = false else prefs().edit().putBoolean("l1Climate", true).apply(); openClimate() }
+                if (climateView.visibility == View.VISIBLE) { climateView.visibility = View.GONE; if (l2Applied && l2ClimInline) l2ClimHidden = true; if (l2Applied) l2ClimClosed = true else l1ClimOpen = false }
+                else { l2ClimHidden = false; if (l2Applied) l2ClimClosed = false else l1ClimOpen = true; openClimate() }
             }
         }
         mediaBtn = TextView(this).apply {
@@ -5352,12 +5371,13 @@ class MainActivity : Activity() {
                 if (l2Applied) { l2MediaTap(); return@setOnClickListener }
                 if (fullOrderNow) {
                     // full screen: the media card and the Climate panel toggle independently and never overlap
-                    prefs().edit().putBoolean("fullMedia", !prefs().getBoolean("fullMedia", true)).apply()
+                    mediaWanted = !mediaWanted
                     relayoutDash()
                     return@setOnClickListener
                 }
-                if (mediaPopup.visibility == View.VISIBLE) { ui.removeCallbacks(hideMediaPopup); mediaPopup.visibility = View.GONE }
+                if (mediaPopup.visibility == View.VISIBLE) { ui.removeCallbacks(hideMediaPopup); mediaPopup.visibility = View.GONE; mediaWanted = false }
                 else {
+                    mediaWanted = true
                     ensureMediaWatcher(); mediaWatcher?.start()
                     placeMediaPopup()
                     mediaPopup.bringToFront(); mediaPopup.visibility = View.VISIBLE
@@ -5393,7 +5413,7 @@ class MainActivity : Activity() {
             onSources = { ui.removeCallbacks(hideMediaPopup); showSources() }
             onFavs = { ui.removeCallbacks(hideMediaPopup); showFavorites() }
             onTap = { ui.removeCallbacks(hideMediaPopup); if (InApp.mode == InApp.EXTERNAL) openMusicApp(false) }   // the card stays on screen
-            onClose = { ui.removeCallbacks(hideMediaPopup); visibility = View.GONE }
+            onClose = { ui.removeCallbacks(hideMediaPopup); visibility = View.GONE; mediaWanted = false }
         }
         f.addView(mediaPopup, FrameLayout.LayoutParams(-1, dp(132), Gravity.BOTTOM).apply { setMargins(dp(8), 0, dp(8), dp(66)) })
         mediaCard = MediaCardView(this).apply {
@@ -5404,7 +5424,7 @@ class MainActivity : Activity() {
             onSources = { showSources() }
             onFavs = { showFavorites() }
             onTap = { if (InApp.mode == InApp.EXTERNAL) openMusicApp(false) }
-            onClose = { if (l2Applied && l2MiniNow) mediaBtn.performClick() else { prefs().edit().putBoolean("fullMedia", false).apply(); relayoutDash() } }      // the same as pressing Media
+            onClose = { if (l2Applied && l2MiniNow) mediaBtn.performClick() else { mediaWanted = false; relayoutDash() } }      // the same as pressing Media
         }
         f.addView(mediaCard, FrameLayout.LayoutParams(-1, dp(132), Gravity.BOTTOM).apply { setMargins(dp(8), 0, dp(8), dp(200)) })
         f.addOnLayoutChangeListener { v, _, top, _, bottom, _, _, _, _ ->
@@ -5912,9 +5932,10 @@ class MainActivity : Activity() {
     /** Layout 2 Media: the full media card when the window has room for it, else a card in the free space under the cards. */
     private fun l2MediaTap() {
         if (l2MiniNow) { l2MediaInPlace = !l2MediaInPlace; if (!l2MediaInPlace) l2ClimHidden = false; relayoutDash(); return }
-        if (mediaCard.visibility == View.VISIBLE) { prefs().edit().putBoolean("fullMedia", false).apply(); relayoutDash(); return }
-        if (l2Room >= 470) { prefs().edit().putBoolean("fullMedia", true).apply(); relayoutDash(); return }
-        if (mediaPopup.visibility == View.VISIBLE) { ui.removeCallbacks(hideMediaPopup); mediaPopup.visibility = View.GONE; return }
+        if (mediaCard.visibility == View.VISIBLE) { mediaWanted = false; relayoutDash(); return }
+        if (l2Room >= 470) { mediaWanted = true; relayoutDash(); return }
+        if (mediaPopup.visibility == View.VISIBLE) { ui.removeCallbacks(hideMediaPopup); mediaPopup.visibility = View.GONE; mediaWanted = false; return }
+        mediaWanted = true
         ensureMediaWatcher(); mediaWatcher?.start()
         placeMediaPopup()
         mediaPopup.bringToFront(); mediaPopup.visibility = View.VISIBLE
@@ -6187,7 +6208,7 @@ class MainActivity : Activity() {
         val rhd = prefs().getBoolean("rhd", false)
         val l3 = !l2 && prefs().getInt("layout", 1) == 3
         val l1c = !l2 && (l3 || prefs().getBoolean("l1Car3d", false))
-        val key = "${road3Closed()}/${gauge3Closed()}/$l3/$l1c/$hDp/$narrow/$ti/$midLevel/$third/$half/$tall/$midRows/$clockH/${gaugeWdp.toInt()}/$ovL/$ovR/$edgeL/$edgeR/$up/$rhd/$hideBar/$hideTrip/${prefs().getBoolean("fullMedia", true)}/${prefs().getBoolean("iconBtns", false)}/${prefs().getBoolean("moreBtns", false)}/${showSkinBtn()}/$l2/${prefs().getBoolean("l2Climate", true)}"
+        val key = "${road3Closed()}/${gauge3Closed()}/$l3/$l1c/$hDp/$narrow/$ti/$midLevel/$third/$half/$tall/$midRows/$clockH/${gaugeWdp.toInt()}/$ovL/$ovR/$edgeL/$edgeR/$up/$rhd/$hideBar/$hideTrip/$mediaWanted/${cardCls()}/${prefs().getBoolean("iconBtns", false)}/${prefs().getBoolean("moreBtns", false)}/${showSkinBtn()}/$l2/${prefs().getBoolean("l2Climate", true)}"
         if (key == layoutKey) return
         layoutKey = key
         if (l2 != l2Applied || l1c != l1cApplied || l3 != l3Applied) { l2Applied = l2; l1cApplied = l1c; l3Applied = l3; fillMid(l2); statusMode = null }      // (Layout 1 <-> 3 changes where the trip card lives)
@@ -6321,27 +6342,33 @@ class MainActivity : Activity() {
         val stripBottomM = stripBottom
         val lowerBoxBottomM = 10
         val lowerBottomM = lowerBottom
-        if (dashShown && wasFullOrder && !showMedia) {
-            // leaving full screen for split screen: the Climate panel closes, and the media card stays up as the floating card
-            climateView.visibility = View.GONE
-            if (!l2 && prefs().getBoolean("fullMedia", true)) ui.post {
-                if (dashShown && !fullOrderNow && mediaCard.visibility != View.VISIBLE) {
-                    ensureMediaWatcher(); mediaWatcher?.start()
-                    placeMediaPopup()
-                    mediaPopup.bringToFront(); mediaPopup.visibility = View.VISIBLE
-                    lowerBox.bringToFront(); btnBar.bringToFront(); if (::cautionView.isInitialized && cautionView.visibility == View.VISIBLE) cautionView.bringToFront()
-                    ui.removeCallbacks(hideMediaPopup)
+        if (showMedia) lastSplitCls = null
+        else if (dashShown && !l2 && (wasFullOrder || lastSplitCls != cardCls())) {
+            // a split-screen size (or leaving full screen): the Climate screen and the media pop-up come back as they were last left in THIS size
+            lastSplitCls = cardCls()
+            val wantClim = l1ClimOpen; val wantPop = mediaWanted
+            if (!wantClim) climateView.visibility = View.GONE
+            ui.post {
+                if (dashShown && !fullOrderNow) {
+                    if (wantClim && climateView.visibility != View.VISIBLE) openClimate()
+                    if (wantPop && mediaCard.visibility != View.VISIBLE) {
+                        ensureMediaWatcher(); mediaWatcher?.start()
+                        placeMediaPopup()
+                        mediaPopup.bringToFront(); mediaPopup.visibility = View.VISIBLE
+                        lowerBox.bringToFront(); btnBar.bringToFront(); if (::cautionView.isInitialized && cautionView.visibility == View.VISIBLE) cautionView.bringToFront()
+                        ui.removeCallbacks(hideMediaPopup)
+                    } else if (!wantPop) { ui.removeCallbacks(hideMediaPopup); mediaPopup.visibility = View.GONE }
                 }
             }
         }
         fullOrderNow = showMedia
-        val mediaOn = showMedia && prefs().getBoolean("fullMedia", true)
+        val mediaOn = showMedia && mediaWanted
         // the Climate panel always starts where it does with the media card up: turning the card off with the Media button must not move it
         val climTop = mediaEndY + 8
         climateTopDp = if (showMedia) climTop else 0
         climateHDp = if (showMedia) climBottomY - climTop else 0
         if (climateView.visibility == View.VISIBLE) edgeBox.post { placeClimate() }
-        else if (showMedia && !wasFullOrder && dashShown && prefs().getBoolean("l1Climate", true)) edgeBox.post { if (dashShown) openClimate() }   // entering full screen: the Climate section comes up by itself
+        else if (showMedia && !wasFullOrder && dashShown && l1ClimOpen) edgeBox.post { if (dashShown) openClimate() }   // entering full screen: the Climate section comes up by itself
         if (dashShown) wasFullOrder = showMedia
         (mediaCard.layoutParams as FrameLayout.LayoutParams).apply { height = dp(mediaH); gravity = Gravity.BOTTOM; setMargins(dp(8), 0, dp(8), dp(maxOf(hDp - mediaEndY, 0))) }
         mediaCard.rhd = prefs().getBoolean("rhd", false); mediaPopup.rhd = mediaCard.rhd; mediaCard.invalidate(); mediaPopup.invalidate()
@@ -6519,8 +6546,25 @@ class MainActivity : Activity() {
             var climTop = top
             // full screen: the media card comes back between the cards and the Climate panel
             mediaCard.l2 = l2
-            val wantMedia = l2 && room >= 470 && prefs().getBoolean("fullMedia", true)
+            val wantMedia = l2 && room >= 470 && mediaWanted
             l2WantMedia = wantMedia
+            if (dashShown && lastL2Cls != cardCls()) {
+                // a new window size: the pop-up is back only if it was left open in this size
+                lastL2Cls = cardCls()
+                val pop = !wantMedia && clsHas("mediaOn") && mediaWanted
+                ui.post {
+                    if (dashShown && l2Applied && mediaCard.visibility != View.VISIBLE) {
+                        if (pop && !l2MiniNow) {
+                            ensureMediaWatcher(); mediaWatcher?.start()
+                            placeMediaPopup()
+                            mediaPopup.bringToFront(); mediaPopup.visibility = View.VISIBLE
+                            lowerBox.bringToFront(); btnBar.bringToFront(); if (::cautionView.isInitialized && cautionView.visibility == View.VISIBLE) cautionView.bringToFront()
+                            if (::l2FlyBtn.isInitialized) l2FlyBtn.bringToFront()
+                            ui.removeCallbacks(hideMediaPopup)
+                        } else if (!pop) { ui.removeCallbacks(hideMediaPopup); mediaPopup.visibility = View.GONE }
+                    }
+                }
+            }
             if (wantMedia) {
                 (mediaCard.layoutParams as FrameLayout.LayoutParams).apply { height = dp(132); gravity = Gravity.BOTTOM; setMargins(dp(8), 0, dp(8), dp(maxOf(hDp - (top + 132), 0))) }
                 mediaCard.rhd = prefs().getBoolean("rhd", false)
@@ -7259,7 +7303,7 @@ class MainActivity : Activity() {
             offerClosePulse()
             checkForUpdate(false)
             // full screen: the Climate panel comes back with the dashboard
-            if (fullOrderNow && prefs().getBoolean("l1Climate", true)) edgeBox.post { if (dashShown && climateView.visibility != View.VISIBLE) openClimate() }
+            if (fullOrderNow && l1ClimOpen) edgeBox.post { if (dashShown && climateView.visibility != View.VISIBLE) openClimate() }
             if (!introDone) {
                 introDone = true
                 ui.postDelayed({ dashPowerGauge.intro(); dashSpeedGauge.intro() }, 400)
