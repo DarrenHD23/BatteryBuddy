@@ -3061,6 +3061,11 @@ class MainActivity : Activity() {
     private var l2ClimClosed: Boolean      // Layout 2: the user closed the Climate screen; kept as a setting, so a relayout, a restart or a loaded preset leaves it closed
         get() = prefs().getBoolean("l2ClimClosed", false)
         set(v) { prefs().edit().putBoolean("l2ClimClosed", v).apply() }
+    private var l2WantMedia = false
+    private val mediaReconcile = Runnable {
+        // after a split-screen change: a media card nothing asked for must not stay on screen (it was left under the Climate screen)
+        try { if (l2Applied && !l2MediaInPlace && !l2WantMedia && mediaCard.visibility == View.VISIBLE) { mediaCard.visibility = View.GONE; mediaCard.requestLayout() } } catch (e: Exception) {}
+    }
     private var l2MediaInPlace = false; private var l2MiniNow = false      // 2/3 split: the Media button swaps the Climate panel for the media card
     private var l2BtnRowBottom = 0; private var l2BtnW = 60; private var l2ClimHidden = false   // the Media / Climate button row, and whether the Climate button hid the inline panel
     private var l2FlyOpen = false
@@ -5985,6 +5990,10 @@ class MainActivity : Activity() {
     /** The tallest the user can make the Climate screen by hand: half the screen, and never more than the full-screen size. */
     private fun climateMaxH(): Int {
         if (dashRoot.height <= 0) return Int.MAX_VALUE
+        if (!isFullWindow()) {      // split screen: as tall as the rest of the window allows, from where the card starts
+            val top = (climateView.layoutParams as? FrameLayout.LayoutParams)?.topMargin ?: 0
+            return maxOf(dashRoot.height - top, dp(235))
+        }
         var mx = (dashRoot.height * 0.5f).toInt()
         if (climateHDp > 0) mx = minOf(mx, dp(climateHDp))
         return maxOf(mx, dp(235))
@@ -6449,6 +6458,7 @@ class MainActivity : Activity() {
             // full screen: the media card comes back between the cards and the Climate panel
             mediaCard.l2 = l2
             val wantMedia = l2 && room >= 470 && prefs().getBoolean("fullMedia", true)
+            l2WantMedia = wantMedia
             if (wantMedia) {
                 (mediaCard.layoutParams as FrameLayout.LayoutParams).apply { height = dp(132); gravity = Gravity.BOTTOM; setMargins(dp(8), 0, dp(8), dp(maxOf(hDp - (top + 132), 0))) }
                 mediaCard.rhd = prefs().getBoolean("rhd", false)
@@ -6551,6 +6561,7 @@ class MainActivity : Activity() {
             if (inline) edgeBox.post { if (dashShown && l2Applied) { if (climateView.visibility == View.VISIBLE) placeClimate() else if (!l2ClimHidden && !l2ClimClosed) openClimate() } }
             else if (wasL2Clim) { climateView.visibility = View.GONE }   // no longer room for it under the cards
             wasL2Clim = inline
+            ui.removeCallbacks(mediaReconcile); ui.postDelayed(mediaReconcile, 500)
         }
         if (!l2) { mediaBtn.textSize = 12f; climateBtn.textSize = 12f }
         if (l2) {
@@ -10895,7 +10906,7 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
     var btnMode = 0                                   // Settings: the climate buttons show 0 icon + text, 1 icon only (larger), 2 text only
     var inlinePanel = false                           // Layout 2: this is the automatic panel under the cards (no close X)
     private var stage = 0                             // 0 full (dials and car), 1 buttons (- temp +), 2 short version; chosen from the height
-    private val closeSmall = RectF()
+    private val closeSmall = RectF(); private val closeSmall2 = RectF()
     var mini = false                                  // Layout 2, a 2/3 split: the whole climate screen drawn smaller (about 390 dp worth of layout) so it fits the short panel
         set(v) { if (field != v) { field = v; invalidate() } }
     var l2 = false                                    // Layout 2: one Close button, dials follow the drive side, seat heating buttons
@@ -12063,14 +12074,18 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
      * a row of air direction buttons and a row of function tiles. Everything is sized from the height, so it grows and shrinks with the window.
      */
     private fun drawSmall(w: Float, h: Float, s: CanSnapshot) {
-        closeRect.set(-1e4f, -1e4f, -1e4f + 1f, -1e4f + 1f); closeRect2.set(1e4f, 1e4f, 1e4f + 1f, 1e4f + 1f); closeSmall.setEmpty()
+        closeRect.set(-1e4f, -1e4f, -1e4f + 1f, -1e4f + 1f); closeRect2.set(1e4f, 1e4f, 1e4f + 1f, 1e4f + 1f); closeSmall.setEmpty(); closeSmall2.setEmpty()
         powerRect.setEmpty(); fanRect.setEmpty(); fanMinus.setEmpty(); fanPlus.setEmpty(); carRect.setEmpty(); wheelRect.setEmpty(); btnRects.clear(); carZones.clear()
         tempBtns.clear(); tempBtnInfo.clear(); modeRects.clear(); seatRects.clear(); seatWho.clear(); seatBtn.setEmpty()
         val m = dp(10f); val gap = dp(6f); val pad = dp(6f)
         val hasHeader = stage == 1 && (!inlinePanel || h / baseD >= 205f)
         val hdrH = if (hasHeader) (h * 0.11f).coerceIn(dp(24f), dp(38f)) else 0f
         val hg = if (hasHeader) gap else 0f
-        val avail = (h - 2 * pad - hdrH - hg - 2 * gap).coerceAtLeast(dp(60f))
+        // the close buttons sit in the two bottom corners (nearest the driver); with no close button the tiles still keep clear of the rounded corners
+        val closeRow = stage >= 1 && !inlinePanel
+        val xs = minOf(dp(34f), maxOf(h * 0.12f, dp(26f)))
+        val botExtra = if (closeRow) xs + gap else dp(8f)
+        val avail = (h - 2 * pad - hdrH - hg - 2 * gap - botExtra).coerceAtLeast(dp(60f))
         // with room, the four seats get a row of their own between the temperatures and the air direction row
         val seatsRow = stage == 1 && !hideSeatIcons && avail >= dp(140f)
         val topH = avail * (if (seatsRow) 0.31f else 0.46f); val seatH = if (seatsRow) avail * 0.25f else 0f
@@ -12091,18 +12106,6 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
             val tsz = (hdrH / d * 0.52f).coerceIn(12f, 20f)
             p.typeface = Typeface.DEFAULT_BOLD; p.textSize = dp(tsz); val titleW = p.measureText("Climate")
             var farEdge = if (drvRight) m else w - m                     // the far end of the header: the close X (or the pills' edge)
-            if (!inlinePanel) {
-                val xs = minOf(hdrH * 0.86f, dp(34f))
-                if (drvRight) closeSmall.set(m, cyh - xs / 2f, m + xs, cyh + xs / 2f) else closeSmall.set(w - m - xs, cyh - xs / 2f, w - m, cyh + xs / 2f)
-                val cxr = closeSmall.centerX(); val cyr = closeSmall.centerY()
-                p.style = Paint.Style.FILL; p.color = Color.argb(40, 255, 255, 255); canvas.drawCircle(cxr, cyr, xs / 2f, p)
-                stroke(Color.argb(100, 255, 255, 255), 1.2f); canvas.drawCircle(cxr, cyr, xs / 2f, p)
-                stroke(ink(), 2.2f); p.strokeCap = Paint.Cap.ROUND
-                val xa = xs * 0.2f
-                canvas.drawLine(cxr - xa, cyr - xa, cxr + xa, cyr + xa, p); canvas.drawLine(cxr + xa, cyr - xa, cxr - xa, cyr + xa, p)
-                p.strokeCap = Paint.Cap.BUTT
-                farEdge = if (drvRight) closeSmall.right + dp(8f) else closeSmall.left - dp(8f)
-            }
             val ph = hdrH * 0.80f
             if (drvRight) {
                 text("Climate", powerRect.left - dp(10f), cyh, tsz, ink(), true, Paint.Align.RIGHT)
@@ -12177,19 +12180,33 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         }
         // ---- function tiles
         val cols = 7
-        tile(0, cols, m, tilesTop, w - 2 * m, tileH, "A/C", s.climAc, on, true) { x, yy, r, col -> snowflake(x, yy, r, col) }
-        tile(1, cols, m, tilesTop, w - 2 * m, tileH, "Heated wheel", s.climWheelOn(), Color.parseColor("#F23A32"), true) { x, yy, r, col -> wheel(x, yy, r, col) }
-        tile(2, cols, m, tilesTop, w - 2 * m, tileH, "Defrost", s.climMaxDefrost, Color.parseColor("#F23A32"), true) { x, yy, r, col -> defrost(x, yy, r, col) }
-        tile(3, cols, m, tilesTop, w - 2 * m, tileH, "Rear Defrost", s.rearDefrost == true, Color.parseColor("#F23A32"), true) { x, yy, r, col -> rearDefrost(x, yy, r, col) }
-        tile(4, cols, m, tilesTop, w - 2 * m, tileH, "Recirc", s.climSeen && !s.climOuterAir, cool, true) { x, yy, r, col -> recirc(x, yy, r, col, s.climOuterAir) }
-        tile(5, cols, m, tilesTop, w - 2 * m, tileH, "Sync", s.climSync, on, true) { x, yy, r, col -> sync(x, yy, r, col) }
-        tile(6, cols, m, tilesTop, w - 2 * m, tileH, "Auto", s.climAuto, on, true) { x, yy, r, col -> autoIcon(x, yy, r, col) }
+        val tm = m + dp(6f); val tws = w - 2 * tm
+        tile(0, cols, tm, tilesTop, tws, tileH, "A/C", s.climAc, on, true) { x, yy, r, col -> snowflake(x, yy, r, col) }
+        tile(1, cols, tm, tilesTop, tws, tileH, "Heated wheel", s.climWheelOn(), Color.parseColor("#F23A32"), true) { x, yy, r, col -> wheel(x, yy, r, col) }
+        tile(2, cols, tm, tilesTop, tws, tileH, "Defrost", s.climMaxDefrost, Color.parseColor("#F23A32"), true) { x, yy, r, col -> defrost(x, yy, r, col) }
+        tile(3, cols, tm, tilesTop, tws, tileH, "Rear Defrost", s.rearDefrost == true, Color.parseColor("#F23A32"), true) { x, yy, r, col -> rearDefrost(x, yy, r, col) }
+        tile(4, cols, tm, tilesTop, tws, tileH, "Recirc", s.climSeen && !s.climOuterAir, cool, true) { x, yy, r, col -> recirc(x, yy, r, col, s.climOuterAir) }
+        tile(5, cols, tm, tilesTop, tws, tileH, "Sync", s.climSync, on, true) { x, yy, r, col -> sync(x, yy, r, col) }
+        tile(6, cols, tm, tilesTop, tws, tileH, "Auto", s.climAuto, on, true) { x, yy, r, col -> autoIcon(x, yy, r, col) }
         if (fanControl) {
-            val gp = tileGap(true); val tw1 = (w - 2 * m - gp * (cols - 1)) / cols
-            val wx = m + 1 * (tw1 + gp); wheelRect.set(wx, tilesTop, wx + tw1, tilesTop + tileH)
-            for (ti in listOf(0, 2, 4, 5, 6)) { val xx = m + ti * (tw1 + gp); btnRects.add(RectF(xx, tilesTop, xx + tw1, tilesTop + tileH)) }
+            val gp = tileGap(true); val tw1 = (tws - gp * (cols - 1)) / cols
+            val wx = tm + 1 * (tw1 + gp); wheelRect.set(wx, tilesTop, wx + tw1, tilesTop + tileH)
+            for (ti in listOf(0, 2, 4, 5, 6)) { val xx = tm + ti * (tw1 + gp); btnRects.add(RectF(xx, tilesTop, xx + tw1, tilesTop + tileH)) }
         }
         drawNotice(w / 2, tilesTop - dp(2f), w - 2 * m)
+        if (closeRow) {
+            val cyb = h - pad - xs / 2f - dp(2f)
+            closeSmall.set(m, cyb - xs / 2f, m + xs, cyb + xs / 2f); closeSmall2.set(w - m - xs, cyb - xs / 2f, w - m, cyb + xs / 2f)
+            for (cr in listOf(closeSmall, closeSmall2)) {
+                val cxr = cr.centerX(); val cyr = cr.centerY()
+                p.style = Paint.Style.FILL; p.color = Color.argb(40, 255, 255, 255); canvas.drawCircle(cxr, cyr, xs / 2f, p)
+                stroke(Color.argb(100, 255, 255, 255), 1.2f); canvas.drawCircle(cxr, cyr, xs / 2f, p)
+                stroke(ink(), 2.2f); p.strokeCap = Paint.Cap.ROUND
+                val xa = xs * 0.2f
+                canvas.drawLine(cxr - xa, cyr - xa, cxr + xa, cyr + xa, p); canvas.drawLine(cxr + xa, cyr - xa, cxr - xa, cyr + xa, p)
+                p.strokeCap = Paint.Cap.BUTT
+            }
+        }
         if (seatPanelOpen && !seatBtn.isEmpty) {
             // the seat window of the short version: dims the screen, four seats in a row with names under them
             p.style = Paint.Style.FILL; p.color = Color.argb(185, 0, 0, 0); canvas.drawRect(0f, 0f, w, h, p)
@@ -12260,7 +12277,7 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         if (!seatBtn.isEmpty && seatBtn.contains(e.x, e.y)) { seatPanelOpen = true; invalidate(); return true }
         val slop = dp(10f)
         if (stage >= 1) {
-            if (!closeSmall.isEmpty && e.x > closeSmall.left - slop && e.x < closeSmall.right + slop && e.y > closeSmall.top - slop && e.y < closeSmall.bottom + slop) { onClose?.invoke(); return true }
+            for (cr in listOf(closeSmall, closeSmall2)) if (!cr.isEmpty && e.x > cr.left - slop && e.x < cr.right + slop && e.y > cr.top - slop && e.y < cr.bottom + slop) { onClose?.invoke(); return true }
         } else if (l2) {
             if (e.y > closeRect.top - slop && e.x > closeRect.left - slop && e.x < closeRect.right + slop) { onClose?.invoke(); return true }
         } else if (e.y > closeRect.top - slop && (e.x < closeRect.right + slop || e.x > closeRect2.left - slop)) { onClose?.invoke(); return true }
