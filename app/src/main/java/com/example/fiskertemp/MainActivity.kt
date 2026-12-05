@@ -392,6 +392,17 @@ class MainActivity : Activity() {
         val tStart = android.os.SystemClock.uptimeMillis()
         EventLog.add("app start (" + (try { packageManager.getPackageInfo(packageName, 0).versionName } catch (e: Exception) { "?" }) + ")")
         // a preset ticked "Load on startup" is put in place before the screen is built, once per start of the app (not again when the screen is only rebuilt)
+        // a fresh install (not an update) starts with the built-in Layout 3 preset, once
+        if (savedInstanceState == null && !prefs().getBoolean("firstRunDone", false)) {
+            try {
+                val pi = packageManager.getPackageInfo(packageName, 0)
+                if (pi.firstInstallTime == pi.lastUpdateTime && prefs().getString("startupPreset", null) == null) {
+                    val b = builtinPresets().firstOrNull { it.first.equals("Built-in Layout 3", true) }
+                    if (b != null) { writePresetToPrefs(b.second); prefs().edit().putString("currentPreset", b.first).apply(); EventLog.add("first start: ${b.first} loaded") }
+                }
+            } catch (e: Exception) { EventLog.add("first start preset failed: ${e.message}") }
+            prefs().edit().putBoolean("firstRunDone", true).apply()
+        }
         if (savedInstanceState == null && !startupPresetDone) {
             startupPresetDone = true
             try {
@@ -2087,7 +2098,7 @@ class MainActivity : Activity() {
 
     // ------------------------------------------------------- Layout 2 presets (up to 6)
     /** Settings that belong to the car, the install or the user's data rather than to how the screen looks: a preset leaves them alone. */
-    private val presetSkip = setOf("currentPreset", "startupPreset", "presets", "presetsL2", "presetsL1", "devToken", "betaOn", "betaUnlocked", "extUpdate", "updDeferred", "source", "legacyCan", "canSafe", "testNoCan", "testNoReader", "testOldIds", "testCruise", "testChgB1", "testChgB2", "testTx610", "climateTx", "radioFavs", "reopenSettings", "reopenDash", "adasRestore", "adasOn", "spdAdjMph", "spdAdjKmh", "packKwh", "disclaimerOk", "disclaimerAt", "disclaimerVer", "carName", "carPaint", "carWheel", "solarDay", "solarDayMin", "solarDayMax", "lastDriveMode", "simSlider", "simSolarSlider", "presetAutoSave", "climLast", "lastElapsed", "lastElapsedWall", "lastV12", "lastV12At", "minV12", "supplyScanVer", "panicLoggedBoot", "exitLogged", "guardianVer", "logSendOk", "installId")
+    private val presetSkip = setOf("firstRunDone", "currentPreset", "startupPreset", "presets", "presetsL2", "presetsL1", "devToken", "betaOn", "betaUnlocked", "extUpdate", "updDeferred", "source", "legacyCan", "canSafe", "testNoCan", "testNoReader", "testOldIds", "testCruise", "testChgB1", "testChgB2", "testTx610", "climateTx", "radioFavs", "reopenSettings", "reopenDash", "adasRestore", "adasOn", "spdAdjMph", "spdAdjKmh", "packKwh", "disclaimerOk", "disclaimerAt", "disclaimerVer", "carName", "carPaint", "carWheel", "solarDay", "solarDayMin", "solarDayMax", "lastDriveMode", "simSlider", "simSolarSlider", "presetAutoSave", "climLast", "lastElapsed", "lastElapsedWall", "lastV12", "lastV12At", "minV12", "supplyScanVer", "panicLoggedBoot", "exitLogged", "guardianVer", "logSendOk", "installId")
 
     private fun curLayout() = prefs().getInt("layout", 1).let { if (it == 2 || it == 3) it else 1 }
     // ---- built-in presets: shipped inside the app (assets/builtin_presets.json), always listed first, never changed, deleted or overwritten
@@ -2202,7 +2213,7 @@ class MainActivity : Activity() {
                 val list = readPresets(); var added = 0; var full = 0
                 for (i in got.indices) {
                     if (!checked[i]) continue
-                    if (list.size >= 12) { full++; continue }
+                    if (list.size >= 16) { full++; continue }
                     var n = if (got[i].name == "(current screen)") "Shared screen" else got[i].name
                     val base = n; var k = 2
                     while (isBuiltin(n) || list.any { it.first.equals(n, true) }) { n = "$base ($k)"; k++ }
@@ -2215,7 +2226,7 @@ class MainActivity : Activity() {
                     list.add(n to d); added++
                 }
                 writePresets(list)
-                toast(if (added == 0) "Nothing added: 12 presets are saved already (delete one in Load Preset)" else "Added $added preset${if (added == 1) "" else "s"}" + (if (full > 0) ", $full did not fit (12 is the most)" else "") + ". Use Load to open one.")
+                toast(if (added == 0) "Nothing added: 16 presets are saved already (delete one in Load Preset)" else "Added $added preset${if (added == 1) "" else "s"}" + (if (full > 0) ", $full did not fit (12 is the most)" else "") + ". Use Load to open one.")
             }.setNegativeButton("Cancel", null).showDark()
     }
     private fun isBuiltin(name: String?) = name != null && builtinPresets().any { it.first.equals(name, true) }
@@ -2565,7 +2576,7 @@ class MainActivity : Activity() {
         })
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(4), dp(20), 0); addView(input); addView(startCb) }
         val d = darkDialog().setTitle("Save Preset")
-            .setMessage("Saves the skin, layout, cards and every setting as they are now. Up to 12 presets; a name you have used is replaced.")
+            .setMessage("Saves the skin, layout, cards and every setting as they are now. Up to 16 presets of your own; a name you have used is replaced.")
             .setView(box).setNegativeButton("Cancel", null).setPositiveButton("Save", null).showDark()
         d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             val name = input.text.toString().trim()
@@ -2573,7 +2584,7 @@ class MainActivity : Activity() {
             if (isBuiltin(name)) { Toast.makeText(this, "That name belongs to a built-in preset: use a name of your own", Toast.LENGTH_LONG).show(); return@setOnClickListener }
             val list = readPresets()
             val at = list.indexOfFirst { it.first.equals(name, true) }
-            if (at < 0 && list.size >= 12) { Toast.makeText(this, "12 presets are saved already: use a saved name to replace one, or delete one in Load Preset", Toast.LENGTH_LONG).show(); return@setOnClickListener }
+            if (at < 0 && list.size >= 16) { Toast.makeText(this, "16 presets are saved already: use a saved name to replace one, or delete one in Load Preset", Toast.LENGTH_LONG).show(); return@setOnClickListener }
             val entry = name to snapshotPrefs()
             if (at >= 0) list[at] = entry else list.add(entry)
             writePresets(list)
