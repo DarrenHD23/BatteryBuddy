@@ -4397,7 +4397,7 @@ class MainActivity : Activity() {
     /** The "All Objects ON / OFF" test button: the glass look in Layout 3 (graphite while off, orange while the test runs), the usual chip elsewhere. */
     private fun styleAllButton() {
         if (!::allBtn.isInitialized) return
-        val glass = curLayout() == 3
+        val glass = true
         val key = "$glass:$allObjects"
         if (allBtn.tag == key) return
         allBtn.tag = key
@@ -4410,7 +4410,7 @@ class MainActivity : Activity() {
 
     /** Layout 3: the ADAS View button in the glossy style of the drive-mode buttons (graphite when off, blue when on, with a small lit dot); the other layouts keep the flat grey pill. */
     private fun styleAdasButton(b: TextView) {
-        val glass = curLayout() == 3
+        val glass = true
         val key = "$glass:$adasMode"
         if (b.tag == key) return
         b.tag = key
@@ -7731,13 +7731,14 @@ class MainActivity : Activity() {
         if (!::dashCruise.isInitialized) return
         val st = if (nowMs - s.ccAt < 2000L) s.ccSts else null
         val inGear = (s.gear ?: 4) != 1                                   // not in Park (an unknown gear counts as driving)
-        val show = signTest || (st != null && inGear)
+        val arranging = cardSel != null                                    // while objects are being arranged it is shown even when parked, so it can be found, moved and resized
+        val show = signTest || arranging || (st != null && inGear)
         val on = signTest || st == 3 || st == 4                            // engaged (4 = the driver is pressing the accelerator, cruise stays on)
         val mphW = speedMph()
         val raw = if (signTest) 100 else s.ccSet
         val shown = raw?.let { if (signTest || s.ccMph == mphW) it else if (mphW) Math.round(it * 0.621371).toInt() else Math.round(it * 1.609344).toInt() }
         if (on && shown != null) lastCcShown = shown                       // remember the set speed; it stays visible (grey) after cruise is switched off
-        val txt = if (on) (shown?.toString() ?: "--") else (shown ?: lastCcShown)?.toString() ?: ""
+        val txt = if (on) (shown?.toString() ?: "--") else (shown ?: lastCcShown)?.toString() ?: (if (arranging) "--" else "")
         val key = "$on/$txt"
         if (key != cruiseKey) { cruiseKey = key; dashCruise.on = on; dashCruise.speedText = txt; dashCruise.invalidate() }
         val target = if (show) 1f else 0f
