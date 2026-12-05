@@ -1226,6 +1226,7 @@ class MainActivity : Activity() {
             setOnCheckedChangeListener { _, on ->
                 prefs().edit().putBoolean("rhd", on).apply()
                 layoutKey = ""
+                applyGaugeSides()      // Layout 3: the gauge and the road column change places (the row is rebuilt)
                 if (::dashRoot.isInitialized && dashRoot.width > 0) {
                     val dn = resources.displayMetrics.density
                     adaptDashLayout((dashRoot.width / dn).toInt(), (dashRoot.height / dn).toInt())
@@ -3301,7 +3302,7 @@ class MainActivity : Activity() {
         } catch (e: Exception) { 1f }
         return if (fr < 0.42f) "third" else if (fr < 0.58f) "half" else if (fr < 0.85f) "twothirds" else "full"
     }
-    private fun cardKey(name: String) = "cardPos_L${curLayout()}_${cardCls()}_$name${if (adasMode) "_adas" else ""}"      // the ADAS view keeps its own positions
+    private fun cardKey(name: String) = "cardPos_L${curLayout()}_${cardCls()}_$name${if (curLayout() == 3 && prefs().getBoolean("rhd", false)) "_rhd" else ""}${if (adasMode) "_adas" else ""}"      // the ADAS view keeps its own positions
     private fun readCard(name: String): FloatArray? {
         val sv = prefs().getString(cardKey(name), null) ?: return null
         val a = sv.split(",").mapNotNull { it.toFloatOrNull() }
