@@ -15,3 +15,5 @@ Many Thanks to Gabriello Gambale (UnFiskered), MoistPope, Ben Kay, and Majd J. S
 
 GitHub - jdebardi/fisker-ocean-3d-model: A 3D model of the Fisker O...
 A 3D model of the Fisker Ocean. Contribute to jdebardi/fisker-ocean-3d-model development by creating an account on GitHub.
+
+Thank you to Cariacou for advice and support and CoastPlay!
