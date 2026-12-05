@@ -1,0 +1,17 @@
+name: Update manifests
+# rewrites latest-stable.json / latest-beta.json (release "manifest") when a release is published, promoted or removed by hand
+on:
+  release:
+    types: [published, released, edited, deleted]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  manifests:
+    if: github.event_name == 'workflow_dispatch' || !startsWith(github.event.release.tag_name, 'manifest')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/manifests.sh "$RUNNER_TEMP/mf" upload

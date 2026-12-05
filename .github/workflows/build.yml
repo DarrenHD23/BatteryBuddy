@@ -58,6 +58,7 @@ jobs:
           if git log -1 --pretty=%B | grep -q -F '[beta]'; then
             MSG=$(printf '%s' "$MSG" | sed 's/ *\[beta\]//g')
             gh release create "build-${{ github.run_number }}" "$NAME" --target "${{ github.sha }}" --title "Build ${{ github.run_number }}" --notes "$MSG" --prerelease
+            .github/scripts/manifests.sh "$RUNNER_TEMP/mf" upload || echo "manifest update failed"
           else
             gh release create "build-${{ github.run_number }}" "$NAME" --target "${{ github.sha }}" --title "Developer build ${{ github.run_number }}" --notes "$MSG" --draft
           fi

@@ -1158,6 +1158,11 @@ class MainActivity : Activity() {
             text = "Check for updates (this is build ${Updater.installedBuild(this@MainActivity)})"; isAllCaps = false
             setOnClickListener { checkForUpdate(true) }
         }, 8)
+        box.add(CheckBox(this).apply {
+            text = "Let the CoastPilot app update Battery Buddy (it downloads the update on your phone and hands it over; only files signed with this app's own key are installed, and never while the car is moving)"
+            isChecked = prefs().getBoolean("extUpdate", false)
+            setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("extUpdate", on).apply(); EventLog.add("updates from CoastPilot " + (if (on) "on" else "off")) }
+        }, 8)
         box.add(Button(this).apply {
             text = "Join the Beta"; isAllCaps = false
             setOnClickListener { showBetaGate() }
@@ -2083,7 +2088,7 @@ class MainActivity : Activity() {
 
     // ------------------------------------------------------- Layout 2 presets (up to 6)
     /** Settings that belong to the car, the install or the user's data rather than to how the screen looks: a preset leaves them alone. */
-    private val presetSkip = setOf("currentPreset", "startupPreset", "presets", "presetsL2", "presetsL1", "devToken", "betaOn", "betaUnlocked", "updDeferred", "source", "legacyCan", "canSafe", "testNoCan", "testNoReader", "testOldIds", "testCruise", "testChgB1", "testChgB2", "testTx610", "climateTx", "radioFavs", "reopenSettings", "reopenDash", "adasRestore", "adasOn", "spdAdjMph", "spdAdjKmh", "packKwh", "disclaimerOk", "disclaimerAt", "disclaimerVer", "carName", "carPaint", "carWheel", "solarDay", "solarDayMin", "solarDayMax", "lastDriveMode", "simSlider", "simSolarSlider", "presetAutoSave", "climLast", "lastElapsed", "lastElapsedWall", "lastV12", "lastV12At", "minV12", "supplyScanVer", "panicLoggedBoot", "exitLogged", "guardianVer", "logSendOk", "installId")
+    private val presetSkip = setOf("currentPreset", "startupPreset", "presets", "presetsL2", "presetsL1", "devToken", "betaOn", "betaUnlocked", "extUpdate", "updDeferred", "source", "legacyCan", "canSafe", "testNoCan", "testNoReader", "testOldIds", "testCruise", "testChgB1", "testChgB2", "testTx610", "climateTx", "radioFavs", "reopenSettings", "reopenDash", "adasRestore", "adasOn", "spdAdjMph", "spdAdjKmh", "packKwh", "disclaimerOk", "disclaimerAt", "disclaimerVer", "carName", "carPaint", "carWheel", "solarDay", "solarDayMin", "solarDayMax", "lastDriveMode", "simSlider", "simSolarSlider", "presetAutoSave", "climLast", "lastElapsed", "lastElapsedWall", "lastV12", "lastV12At", "minV12", "supplyScanVer", "panicLoggedBoot", "exitLogged", "guardianVer", "logSendOk", "installId")
 
     private fun curLayout() = prefs().getInt("layout", 1).let { if (it == 2 || it == 3) it else 1 }
     // ---- built-in presets: shipped inside the app (assets/builtin_presets.json), always listed first, never changed, deleted or overwritten
@@ -7389,6 +7394,7 @@ class MainActivity : Activity() {
         val hd = s.headingDeg ?: gpsHeadingNow()      // the car's heading, or the Pulse's GPS heading when the car sends none
         if (l2Applied || l1cApplied) {
             carView.speedKmh = (s.speedKmh ?: 0.0).toFloat(); roadView.speedKmh = carView.speedKmh
+            ExtUpdate.speedKmh = carView.speedKmh; ExtUpdate.speedAt = System.currentTimeMillis()
             // the bend of the road: the car's lane camera when it sees our lane (radius R: 45 m ahead turns the road by 45 / R rad), else the compass / GPS heading
             roadView.curveOn = prefs().getBoolean("roadCurve", true)
             roadView.hideRoad = prefs().getBoolean("hideRoad", false)

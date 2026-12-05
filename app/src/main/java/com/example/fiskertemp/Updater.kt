@@ -208,6 +208,31 @@ rm -f /data/local/tmp/bb_logcat.txt*
         return r.ok
     }
 
+    /**
+     * The install for a file handed over by another app (ExtUpdate): a plain replace install only. It never uninstalls and never accepts another
+     * signing key (that fallback is only for the app's own updater). When it is done it tells [replyPkg] "done" or "failed" with the reason.
+     */
+    fun installRootExternal(ctx: Context, apk: File, replyPkg: String, req: String, build: Int): Boolean {
+        val ok = Regex("[A-Za-z0-9._-]*")
+        val rp = if (ok.matches(replyPkg)) replyPkg else ""; val rq = if (ok.matches(req)) req else ""
+        val bc = if (rp.isEmpty()) ":" else "am broadcast --user 0 -a ${ExtUpdate.ACTION_RESULT} -p @RP --es status §S --es reason \"§W\" --es request_id \"@RQ\" --ei installed_build @BUILD"
+        val sh = """
+A=/data/local/tmp/bb_ext.apk
+cp @SRC §A && chmod 644 §A
+R=§(pm install -r §A 2>&1)
+rm -f §A
+case "§R" in
+*Success*) S=done; W="" ;;
+*) S=failed; W=§(echo "§R" | head -c 120 | tr -c 'A-Za-z0-9 _.:-' ' ') ;;
+esac
+@BC >/dev/null 2>&1
+""".trim().replace("@BC", bc).replace("§", "$").replace("@SRC", apk.absolutePath).replace("@RP", rp).replace("@RQ", rq).replace("@BUILD", build.toString())
+        val f = File(ctx.cacheDir, "bb_ext_update.sh")
+        f.writeText(sh)
+        f.setReadable(true, false)
+        return Root.exec("nohup setsid sh ${f.absolutePath} >/data/local/tmp/bb_ext_update.log 2>&1 &").ok
+    }
+
     /** Without root: Android's own installer asks the user to confirm. The old app must have been signed with the same key. */
     fun installSession(ctx: Context, apk: File) {
         val pi = ctx.packageManager.packageInstaller

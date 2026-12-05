@@ -51,6 +51,16 @@
             </intent-filter>
         </activity>
 
+        <!-- lets the CoastPilot app read the installed build and hand over an update file; off unless switched on in Settings, and the file must be signed with this app's key -->
+        <receiver
+            android:name=".ExtUpdateReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.example.fiskertemp.action.UPDATE_INFO" />
+                <action android:name="com.example.fiskertemp.action.INSTALL" />
+            </intent-filter>
+        </receiver>
+
         <!-- used only to ask Android for split screen; it reads nothing from the screen -->
         <service
             android:name=".SplitService"
