@@ -1427,6 +1427,60 @@ class MainActivity : Activity() {
             text = "Warning: turn this on in only one app at a time. If another app (for example Coastplay) also lowers the music when a door opens and has it on at the same time, the two will fight over the volume."
             textSize = 12f; setTextColor(Color.parseColor("#FFB74D"))
         }, 4)
+        box.add(TextView(this).apply { text = "CLIMATE OPTIONS"; textSize = 15f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.parseColor("#6AA8FF")) }, 30)
+        box.add(CheckBox(this).apply {
+            text = "Let the Climate screen control the car: power, temperature, fan speed, air direction, A/C, front and rear defrost, recirc, sync, auto, the heated wheel and seat heating. This SENDS commands onto the car's CAN bus (everything else in the app stays read-only). On by default; untick it to make the app read-only again. Takes effect after the app restarts"
+            isChecked = prefs().getBoolean("climateTx", true)
+            setOnCheckedChangeListener { _, on ->
+                prefs().edit().putBoolean("climateTx", on).apply()
+                toast("Takes effect the next time the app starts")
+            }
+        }, 4)
+        box.add(TextView(this).apply { text = "Climate screen buttons"; textSize = 14f; setTextColor(Color.parseColor("#B8C2D0")) }, 16)
+        run {
+            val curB = prefs().getInt("climBtn", 0)
+            val rb0 = RadioButton(this).apply { text = "Icons and text"; id = View.generateViewId(); isChecked = curB == 0 }
+            val rb1 = RadioButton(this).apply { text = "Icons only (drawn larger to fill each button)"; id = View.generateViewId(); isChecked = curB == 1 }
+            val rb2 = RadioButton(this).apply { text = "Text only (larger text, no icons)"; id = View.generateViewId(); isChecked = curB == 2 }
+            val rg = RadioGroup(this).apply { orientation = RadioGroup.VERTICAL; addView(rb0); addView(rb1); addView(rb2) }
+            rg.setOnCheckedChangeListener { _, checkedId ->
+                val v = when (checkedId) { rb1.id -> 1; rb2.id -> 2; else -> 0 }
+                prefs().edit().putInt("climBtn", v).apply()
+                if (::climateView.isInitialized) { climateView.btnMode = v; climateView.invalidate() }
+            }
+            box.add(rg, 6)
+        }
+        val restoreBtn = Button(this).apply { isAllCaps = false }
+        fun restoreLabel() = "Restore after: ${prefs().getInt("climRestoreMin", 0)} min ${prefs().getInt("climRestoreSec", 30)} s  (tap to change)"
+        restoreBtn.text = restoreLabel()
+        restoreBtn.setOnClickListener { showRestoreTime { restoreBtn.text = restoreLabel() } }
+        box.add(CheckBox(this).apply {
+            text = "Restore the previous climate settings after the app starts: puts the climate system back as it was the last time the app was used (power, temperatures, fan, air direction, A/C, recirc, sync, auto, heated wheel, seats, front and rear defrost), once the time below has passed. Needs the climate control option above."
+            isChecked = prefs().getBoolean("climRestoreOn", false)
+            setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("climRestoreOn", on).apply(); toast("Takes effect the next time the app starts") }
+        }, 4)
+        box.add(restoreBtn, 8)
+        box.add(CheckBox(this).apply {
+            text = "Show the climate screen under the cards"; isChecked = prefs().getBoolean("l2Climate", true)
+            setOnCheckedChangeListener { _, on ->
+                prefs().edit().putBoolean("l2Climate", on).apply()
+                relayoutDash(); refreshLowerLabels(); paintLowerTabs()
+            }
+        }, 4)
+        box.add(CheckBox(this).apply {
+            text = "3D car in the Climate screen (turn off to use the original drawn car)"; isChecked = prefs().getBoolean("l2ClimateCar3d", true)
+            setOnCheckedChangeListener { _, on ->
+                prefs().edit().putBoolean("l2ClimateCar3d", on).apply()
+                if (::climateView.isInitialized) { climateView.car3d = on; climateView.invalidate() }
+            }
+        }, 4)
+        box.add(CheckBox(this).apply {
+            text = "Climate screen: hide the heated seat buttons outside the car (use the seats in the car drawing instead)"; isChecked = prefs().getBoolean("hideSeatIcons", false)
+            setOnCheckedChangeListener { _, on ->
+                prefs().edit().putBoolean("hideSeatIcons", on).apply()
+                if (::climateView.isInitialized) climateView.hideSeatIcons = on
+            }
+        }, 4)
         box.add(TextView(this).apply { text = "ADAS OPTIONS"; textSize = 15f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.parseColor("#6AA8FF")) }, 30)
         box.add(CheckBox(this).apply {
             text = "Road bends with the curves of the road (off: the road always stays straight, from neither the camera nor the GPS / compass)"; isChecked = prefs().getBoolean("roadCurve", true)
@@ -1547,13 +1601,6 @@ class MainActivity : Activity() {
         box.add(TextView(this).apply { text = "LAYOUT 2 OPTIONS"; textSize = 15f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.parseColor("#6AA8FF")) }, 30)
         box.add(TextView(this).apply { text = "Used only while Layout 2 is selected."; textSize = 12f; setTextColor(Color.parseColor("#B8C2D0")) }, 2)
         box.add(CheckBox(this).apply {
-            text = "Show the climate screen under the cards"; isChecked = prefs().getBoolean("l2Climate", true)
-            setOnCheckedChangeListener { _, on ->
-                prefs().edit().putBoolean("l2Climate", on).apply()
-                relayoutDash(); refreshLowerLabels(); paintLowerTabs()
-            }
-        }, 4)
-        box.add(CheckBox(this).apply {
             text = "Show blind-spot, door-open and parking-sensor warnings on the car"; isChecked = prefs().getBoolean("l2Alerts", true)
             setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("l2Alerts", on).apply() }
         }, 4)
@@ -1591,20 +1638,6 @@ class MainActivity : Activity() {
         box.add(CheckBox(this).apply {
             text = "Hide the \"Brake light on\" message"; isChecked = prefs().getBoolean("hideBrakeNote", false)
             setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("hideBrakeNote", on).apply() }
-        }, 4)
-        box.add(CheckBox(this).apply {
-            text = "3D car in the Climate screen (turn off to use the original drawn car)"; isChecked = prefs().getBoolean("l2ClimateCar3d", true)
-            setOnCheckedChangeListener { _, on ->
-                prefs().edit().putBoolean("l2ClimateCar3d", on).apply()
-                if (::climateView.isInitialized) { climateView.car3d = on; climateView.invalidate() }
-            }
-        }, 4)
-        box.add(CheckBox(this).apply {
-            text = "Climate screen: hide the heated seat buttons outside the car (use the seats in the car drawing instead)"; isChecked = prefs().getBoolean("hideSeatIcons", false)
-            setOnCheckedChangeListener { _, on ->
-                prefs().edit().putBoolean("hideSeatIcons", on).apply()
-                if (::climateView.isInitialized) climateView.hideSeatIcons = on
-            }
         }, 4)
         box.add(TextView(this).apply { text = "LAYOUT 3 OPTIONS"; textSize = 15f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.parseColor("#6AA8FF")) }, 30)
         box.add(TextView(this).apply { text = "Used only while Layout 3 is selected. Layout 3 has one combined gauge, so the gauge arcs, speed-side and battery-bar options in Dashboard do not apply to it."; textSize = 12f; setTextColor(Color.parseColor("#B8C2D0")) }, 2)
@@ -1815,38 +1848,6 @@ class MainActivity : Activity() {
             text = "Test root access"; isAllCaps = false
             setOnClickListener { Thread { val r = rootCheck(); ui.post { toast(r ?: "Root access is working (${Root.describe()})") } }.start() }
         }, 8)
-        box.add(CheckBox(this).apply {
-            text = "Let the Climate screen control the car: power, temperature, fan speed, air direction, A/C, front and rear defrost, recirc, sync, auto, the heated wheel and seat heating. This SENDS commands onto the car's CAN bus (everything else in the app stays read-only). On by default; untick it to make the app read-only again. Takes effect after the app restarts"
-            isChecked = prefs().getBoolean("climateTx", true)
-            setOnCheckedChangeListener { _, on ->
-                prefs().edit().putBoolean("climateTx", on).apply()
-                toast("Takes effect the next time the app starts")
-            }
-        }, 4)
-        box.add(TextView(this).apply { text = "Climate screen buttons"; textSize = 14f; setTextColor(Color.parseColor("#B8C2D0")) }, 16)
-        run {
-            val curB = prefs().getInt("climBtn", 0)
-            val rb0 = RadioButton(this).apply { text = "Icons and text"; id = View.generateViewId(); isChecked = curB == 0 }
-            val rb1 = RadioButton(this).apply { text = "Icons only (drawn larger to fill each button)"; id = View.generateViewId(); isChecked = curB == 1 }
-            val rb2 = RadioButton(this).apply { text = "Text only (larger text, no icons)"; id = View.generateViewId(); isChecked = curB == 2 }
-            val rg = RadioGroup(this).apply { orientation = RadioGroup.VERTICAL; addView(rb0); addView(rb1); addView(rb2) }
-            rg.setOnCheckedChangeListener { _, checkedId ->
-                val v = when (checkedId) { rb1.id -> 1; rb2.id -> 2; else -> 0 }
-                prefs().edit().putInt("climBtn", v).apply()
-                if (::climateView.isInitialized) { climateView.btnMode = v; climateView.invalidate() }
-            }
-            box.add(rg, 6)
-        }
-        val restoreBtn = Button(this).apply { isAllCaps = false }
-        fun restoreLabel() = "Restore after: ${prefs().getInt("climRestoreMin", 0)} min ${prefs().getInt("climRestoreSec", 30)} s  (tap to change)"
-        restoreBtn.text = restoreLabel()
-        restoreBtn.setOnClickListener { showRestoreTime { restoreBtn.text = restoreLabel() } }
-        box.add(CheckBox(this).apply {
-            text = "Restore the previous climate settings after the app starts: puts the climate system back as it was the last time the app was used (power, temperatures, fan, air direction, A/C, recirc, sync, auto, heated wheel, seats, front and rear defrost), once the time below has passed. Needs the climate control option above."
-            isChecked = prefs().getBoolean("climRestoreOn", false)
-            setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("climRestoreOn", on).apply(); toast("Takes effect the next time the app starts") }
-        }, 4)
-        box.add(restoreBtn, 8)
         box.add(TextView(this).apply {
             text = "This project uses software from Haibin Wen and SUNNYPILOT LLC and is licensed under a custom license requiring permission for use."
             textSize = 11f; setTextColor(Color.parseColor("#8E99A8"))
