@@ -3336,6 +3336,21 @@ class MainActivity : Activity() {
         var needRelayout = false
         for ((name, v) in movableCards()) {
             var st = readCard(name)
+            // the media cards and the Climate screen are pulled fully back on screen (a card half over the edge can be lost)
+            if (st != null && (v === mediaCard || v === mediaPopup || v === climateView) && v.width > 0) {
+                val par = v.parent as? View
+                if (par != null && par.width > 0 && par.height > 0) {
+                    val sc = if (st.size == 5) 1f else st[2]
+                    val w = v.width * sc; val h = v.height * sc
+                    val l = v.left + st[0] * d; val t = v.top + st[1] * d
+                    val nl = if (w >= par.width) 0f else l.coerceIn(0f, par.width - w)
+                    val nt = if (h >= par.height) 0f else t.coerceIn(0f, par.height - h)
+                    if (Math.abs(nl - l) > 1f || Math.abs(nt - t) > 1f) {
+                        st = st.copyOf(); st[0] = st[0] + (nl - l) / d; st[1] = st[1] + (nt - t) / d
+                        prefs().edit().putString(cardKey(name), st.joinToString(",")).apply()
+                    }
+                }
+            }
             // a saved position that would leave the card off the screen (an old one from another layout or size) is dropped, so the card is never lost
             if (st != null && !autoPlaced(v) && v.width > 0) {
                 val par = v.parent as? View
@@ -3577,7 +3592,8 @@ class MainActivity : Activity() {
                     3 -> {
                         val v = cardView ?: return true
                         val root = RectF(); cardScreenBox(dashRoot, root); root.set(root.left, root.top, root.left + dashRoot.width, root.top + dashRoot.height)
-                        val keepX = Math.min(dp(48).toFloat(), cardBox0.width() * 0.5f); val keepY = Math.min(dp(48).toFloat(), cardBox0.height() * 0.5f)
+                        val whole = v === mediaCard || v === mediaPopup || v === climateView      // these stay completely on screen
+                        val keepX = if (whole) cardBox0.width() else Math.min(dp(48).toFloat(), cardBox0.width() * 0.5f); val keepY = if (whole) cardBox0.height() else Math.min(dp(48).toFloat(), cardBox0.height() * 0.5f)
                         val sx = ((x - magSx) / z).coerceIn(root.left + keepX - cardBox0.right, root.right - keepX - cardBox0.left)
                         val sy = ((y - magSy) / z).coerceIn(root.top + keepY - cardBox0.bottom, root.bottom - keepY - cardBox0.top)
                         v.translationX = cardStartTx + sx; v.translationY = cardStartTy + sy
