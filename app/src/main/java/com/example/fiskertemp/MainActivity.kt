@@ -3056,6 +3056,7 @@ class MainActivity : Activity() {
     // ADAS view: the ADAS View button at the top (full screen only) hides the trip info / battery bar (Layout 1) or the battery bar and shortcuts (Layout 2) and enlarges the car and road
     private var adasMode = false
     private var adasDy = 0f
+    private var adasDx = 0f        // Layout 3, ADAS view with the gauges hidden: how far the car moves sideways to sit in the middle of the screen
     private var adasRestoreTries = 0
     private var adasHideWas = false
     private var adasLowOn = false; private var adasZoneTop = 0f        // ADAS view with the car moved down under the media player (option), and the top of that space
@@ -4543,7 +4544,8 @@ class MainActivity : Activity() {
         if (!adasMode || adasAnim?.isRunning == true || !::carView.isInitialized || carView.width <= 0) return
         val fit = adasFit()
         val k0 = carView.scaleX; val dy0 = adasDy
-        if (Math.abs(fit[0] - k0) < 0.02f && Math.abs(fit[1] - dy0) < dp(2)) return
+        val dx0 = adasDx
+        if (Math.abs(fit[0] - k0) < 0.02f && Math.abs(fit[1] - dy0) < dp(2) && Math.abs(fit[2] - dx0) < dp(2)) return
         adasAnim = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
             duration = 320
             interpolator = android.view.animation.DecelerateInterpolator()
@@ -4551,7 +4553,7 @@ class MainActivity : Activity() {
                 val t = it.animatedValue as Float
                 val k = k0 + (fit[0] - k0) * t
                 carView.scaleX = k; carView.scaleY = k
-                adasDy = dy0 + (fit[1] - dy0) * t
+                adasDy = dy0 + (fit[1] - dy0) * t; adasDx = dx0 + (fit[2] - dx0) * t
                 placeL1Overlays(dashRoot); syncCar3d(dashRoot)
                 if (::roadView.isInitialized) roadView.invalidate()
                 if (::objView.isInitialized) objView.invalidate()
@@ -4622,7 +4624,14 @@ class MainActivity : Activity() {
             }
             adasLowOn = low; adasZoneTop = zoneTop
             if (::roadView.isInitialized && roadView.clipTop != zoneTop) { roadView.clipTop = zoneTop; roadView.invalidate(); if (::objView.isInitialized) objView.invalidate() }
-        return floatArrayOf(kTo, dyTo)
+        // Layout 3: the road column sits beside the gauge, so with the gauges hidden the car is moved to the middle of the screen (either hand of drive)
+        var dxTo = 0f
+        if (curLayout() == 3 && prefs().getBoolean("adasHideGauges", false) && ::dashRoot.isInitialized && dashRoot.width > 0 && carView.width > 0) {
+            val ra2 = IntArray(2); val pa2 = IntArray(2)
+            dashRoot.getLocationInWindow(ra2); (carView.parent as View).getLocationInWindow(pa2)
+            dxTo = (ra2[0] + dashRoot.width / 2f) - (pa2[0] + carView.left + carView.width / 2f)
+        }
+        return floatArrayOf(kTo, dyTo, dxTo)
     }
 
     /**
@@ -4641,18 +4650,18 @@ class MainActivity : Activity() {
         val views = ArrayList<View>()
         if (l2) { views.addAll(listOf<View>(chargeBar, lowerBox, flyBtn, climateBtn, mediaBtn)); if (l2Mid.childCount > 1) views.add(l2Mid.getChildAt(1)) } else views.addAll(listOf<View>(tripPanel, tripSpacer, chargeBar))
         if (::dashHeading.isInitialized) views.add(dashHeading)
-        var kTo = 1f; var dyTo = 0f
+        var kTo = 1f; var dyTo = 0f; var dxTo = 0f
         if (on) {
-            val fit = adasFit(); kTo = fit[0]; dyTo = fit[1]
+            val fit = adasFit(); kTo = fit[0]; dyTo = fit[1]; dxTo = fit[2]
             carView.pivotX = carView.width / 2f; carView.pivotY = 0f
             if (adasHidden.isEmpty()) adasHidden.addAll(views)
         }
-        val k0 = carView.scaleX; val dy0 = adasDy
+        val k0 = carView.scaleX; val dy0 = adasDy; val dx0 = adasDx
         adasAnim?.cancel()
         fun apply(t: Float) {
             val k = k0 + (kTo - k0) * t
             carView.scaleX = k; carView.scaleY = k
-            adasDy = dy0 + (dyTo - dy0) * t
+            adasDy = dy0 + (dyTo - dy0) * t; adasDx = dx0 + (dxTo - dx0) * t
             for (v in adasHidden) { v.alpha = if (on) 1f - t else t }
             placeL1Overlays(dashRoot); syncCar3d(dashRoot)
             if (::roadView.isInitialized) roadView.invalidate()
@@ -4661,7 +4670,7 @@ class MainActivity : Activity() {
         for (v in adasHidden) v.isEnabled = !on
         if (::roadView.isInitialized) { roadView.adasOn = on; roadView.invalidate() }
         fun finish() {
-            if (!on) { for (v in adasHidden) { v.alpha = 1f; v.isEnabled = true }; adasHidden.clear(); carView.scaleX = 1f; carView.scaleY = 1f; adasDy = 0f; adasLowOn = false; adasZoneTop = 0f; if (::roadView.isInitialized) { roadView.clipTop = 0f; roadView.invalidate() }; placeL1Overlays(dashRoot); syncCar3d(dashRoot) }
+            if (!on) { for (v in adasHidden) { v.alpha = 1f; v.isEnabled = true }; adasHidden.clear(); carView.scaleX = 1f; carView.scaleY = 1f; adasDy = 0f; adasDx = 0f; adasLowOn = false; adasZoneTop = 0f; if (::roadView.isInitialized) { roadView.clipTop = 0f; roadView.invalidate() }; placeL1Overlays(dashRoot); syncCar3d(dashRoot) }
         }
         if (!animate) { apply(1f); finish(); return }
         adasAnim = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
@@ -4682,6 +4691,7 @@ class MainActivity : Activity() {
     private fun placeL1Overlays(root: FrameLayout) {
         if (!(l1cApplied || l2Applied) || !::dashSlot.isInitialized || !::carView.isInitialized || !::dashSpeedGauge.isInitialized) return
         placeAdasBar(root)
+        carView.translationX = adasDx
         carView.translationY = (if (l1cApplied || l2Applied) dp(14).toFloat() else 0f) + adasDy        // Layouts 1 and 2: the car sits 14 dp lower (and lower still in the ADAS view)
         if (curLayout() == 3 && tripPanel.parent === root && dashMid.width > 0 && tripSpacer.parent === dashMid) {
             // Layout 3: the trip card's own place is under the car, in the room the spacer keeps (worked out from the layout, so it stays put when the road column is moved)
