@@ -5393,7 +5393,12 @@ class MainActivity : Activity() {
         f.addView(mediaCard, FrameLayout.LayoutParams(-1, dp(132), Gravity.BOTTOM).apply { setMargins(dp(8), 0, dp(8), dp(200)) })
         f.addOnLayoutChangeListener { v, _, top, _, bottom, _, _, _, _ ->
             adaptDashLayout((v.width / resources.displayMetrics.density).toInt(), ((bottom - top) / resources.displayMetrics.density).toInt())
-            if (::mediaPopup.isInitialized && mediaPopup.visibility == View.VISIBLE) v.post { placeMediaPopup() }   // the screen size changed while the card is up
+            if (::mediaPopup.isInitialized && mediaPopup.visibility == View.VISIBLE) {
+                // the full media card and the small pop-up are never both up
+                if (mediaCard.visibility == View.VISIBLE || fullOrderNow) { ui.removeCallbacks(hideMediaPopup); mediaPopup.visibility = View.GONE }
+                else v.post { placeMediaPopup() }   // the screen size changed while the card is up
+            }
+            ui.removeCallbacks(popupReconcile); ui.postDelayed(popupReconcile, 600)
         }
         // top right: the compass heading beside the drive-mode badge
         dashTop = LinearLayout(this).apply {
@@ -5875,6 +5880,9 @@ class MainActivity : Activity() {
         load { Radio.top() }
     }
 
+    private val popupReconcile = Runnable {
+        try { if (::mediaPopup.isInitialized && mediaPopup.visibility == View.VISIBLE && (mediaCard.visibility == View.VISIBLE || fullOrderNow)) { ui.removeCallbacks(hideMediaPopup); mediaPopup.visibility = View.GONE } } catch (e: Exception) {}
+    }
     private val hideMediaPopup = Runnable { if (::mediaPopup.isInitialized) mediaPopup.visibility = View.GONE }
 
     /**
@@ -6301,7 +6309,7 @@ class MainActivity : Activity() {
             // leaving full screen for split screen: the Climate panel closes, and the media card stays up as the floating card
             climateView.visibility = View.GONE
             if (!l2 && prefs().getBoolean("fullMedia", true)) ui.post {
-                if (dashShown && !fullOrderNow) {
+                if (dashShown && !fullOrderNow && mediaCard.visibility != View.VISIBLE) {
                     ensureMediaWatcher(); mediaWatcher?.start()
                     placeMediaPopup()
                     mediaPopup.bringToFront(); mediaPopup.visibility = View.VISIBLE
