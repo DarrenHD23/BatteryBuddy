@@ -5220,7 +5220,7 @@ class MainActivity : Activity() {
             l2MediaTap()
         }
         l2LoadBtn = flyChip("Load Preset") { showLoadPreset() }
-        l2SaveBtn = flyChip("Save Preset") { showSavePreset() }
+        l2SaveBtn = flyChip("Presets") { showPresetsMenu() }       // the same Presets menu as the other layouts: Load, Save, Share a Preset, Load presets from a file
         NavState.onChange = { for (ps in pageSets) ps.nav.refresh() }
         Thread { rootRun("cmd notification allow_listener " + NavListener.component(this)) }.start()
         leftPager = PagerCardView(this)
@@ -6383,7 +6383,7 @@ class MainActivity : Activity() {
                 if (rhd) setMargins(edgeOff, 0, 0, dp(16)) else setMargins(0, 0, dp(8), dp(16))
             }
         }
-        val barKids = (if (l2) listOf(l2ClimBtn, l2MediaBtn, resBtn) + (if (rhd) listOf(l2SaveBtn, l2LoadBtn) else listOf(l2LoadBtn, l2SaveBtn)) else emptyList()) + (if (!l2) listOf(presetsBtn, settingsBtn, dashBtn, exitBtn) else if (showSkinBtn()) listOf(skinBtn, settingsBtn, dashBtn, exitBtn) else listOf(settingsBtn, dashBtn, exitBtn))
+        val barKids = (if (l2) listOf(l2ClimBtn, l2MediaBtn, resBtn) + listOf(l2SaveBtn) else emptyList()) + (if (!l2) listOf(presetsBtn, settingsBtn, dashBtn, exitBtn) else if (showSkinBtn()) listOf(skinBtn, settingsBtn, dashBtn, exitBtn) else listOf(settingsBtn, dashBtn, exitBtn))
         btnBar.removeAllViews()
         if (l2) {
             btnBar.orientation = LinearLayout.VERTICAL
