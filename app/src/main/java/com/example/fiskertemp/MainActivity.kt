@@ -823,8 +823,8 @@ class MainActivity : Activity() {
             onSwipeDown = { animate().translationY(dragBase + height.toFloat()).setDuration(200).withEndAction { onClose?.invoke(); translationY = dragBase }.start() }
             onMax = { climateMaximize(true) }; onRestore = { climateMaximize(false) }
             onPower = { turnOn ->
-                val msg = pulse?.sendClimatePower(turnOn) ?: "CAN reader is not running"
-                toast(msg)
+                if (simOn) simApply { it.copy(climFan = if (turnOn) simLastFan else 0) }
+                else { val msg = pulse?.sendClimatePower(turnOn) ?: "CAN reader is not running"; toast(msg) }
             }
             onTempTap = { toast("This control is off: tick the test box in Settings and restart") }
             onTemp = { driver, dir ->
@@ -834,28 +834,34 @@ class MainActivity : Activity() {
                 val base = if (now - tempPendingAt < 2500 && tempPending != null) tempPending!! else (if (driver) sn.climDrvT else sn.climPassT ?: cur) ?: 22.0
                 val target = (Math.round(base * 2) / 2.0 + dir * 0.5).coerceIn(18.0, 32.0)
                 tempPending = target; tempPendingAt = now
-                val msg = pulse?.sendTemp(driver, target, sn.climSync) ?: "CAN reader is not running"
-                toast(msg)
+                if (simOn) { simApply { o -> if (driver || o.climSync) o.copy(climDrvT = target, climPassT = if (o.climSync) target else o.climPassT) else o.copy(climPassT = target) } }
+                else { val msg = pulse?.sendTemp(driver, target, sn.climSync) ?: "CAN reader is not running"; toast(msg) }
             }
             onButton = { kind ->
-                val msg = pulse?.sendButton(kind) ?: "CAN reader is not running"
-                toast(msg)
+                if (simOn) simApply { o -> when (kind) {
+                    0 -> o.copy(climAc = !o.climAc)
+                    1 -> o.copy(climMaxDefrost = !o.climMaxDefrost)
+                    2 -> o.copy(climOuterAir = !o.climOuterAir)
+                    3 -> o.copy(climSync = !o.climSync)
+                    4 -> o.copy(climAuto = !o.climAuto)
+                    else -> o } }
+                else { val msg = pulse?.sendButton(kind) ?: "CAN reader is not running"; toast(msg) }
             }
             onMode = { mode ->
-                val msg = pulse?.sendAirMode(mode) ?: "CAN reader is not running"
-                toast(msg)
+                if (simOn) simApply { it.copy(climDrvMode = mode, climPassMode = if (it.climSync) mode.coerceAtMost(4) else it.climPassMode) }
+                else { val msg = pulse?.sendAirMode(mode) ?: "CAN reader is not running"; toast(msg) }
             }
             onRearDefrost = { on ->
-                val msg = pulse?.sendRearDefrost(on) ?: "CAN reader is not running"
-                if (!msg.contains(" on IBUS")) toast(msg)
+                if (simOn) simApply { it.copy(rearDefrost = on) }
+                else { val msg = pulse?.sendRearDefrost(on) ?: "CAN reader is not running"; if (!msg.contains(" on IBUS")) toast(msg) }
             }
             onWheel = {
-                val msg = pulse?.sendWheelHeat() ?: "CAN reader is not running"
-                toast(msg)
+                if (simOn) simApply { it.copy(wheelHeat = it.wheelHeat != true) }
+                else { val msg = pulse?.sendWheelHeat() ?: "CAN reader is not running"; toast(msg) }
             }
             onSeat = { who, lvl ->
-                val msg = pulse?.sendSeatHeat(who, lvl) ?: "CAN reader is not running"
-                toast(msg)
+                if (simOn) simApply { when (who) { 0 -> it.copy(seatDrv = lvl); 1 -> it.copy(seatPass = lvl); 2 -> it.copy(seatRL = lvl); else -> it.copy(seatRR = lvl) } }
+                else { val msg = pulse?.sendSeatHeat(who, lvl) ?: "CAN reader is not running"; toast(msg) }
             }
             hideSeatIcons = prefs().getBoolean("hideSeatIcons", false)
             minimal = prefs().getBoolean("climMinimal", false)
@@ -866,8 +872,8 @@ class MainActivity : Activity() {
             paintIdx = prefs().getInt("carPaint", 3)
             onPaint = { i -> setCarPaint(i) }
             onFan = { level ->
-                val msg = pulse?.sendFan(level) ?: "CAN reader is not running"
-                if (!msg.contains(" on IBUS")) toast(msg)       // only a failure is worth a message
+                if (simOn) { simLastFan = level; simApply { it.copy(climFan = level) } }
+                else { val msg = pulse?.sendFan(level) ?: "CAN reader is not running"; if (!msg.contains(" on IBUS")) toast(msg) }       // only a failure is worth a message
             }
         }
         edgeBox.addView(climateView, FrameLayout.LayoutParams(-1, -1))
@@ -2831,7 +2837,7 @@ class MainActivity : Activity() {
         if (s.ready != null) lastReadySeen = s.ready
         p.flipPower = prefs().getBoolean("flipPower", false)
         if (s.avgTempC != lastTempC) { lastTempC = s.avgTempC; showTemp(s.avgTempC, useFahrenheit) }
-        if (::climateView.isInitialized && climateView.visibility == View.VISIBLE) { climateView.fahrenheit = useFahrenheit; climateView.snap = s }
+        if (::climateView.isInitialized && climateView.visibility == View.VISIBLE) { climateView.fahrenheit = useFahrenheit; climateView.snap = if (simOn) simSnap else s }
         // the dashboard covers the status text, heat-pump lines and statistics below: skip building them while it is on screen
         // (they are refreshed within half a second of leaving the dashboard)
         if (dashShown && ::dashRoot.isInitialized && dashRoot.isShown) return
@@ -2877,6 +2883,20 @@ class MainActivity : Activity() {
     private var lightSeenAt = 0L
     private var lightShown = false
     private lateinit var testBtn: TextView
+    // "Test climate functions" (Developer options): the Climate screen runs on a made-up climate system, so every button can be tried on an emulator. Not for the car.
+    private val simOn: Boolean get() = prefs().getBoolean("simClimate", false)
+    private var simLastFan = 3
+    private var simSnap = simStart()
+    private fun simStart() = CanSnapshot(
+        climSeen = true, climAc = true, climOuterAir = true, climFan = 3, climDrvT = 22.5, climPassT = 22.0, climDrvMode = 2, climPassMode = 2,
+        climAdvice = 3, cabinC = 21.0, outsideC = 4.0, rearDefrost = false, wheelHeat = false, seatDrv = 0, seatPass = 0, seatRL = 0, seatRR = 0)
+    private fun simApply(change: (CanSnapshot) -> CanSnapshot) {
+        var n = change(simSnap)
+        val t = n.climDrvT
+        n = n.copy(climAdvice = if (t == null || n.cabinC == null || n.climFan == 0) 0 else if (t > n.cabinC!! + 0.4) 3 else if (t < n.cabinC!! - 0.4) 2 else 0)      // the car asks for hot air when the set temperature is above the cabin, cold when below
+        simSnap = n
+        if (::climateView.isInitialized) { climateView.snap = n; climateView.invalidate() }
+    }
     private val SHOW_TEST_BUTTON = false
     // the "All Objects ON/OFF" test button (Developer options): shows everything that can possibly be displayed, with made-up readings, so the layouts can be checked parked
     private lateinit var allBtn: TextView
@@ -4367,6 +4387,15 @@ class MainActivity : Activity() {
             text = "Charging test window: always show it"; isChecked = prefs().getBoolean("chgAlways", false)
             setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("chgAlways", on).apply(); chgClosed = false }
         }, 0)
+        devBox.add(CheckBox(this).apply {
+            text = "Test climate functions: the Climate screen uses a made-up climate system, so every button (power, temperatures, fan, air direction, A/C, defrost, seats, wheel...) can be tried on an emulator. NOT for the car"; isChecked = prefs().getBoolean("simClimate", false)
+            setOnCheckedChangeListener { _, on ->
+                prefs().edit().putBoolean("simClimate", on).apply()
+                if (on) simSnap = simStart()
+                if (::climateView.isInitialized) { climateView.snap = if (on) simSnap else canSnap; climateView.invalidate() }
+                EventLog.add("test climate functions " + (if (on) "ON" else "OFF"))
+            }
+        }, 8)
         fun ink(v: View) {
             if (v is android.widget.CompoundButton) { v.background = null; v.setTextColor(Color.WHITE) }
             if (v is ViewGroup) for (k in 0 until v.childCount) ink(v.getChildAt(k))
@@ -6133,7 +6162,7 @@ class MainActivity : Activity() {
 
     /** Show the Climate screen (from its button, or automatically when the window becomes full screen). */
     private fun openClimate() {
-                climateView.snap = canSnap; climateView.fahrenheit = useFahrenheit
+                climateView.snap = if (simOn) simSnap else canSnap; climateView.fahrenheit = useFahrenheit
                 applyClimateColors()
                 climateView.fanControl = prefs().getBoolean("climateTx", true)
                 val wasShown = climateView.visibility == View.VISIBLE
