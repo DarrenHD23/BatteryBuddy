@@ -12128,8 +12128,8 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         if (glyph != "defrost") return
         val b = mgBmp(glyph) ?: return
         val gh = b.height * minOf(bw / b.width, bh / b.height)
-        val sz = (r.height() / d * 0.105f).coerceIn(6f, 10f)
-        fitText("MAX", r.centerX(), cy + gh / 2f + dp(sz * 0.62f), sz, fg, true, r.width() * 0.7f)
+        val sz = (r.height() / d * 0.135f).coerceIn(8f, 13f)
+        fitText("MAX", r.centerX(), cy + gh / 2f + dp(sz * 0.55f), sz, fg, true, r.width() * 0.8f)
     }
 
     private fun mgCell(r: RectF, glyph: String, label: String, state: Int, labelLine: Float, tint: Int = 0, layered: Boolean = false) {
