@@ -12147,7 +12147,7 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
             // top left: close (not on the automatic panel)
             val lead = splitMin || noX
             val mir = lead && rhd
-            if (!inlinePanel && !sheet && !noX) {
+            if ((!inlinePanel || minimal) && !sheet && !noX) {      // (the Minimal screen keeps its close button even as the Layout 2 automatic panel in full screen)
                 if (mir) closeSmall.set(w - m - bsz, cyh - bsz / 2f, w - m, cyh + bsz / 2f) else closeSmall.set(m, cyh - bsz / 2f, m + bsz, cyh + bsz / 2f)
                 p.style = Paint.Style.FILL; p.color = Color.argb(40, 255, 255, 255); canvas.drawCircle(closeSmall.centerX(), closeSmall.centerY(), bsz / 2f, p)
                 stroke(Color.argb(100, 255, 255, 255), 1.2f); canvas.drawCircle(closeSmall.centerX(), closeSmall.centerY(), bsz / 2f, p)
