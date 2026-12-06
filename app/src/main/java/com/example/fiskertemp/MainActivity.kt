@@ -771,7 +771,7 @@ class MainActivity : Activity() {
         // going between full screen and a split window: once the dashboard has its new size, the Minimal Climate screen is sized again for it
         dashRoot.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or2, ob ->
             if ((r - l != or2 - ol || b - t != ob - ot) && ::climateView.isInitialized && climateView.minimal && climateView.visibility == View.VISIBLE)
-                edgeBox.post { if (climateView.visibility == View.VISIBLE) placeClimate() }
+                { edgeBox.post { if (climateView.visibility == View.VISIBLE) placeClimate() }; edgeBox.postDelayed({ if (climateView.visibility == View.VISIBLE && climateView.minimal) placeClimate() }, 350) }
         }
         dashBtn = Button(this).apply {
             minHeight = 0; minimumHeight = 0; minWidth = 0; minimumWidth = 0; text = "Show Dashboard"; isAllCaps = false; setTextColor(Color.WHITE); textSize = 12f
@@ -3462,7 +3462,7 @@ class MainActivity : Activity() {
             if (!(autoPlaced(v) && st == null)) { v.pivotX = 0f; v.pivotY = 0f }
             if (v === climateView) {
                 if (st != null && climateView.sheet) placeClimate()                          // moved or resized by hand: it is an ordinary card from now on
-                else if (st == null && !climateView.sheet && climateView.minimal && !isFullWindow()) placeClimate()      // put back to the default place: a sheet again
+                else if (st == null && !climateView.sheet && climateView.minimal && isSplitWin()) placeClimate()      // put back to the default place: a sheet again
                 val lp = v.layoutParams as? FrameLayout.LayoutParams
                 if (st != null && st.size == 5 && lp != null) {
                     val w = (st[3] * d).toInt(); val h = (st[4] * d).toInt()
@@ -4544,6 +4544,10 @@ class MainActivity : Activity() {
     }
 
     /** True when our window is the full screen (not a half or third split). The ADAS view is only offered then. */
+    /** A split-screen window (under 80% of the screen height); the same test the Minimal Climate sheet uses. */
+    private fun isSplitWin(): Boolean = try {
+        android.os.Build.VERSION.SDK_INT >= 30 && windowManager.currentWindowMetrics.bounds.height() < windowManager.maximumWindowMetrics.bounds.height() * 0.8
+    } catch (e: Exception) { false }
     private fun isFullWindow(): Boolean = try {
         // the ADAS view is offered in the full screen and in the split windows down to a third of the height
         if (android.os.Build.VERSION.SDK_INT >= 30) windowManager.currentWindowMetrics.bounds.height() >= windowManager.maximumWindowMetrics.bounds.height() * 0.28 else true
@@ -6769,7 +6773,7 @@ class MainActivity : Activity() {
                 mediaCard.rhd = prefs().getBoolean("rhd", false)
                 mediaCard.visibility = View.VISIBLE; mediaCard.bringToFront(); mediaCard.requestLayout()
             }
-            if (inline && !(climateView.minimal && !isFullWindow())) edgeBox.post { if (dashShown && l2Applied) { if (climateView.visibility == View.VISIBLE) placeClimate() else if (!l2ClimHidden && !l2ClimClosed) openClimate() } }
+            if (inline && !(climateView.minimal && isSplitWin())) edgeBox.post { if (dashShown && l2Applied) { if (climateView.visibility == View.VISIBLE) placeClimate() else if (!l2ClimHidden && !l2ClimClosed) openClimate() } }
             else if (wasL2Clim) { climateView.visibility = View.GONE }   // no longer room for it under the cards
             wasL2Clim = inline
             ui.removeCallbacks(mediaReconcile); ui.postDelayed(mediaReconcile, 500)
