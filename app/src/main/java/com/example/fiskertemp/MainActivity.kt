@@ -2953,6 +2953,13 @@ class MainActivity : Activity() {
                 if (duckSettled < 0) duckSettled = now2
                 else if (Math.abs(now2 - duckSettled) > 1) { duckFrom = -1; duckManual = true; duckSettled = -1; prefs().edit().remove("duckFrom").remove("duckLevel").apply() }
             }
+            if (duckFrom < 0 && !duckManual && !duckFading && prefs().contains("duckFrom")) {
+                // the volume is still lowered from an earlier door (the car was switched off or the app closed with it down): keep the ORIGINAL level to go back to, do not lower it again from the lowered one
+                val sf = prefs().getInt("duckFrom", -1); val sl = prefs().getInt("duckLevel", -1)
+                val c0 = try { am.getStreamVolume(st) } catch (e: Exception) { -1 }
+                if (sf > 0 && c0 in 0 until sf && c0 <= sl + 1) { duckFrom = sf; duckLevel = sl; duckSettled = c0; return }
+                prefs().edit().remove("duckFrom").remove("duckLevel").apply()      // changed by hand since: forget the old level
+            }
             if (duckFrom < 0 && !duckManual) {
                 val pct = prefs().getInt("duckPct", 30).coerceIn(0, 90)
                 var cur = am.getStreamVolume(st)
@@ -12150,11 +12157,11 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
     private fun mgCell(r: RectF, glyph: String, label: String, state: Int, labelLine: Float, tint: Int = 0, layered: Boolean = false) {
         val cr = minOf(minOf(r.height(), r.width()) * 0.22f, dp(18f))
         val acc = on
-        val fill = when (state) { 2 -> Color.argb(55, 242, 58, 50); 1 -> Color.argb(80, Color.red(acc), Color.green(acc), Color.blue(acc)); 3 -> if (dayBg) Color.argb(60, 0, 0, 0) else Color.argb(90, 255, 255, 255); else -> if (dayBg) Color.argb(22, 0, 0, 0) else Color.argb(30, 255, 255, 255) }   // 4 = the selected air direction: a white outline, no tint
-        val line = when (state) { 2 -> mgRed; 1 -> acc; 3 -> ink(200); 4 -> ink(); else -> ink(70) }
-        val fg = when (state) { 2 -> mgRedFg; 1 -> mixC(acc, Color.WHITE, 0.45f); 3 -> ink(); 4 -> ink(); else -> ink(205) }
+        val fill = if (dayBg) Color.argb(22, 0, 0, 0) else Color.argb(30, 255, 255, 255)      // no tint fill in any state: an active button gets a white outline and a coloured icon
+        val line = if (state == 0) ink(70) else ink()
+        val fg = when (state) { 2 -> Color.parseColor("#FF5A52"); 1 -> Color.parseColor("#2AA8FF"); 3 -> ink(); 4 -> ink(); else -> ink(205) }
         p.shader = null; p.style = Paint.Style.FILL; p.color = fill; canvas.drawRoundRect(r, cr, cr, p)
-        stroke(line, if (state == 0) 1f else if (state == 4) 2f else 1.6f); canvas.drawRoundRect(r, cr, cr, p)
+        stroke(line, if (state == 0) 1f else 2f); canvas.drawRoundRect(r, cr, cr, p)
         val sz = (r.height() / d * 0.17f).coerceIn(8f, 13f)
         val gs = if (glyph == "recirc") 1.28f else if (glyph == "sync") 1.15f else 1f          // the Recirc car is drawn larger, so the arrows inside are larger
         when (btnMode) {
@@ -12253,7 +12260,7 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
             val mw = plus.left - minus.right - dp(4f); val mx = (minus.right + plus.left) / 2f
             val lab = (topH / d * 0.17f).coerceIn(9f, 15f)
             fitText(name, mx, top0 + topH * 0.20f, lab, ink(if (dayBg) 235 else 215), true, mw)
-            fitText(temp(t), mx, cy, (topH / d * 0.40f).coerceIn(14f, 40f), if (t == null) off else tempColor(t), true, mw)
+            fitText(temp(t).removeSuffix("\u00B0"), mx, cy, (topH / d * 0.40f).coerceIn(14f, 40f), if (t == null) off else ink(), true, mw)
         }
         tempBlock(m, if (drvRight) "Passenger" else "Driver", if (drvRight) s.climPassT else s.climDrvT, !drvRight)
         // the fan block (neutral white; a gradient toward red or blue when the car asks for hot or cold air)
