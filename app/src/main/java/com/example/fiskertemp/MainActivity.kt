@@ -12734,7 +12734,26 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
             val lv = if (s.climFan == 0) "Fan off" else "Fan ${s.climFan}"
             if (newIcons) {
                 // the word is the fan icon: bold and spinning when the fan is on, thin and still when it is off
-                val fz = minOf(topH * 0.46f, (rm.left - rp.right) * 0.8f, dp(44f)); val fx = (rp.right + rm.left) / 2f
+                val avail = rm.left - rp.right
+                val fz = minOf(topH * 0.46f, avail * 0.30f, dp(44f))
+                // the fan turns beside seven segments in the temperature colours (fan on the left, or on the right in right-hand drive)
+                val sgp = dp(3f); val pad = dp(8f)
+                val segArea = avail - fz - 3 * pad
+                val barW = ((segArea - 6 * sgp) / 7f).coerceAtMost(dp(12f))
+                val showSeg = barW >= dp(2.5f)
+                val totW = if (showSeg) fz + pad + 7 * barW + 6 * sgp else fz
+                val sx0 = (rp.right + rm.left) / 2f - totW / 2f
+                val fx = if (!showSeg) (rp.right + rm.left) / 2f else if (rhd) sx0 + totW - fz / 2f else sx0 + fz / 2f
+                if (showSeg) {
+                    val adv = if (s.climSeen && s.climFan > 0) s.climAdvice else 0
+                    val bx0 = if (rhd) sx0 else sx0 + fz + pad
+                    val bh = minOf(topH * 0.34f, dp(30f))
+                    for (i in 0 until 7) {
+                        p.shader = null; p.style = Paint.Style.FILL
+                        p.color = if (i < s.climFan) fanTint(i / 6f, adv) else ink(if (dayBg) 40 else 55)
+                        canvas.drawRoundRect(RectF(bx0 + i * (barW + sgp), cy - bh / 2f, bx0 + i * (barW + sgp) + barW, cy + bh / 2f), dp(2f), dp(2f), p)
+                    }
+                }
                 if (s.climFan > 0) { mgGlyph("fan_fill", fx, cy, fz, fz, ink(), ((System.currentTimeMillis() % 1100L) / 1100f) * 360f); postInvalidateOnAnimation() }
                 else mgGlyph("fan_line", fx, cy, fz, fz, ink(150))
             } else
