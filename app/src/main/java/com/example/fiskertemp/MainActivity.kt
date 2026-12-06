@@ -12115,7 +12115,7 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
 
     /** One Minimal button: state 0 off, 1 on (the skin colour), 2 on and red (heating and defrost). Icon and name, icon only or name only (Settings). */
     private fun mgCell(r: RectF, glyph: String, label: String, state: Int, labelLine: Float) {
-        val cr = minOf(r.height(), r.width()) * 0.22f
+        val cr = minOf(minOf(r.height(), r.width()) * 0.22f, dp(18f))
         val acc = on
         val fill = when (state) { 2 -> Color.argb(55, 242, 58, 50); 1 -> Color.argb(80, Color.red(acc), Color.green(acc), Color.blue(acc)); 3 -> if (dayBg) Color.argb(60, 0, 0, 0) else Color.argb(90, 255, 255, 255); else -> if (dayBg) Color.argb(22, 0, 0, 0) else Color.argb(30, 255, 255, 255) }
         val line = when (state) { 2 -> mgRed; 1 -> acc; 3 -> ink(200); else -> ink(70) }
@@ -12147,8 +12147,8 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         val hg = if (hasHeader) gap else 0f
         if (hasHeader) drawSmallHeader(w, pad, hdrH, m, s)
         val avail = (h - 2 * pad - hdrH - hg - 2 * gap).coerceAtLeast(dp(80f))
-        val rowH = minOf(avail * 0.345f, dp(120f))
-        val topH = (avail - 2 * rowH).coerceAtLeast(dp(36f))
+        val topH = minOf(maxOf(avail * 0.30f, dp(36f)), dp(150f))
+        val rowH = ((avail - topH) / 2f).coerceAtLeast(dp(30f))
         val top0 = pad + hdrH + hg
         val midTop = top0 + topH + gap; val botTop = midTop + rowH + gap
         // the names sit on one line per row: below the largest icon's box
@@ -12157,7 +12157,7 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         val tw = w - 2 * m
         val bw = (tw - 2 * gap) / 3.2f
         val fw = tw - 2 * gap - 2 * bw
-        val bd = minOf(topH * 0.66f, dp(54f))
+        val bd = minOf(topH * 0.64f, dp(56f), bw * 0.25f)
         val cy = top0 + topH / 2f
         val pale = if (dayBg) Color.argb(22, 0, 0, 0) else Color.argb(30, 255, 255, 255)
         fun round(c: RectF, sym: Int) {
@@ -12170,17 +12170,17 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
             p.strokeCap = Paint.Cap.BUTT
         }
         fun frame(r: RectF) {
-            p.shader = null; p.style = Paint.Style.FILL; p.color = pale; canvas.drawRoundRect(r, topH * 0.28f, topH * 0.28f, p)
-            stroke(ink(55), 1f); canvas.drawRoundRect(r, topH * 0.28f, topH * 0.28f, p)
+            p.shader = null; p.style = Paint.Style.FILL; p.color = pale; canvas.drawRoundRect(r, minOf(topH * 0.28f, dp(22f)), minOf(topH * 0.28f, dp(22f)), p)
+            stroke(ink(55), 1f); canvas.drawRoundRect(r, minOf(topH * 0.28f, dp(22f)), minOf(topH * 0.28f, dp(22f)), p)
         }
         fun tempBlock(x0: Float, name: String, t: Double?, driver: Boolean) {
             val r = RectF(x0, top0, x0 + bw, top0 + topH); frame(r)
-            val ip = (topH - bd) / 2f
+            val ip = minOf((topH - bd) / 2f, bw * 0.05f)
             val minus = RectF(r.left + ip, cy - bd / 2f, r.left + ip + bd, cy + bd / 2f)
             val plus = RectF(r.right - ip - bd, cy - bd / 2f, r.right - ip, cy + bd / 2f)
             round(minus, 0); round(plus, 1)
             tempBtns.add(minus); tempBtns.add(plus); tempBtnInfo.add(Pair(driver, -1)); tempBtnInfo.add(Pair(driver, 1))
-            val mw = plus.left - minus.right - dp(4f); val mx = r.centerX()
+            val mw = plus.left - minus.right - dp(4f); val mx = (minus.right + plus.left) / 2f
             val lab = (topH / d * 0.17f).coerceIn(9f, 15f)
             fitText(name, mx, top0 + topH * 0.27f, lab, ink(if (dayBg) 235 else 215), true, mw)
             fitText(temp(t), mx, top0 + topH * 0.67f, (topH / d * 0.40f).coerceIn(14f, 40f), if (t == null) off else tempColor(t), true, mw)
@@ -12190,16 +12190,16 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         run {
             val x0 = m + bw + gap
             val r = RectF(x0, top0, x0 + fw, top0 + topH); frame(r)
-            val ip = (topH - bd) / 2f
+            val ip = minOf((topH - bd) / 2f, bw * 0.05f)
             val minus = RectF(r.left + ip, cy - bd / 2f, r.left + ip + bd, cy + bd / 2f)
             val plus = RectF(r.right - ip - bd, cy - bd / 2f, r.right - ip, cy + bd / 2f)
             round(minus, 0); round(plus, 1)
             fanMinus.set(minus); fanPlus.set(plus)
             val lv = if (s.climFan == 0) "Fan off" else "Fan ${s.climFan}"
             val mw = plus.left - minus.right - dp(4f)
-            fitText(lv, r.centerX(), top0 + topH * 0.27f, (topH / d * 0.17f).coerceIn(9f, 15f), if (s.climFan == 0) ink(150) else ink(), true, mw)
+            fitText(lv, (minus.right + plus.left) / 2f, top0 + topH * 0.27f, (topH / d * 0.17f).coerceIn(9f, 15f), if (s.climFan == 0) ink(150) else ink(), true, mw)
             val bars = 7; val bg = dp(3f); val barW = ((mw - bg * (bars - 1)) / bars).coerceAtMost(dp(12f)).coerceAtLeast(dp(2f))
-            val bt = barW * bars + bg * (bars - 1); val bh = topH * 0.26f; val bx = r.centerX() - bt / 2f; val by = top0 + topH * 0.52f
+            val bt = barW * bars + bg * (bars - 1); val bh = topH * 0.26f; val bx = (minus.right + plus.left) / 2f - bt / 2f; val by = top0 + topH * 0.52f
             for (i in 0 until bars) {
                 p.shader = null; p.style = Paint.Style.FILL
                 p.color = if (i < s.climFan) on else ink(if (dayBg) 40 else 55)
