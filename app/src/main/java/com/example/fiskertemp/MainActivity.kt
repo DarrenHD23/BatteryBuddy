@@ -2953,13 +2953,15 @@ class MainActivity : Activity() {
     private fun restoreStaleDuck() {
         ui.postDelayed({
             try {
-                if (!prefs().contains("duckFrom")) return@postDelayed
                 val am = getSystemService(AUDIO_SERVICE) as? android.media.AudioManager ?: return@postDelayed
                 val st = android.media.AudioManager.STREAM_MUSIC
+                if (!prefs().contains("duckFrom")) { EventLog.add("start: music volume is " + am.getStreamVolume(st) + " of " + am.getStreamMaxVolume(st) + " (no lowered level was saved, so nothing to put back)"); return@postDelayed }
                 val from = prefs().getInt("duckFrom", -1); val lvl = prefs().getInt("duckLevel", -1)
                 val cur = am.getStreamVolume(st)
+                EventLog.add("start: a lowered music volume was saved (was $from, lowered to $lvl); it is now $cur")
                 // only when it still sits at the lowered level: a volume set by hand since then is left alone
-                if (from > 0 && cur < from && cur <= lvl + 1) { duckRestoreTo = from; duckFade(am, st, from, 1500L); EventLog.add("start: music volume put back to $from (it was left lowered at $cur)") }
+                if (from > 0 && cur < from && cur <= lvl + 2) { duckRestoreTo = from; duckFade(am, st, from, 1500L); EventLog.add("start: music volume put back to $from (it was left lowered at $cur)") }
+                else EventLog.add("start: music volume left as it is ($cur): it is not at the lowered level")
                 prefs().edit().remove("duckFrom").remove("duckLevel").apply()
             } catch (e: Throwable) { }
         }, 1500L)
@@ -2982,12 +2984,14 @@ class MainActivity : Activity() {
             }
         }
     }
+    private var duckLastOpen = false
     private fun doorDuck(s: CanSnapshot) {
         val now = System.currentTimeMillis()
         val bits = s.doorBits
         val open = prefs().getBoolean("duckDoors", true) && bits != null && now - s.doorAt < 3000 && (bits and 15) != 0
         val am = getSystemService(AUDIO_SERVICE) as? android.media.AudioManager ?: return
         val st = android.media.AudioManager.STREAM_MUSIC
+        if (open != duckLastOpen) { duckLastOpen = open; EventLog.add(if (open) "doors: a door opened" else "doors: all doors closed") }
         if (!open) duckManual = false
         if (open) {
             duckClosedAt = 0L
@@ -3014,7 +3018,7 @@ class MainActivity : Activity() {
                 if (cur <= (if (pct == 0) 0 else 1)) return
                 duckSettled = -1
                 duckFrom = cur; duckLevel = Math.round(cur * pct / 100f).let { if (pct > 0) it.coerceAtLeast(1) else 0 }       // down to the chosen percent of where it was, faded
-                try { duckFade(am, st, duckLevel, 900L); prefs().edit().putInt("duckFrom", cur).putInt("duckLevel", duckLevel).apply() } catch (e: Exception) { duckFrom = -1 }
+                try { duckFade(am, st, duckLevel, 900L); prefs().edit().putInt("duckFrom", cur).putInt("duckLevel", duckLevel).apply(); EventLog.add("doors: music volume lowered from $cur to $duckLevel") } catch (e: Exception) { duckFrom = -1 }
             }
         } else if (duckFrom >= 0) {
             if (duckClosedAt == 0L) duckClosedAt = now
@@ -3024,7 +3028,8 @@ class MainActivity : Activity() {
                     // put it back unless it was turned up on purpose meanwhile (the head unit may report a step either side of what was set)
                     // (still below where it was, and not turned up by hand since it settled)
                     val byHand = duckSettled >= 0 && cur > duckSettled + 1
-                    if (cur < duckFrom && !byHand) { duckRestoreTo = duckFrom; duckFade(am, st, duckFrom, 1500L) }
+                    if (cur < duckFrom && !byHand) { duckRestoreTo = duckFrom; duckFade(am, st, duckFrom, 1500L); EventLog.add("doors closed: music volume put back to $duckFrom (it was $cur)") }
+                    else EventLog.add("doors closed: music volume left at $cur (was $duckFrom before the doors opened; turned up by hand: $byHand)")
                    
                 } catch (e: Exception) {}
                 prefs().edit().remove("duckFrom").remove("duckLevel").apply()
@@ -3036,7 +3041,7 @@ class MainActivity : Activity() {
             val from = prefs().getInt("duckFrom", -1); val lvl = prefs().getInt("duckLevel", -1)
             try {
                 val cur = am.getStreamVolume(st)
-                if (from > 0 && cur < from) duckFade(am, st, from, 1500L)
+                if (from > 0 && cur < from) { duckFade(am, st, from, 1500L); EventLog.add("doors: a lowered volume left over was put back to $from (it was $cur)") }
             } catch (e: Exception) {}
             prefs().edit().remove("duckFrom").remove("duckLevel").apply()
         }
