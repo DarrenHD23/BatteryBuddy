@@ -3313,7 +3313,7 @@ class MainActivity : Activity() {
             if (::rightPager.isInitialized) l.add("compass" to rightPager)
         } else if (::tripPanel.isInitialized) l.add("trip" to tripPanel)
         if (::mediaCard.isInitialized) l.add("media" to mediaCard)
-        if (::climateView.isInitialized) l.add("climate" to climateView)      // last: it is on top, so it is picked first
+        if (::climateView.isInitialized && !climateView.sheet) l.add("climate" to climateView)      // last: it is on top, so it is picked first
         if (::mediaPopup.isInitialized) l.add("popup" to mediaPopup)       // the small Media pop-up card (split screen)
         // every small element on the screen: hold to select, then drag (listed last, so they are picked before the cards behind them)
         if (::dashClock.isInitialized) l.add("clock" to dashClock)
@@ -6150,7 +6150,7 @@ class MainActivity : Activity() {
         } catch (e: Exception) { false }
         if (climateView.minimal && !full && dashRoot.height > 0) {
             // split screen with the Minimal screens: a sheet that rises from the bottom to two thirds of the window
-            val hgt = (dashRoot.height * 2f / 3f).toInt().coerceAtLeast(dp(245))
+            val hgt = (dashRoot.height * (if (cardCls() == "twothirds") 0.5f else 2f / 3f)).toInt().coerceAtLeast(dp(245))      // 1/3 and 50/50 windows: two thirds of the window; the taller 2/3 window: half
             lp.topMargin = (dashRoot.height - hgt).coerceAtLeast(0); lp.height = hgt; lp.leftMargin = dp(8); lp.rightMargin = dp(8); lp.bottomMargin = 0
             climateView.floating = false; sheetNow = true
         } else if (l2Applied && l2ClimInline && edgeBox.height > 0) {
@@ -11908,16 +11908,24 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         p.shader = LinearGradient(0f, 0f, 0f, h, bgTopColor or (0xFF shl 24), solid, Shader.TileMode.CLAMP)
         c.drawRoundRect(RectF(0f, 0f, w, bgB), rad, rad, p); p.shader = null
         if (shT) {
-            // raised edges: a light bevel along the top and the sides that fades inwards, a bright rim line, and a darker line just inside it
-            val bv = dp(16f)
+            // raised, bevelled edges along the top and the sides (nothing along the bottom): lit from the top left
+            val lay = c.saveLayer(0f, 0f, w, h, null)
             p.style = Paint.Style.FILL
-            p.shader = LinearGradient(0f, 0f, 0f, bv, Color.argb(70, 255, 255, 255), Color.argb(0, 255, 255, 255), Shader.TileMode.CLAMP)
-            c.save(); path.reset(); path.addRoundRect(RectF(0f, 0f, w, bgB), rad, rad, Path.Direction.CW); c.clipPath(path); c.drawRect(0f, 0f, w, bv, p)
-            p.shader = LinearGradient(0f, 0f, dp(10f), 0f, Color.argb(50, 255, 255, 255), Color.argb(0, 255, 255, 255), Shader.TileMode.CLAMP); c.drawRect(0f, rad, dp(10f), h, p)
-            p.shader = LinearGradient(w, 0f, w - dp(10f), 0f, Color.argb(50, 255, 255, 255), Color.argb(0, 255, 255, 255), Shader.TileMode.CLAMP); c.drawRect(w - dp(10f), rad, w, h, p)
+            val bw = dp(12f)
+            c.save(); path.reset(); path.addRoundRect(RectF(0f, 0f, w, bgB), rad, rad, Path.Direction.CW); c.clipPath(path)
+            p.shader = LinearGradient(0f, 0f, 0f, dp(20f), Color.argb(95, 255, 255, 255), Color.argb(0, 255, 255, 255), Shader.TileMode.CLAMP); c.drawRect(0f, 0f, w, dp(20f), p)
+            p.shader = LinearGradient(0f, 0f, bw, 0f, Color.argb(70, 255, 255, 255), Color.argb(0, 255, 255, 255), Shader.TileMode.CLAMP); c.drawRect(0f, rad, bw, h, p)
+            p.shader = LinearGradient(w, 0f, w - bw, 0f, Color.argb(45, 255, 255, 255), Color.argb(0, 255, 255, 255), Shader.TileMode.CLAMP); c.drawRect(w - bw, rad, w, h, p)
             p.shader = null; c.restore()
-            stroke(Color.argb(190, 255, 255, 255), 1.6f); c.drawRoundRect(RectF(1f, 1f, w - 1f, bgB), rad, rad, p)
-            stroke(Color.argb(90, 0, 0, 0), 1.4f); c.drawRoundRect(RectF(3.2f, 3.2f, w - 3.2f, bgB), rad - 2f, rad - 2f, p)
+            stroke(Color.argb(235, 255, 255, 255), 1.2f); c.drawRoundRect(RectF(1f, 1f, w - 1f, bgB), rad, rad, p)                 // the bright rim
+            stroke(Color.argb(130, 0, 0, 0), 1.4f); c.drawRoundRect(RectF(dp(3.2f), dp(3.2f), w - dp(3.2f), bgB), rad - dp(2f), rad - dp(2f), p)   // the groove just inside it
+            stroke(Color.argb(95, 255, 255, 255), 1f); c.drawRoundRect(RectF(dp(4.8f), dp(4.8f), w - dp(4.8f), bgB), rad - dp(3.6f), rad - dp(3.6f), p)   // and a faint lit edge after the groove
+            // the bevel fades out towards the bottom: nothing is drawn along the bottom edge
+            p.style = Paint.Style.FILL
+            p.shader = LinearGradient(0f, h * 0.55f, 0f, h * 0.97f, Color.argb(0, 0, 0, 0), Color.argb(255, 0, 0, 0), Shader.TileMode.CLAMP)
+            p.xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_OUT); c.drawRect(0f, h * 0.55f, w, h, p)
+            p.xfermode = null; p.shader = null
+            c.restoreToCount(lay)
         }
         if (floating && !shT) { stroke(Color.argb(70, 255, 255, 255), 1.5f); c.drawRoundRect(RectF(1f, 1f, w - 1f, h - 1f), rad, rad, p) }
         if (minimal) { stage = 1; drawMinimal(w, h, s); return }
