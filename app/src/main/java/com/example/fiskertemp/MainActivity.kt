@@ -12070,7 +12070,7 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
 
     /** The seat window: dims the screen, four seats in a row with names under them. */
     private fun drawSeatWindow(w: Float, h: Float, s: CanSnapshot) {
-        val m = dp(10f); val pad = dp(6f)
+        val m = dp(10f); val pad = dp(6f); val drvRight = rhdSide
             // the seat window of the short version: dims the screen, four seats in a row with names under them
             p.style = Paint.Style.FILL; p.color = Color.argb(185, 0, 0, 0); canvas.drawRect(0f, 0f, w, h, p)
             val pw = minOf(w - 2 * m, dp(460f)); val ph = h - 2 * pad
@@ -12117,9 +12117,9 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
     private fun mgCell(r: RectF, glyph: String, label: String, state: Int, labelLine: Float) {
         val cr = minOf(r.height(), r.width()) * 0.22f
         val acc = on
-        val fill = when (state) { 2 -> Color.argb(55, 242, 58, 50); 1 -> Color.argb(80, Color.red(acc), Color.green(acc), Color.blue(acc)); else -> if (dayBg) Color.argb(22, 0, 0, 0) else Color.argb(30, 255, 255, 255) }
-        val line = when (state) { 2 -> mgRed; 1 -> acc; else -> ink(70) }
-        val fg = when (state) { 2 -> mgRedFg; 1 -> mixC(acc, Color.WHITE, 0.45f); else -> ink(205) }
+        val fill = when (state) { 2 -> Color.argb(55, 242, 58, 50); 1 -> Color.argb(80, Color.red(acc), Color.green(acc), Color.blue(acc)); 3 -> if (dayBg) Color.argb(60, 0, 0, 0) else Color.argb(90, 255, 255, 255); else -> if (dayBg) Color.argb(22, 0, 0, 0) else Color.argb(30, 255, 255, 255) }
+        val line = when (state) { 2 -> mgRed; 1 -> acc; 3 -> ink(200); else -> ink(70) }
+        val fg = when (state) { 2 -> mgRedFg; 1 -> mixC(acc, Color.WHITE, 0.45f); 3 -> ink(); else -> ink(205) }
         p.shader = null; p.style = Paint.Style.FILL; p.color = fill; canvas.drawRoundRect(r, cr, cr, p)
         stroke(line, if (state == 0) 1f else 1.6f); canvas.drawRoundRect(r, cr, cr, p)
         val sz = (r.height() / d * 0.17f).coerceIn(8f, 13f)
@@ -12232,9 +12232,9 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
             Triple("ac", "A/C", if (s.climAc) 1 else 0),
             Triple("defrost", "Defrost", if (s.climMaxDefrost) 2 else 0),
             Triple("rear", if (narrow) "Rear" else "Rear Defrost", if (s.rearDefrost == true) 2 else 0),
-            Triple("recirc", "Recirc", if (s.climSeen && !s.climOuterAir) 1 else 0),
-            Triple("sync", "Sync", if (s.climSync) 1 else 0),
-            Triple("auto", "Auto", if (s.climAuto) 1 else 0))
+            Triple("recirc", "Recirc", if (s.climSeen && !s.climOuterAir) 3 else 0),
+            Triple("sync", "Sync", if (s.climSync) 3 else 0),
+            Triple("auto", "Auto", if (s.climAuto) 3 else 0))
         for (i in 0 until 7) {
             val x = m + i * (cw7 + mg)
             val r = RectF(x, botTop, x + cw7, botTop + rowH)
