@@ -12142,7 +12142,7 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         if (glyph != "defrost") return
         val b = mgBmp(glyph) ?: return
         val gh = b.height * minOf(bw / b.width, bh / b.height)
-        val sz = (r.height() / d * 0.135f).coerceIn(8f, 13f)
+        val sz = (r.height() / d * 0.176f).coerceIn(10.4f, 17f)
         fitText("MAX", r.centerX(), cy + gh / 2f + dp(sz * 0.55f), sz, fg, true, r.width() * 0.8f)
     }
 
@@ -12154,7 +12154,7 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         return Pair(hh * g.width / g.height, hh)
     }
 
-    private fun mgCell(r: RectF, glyph: String, label: String, state: Int, labelLine: Float, tint: Int = 0, layered: Boolean = false) {
+    private fun mgCell(r: RectF, glyph: String, label: String, state: Int, labelLine: Float, tint: Int = 0, layered: Boolean = false, tag: Boolean = true) {
         val cr = minOf(minOf(r.height(), r.width()) * 0.22f, dp(18f))
         val acc = on
         val fill = if (dayBg) Color.argb(22, 0, 0, 0) else Color.argb(30, 255, 255, 255)      // no tint fill in any state: an active button gets a white outline and a coloured icon
@@ -12167,7 +12167,7 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         when (btnMode) {
             1 -> { val bw = minOf(r.width() * 0.62f * gs, r.width() * 0.86f); val bh = r.height() * 0.58f
                 val (fw, fh) = dfBox(glyph, bw, bh)
-                mgDraw(glyph, r.centerX(), r.centerY(), fw, fh, fg, tint, layered); maxTag(r, glyph, r.centerY(), fw, fh, fg) }
+                mgDraw(glyph, r.centerX(), r.centerY(), fw, fh, fg, tint, layered); if (tag) maxTag(r, glyph, r.centerY(), fw, fh, fg) }
             2 -> fitText(label, r.centerX(), r.centerY(), sz + 2f, fg, true, r.width() - dp(8f))
             else -> {
                 // the names share one line (the lowest the largest icon needs); the icons are centred above it
@@ -12176,7 +12176,7 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
                 val iconBox = ly - r.top - dp(4f)
                 val bw = minOf(r.width() * 0.56f * gs, r.width() * 0.84f); val cyI = r.top + dp(4f) + iconBox / 2f
                 val (fw, fh) = dfBox(glyph, bw, iconBox * 0.9f)
-                mgDraw(glyph, r.centerX(), cyI, fw, fh, fg, tint, layered); maxTag(r, glyph, cyI, fw, fh, fg)
+                mgDraw(glyph, r.centerX(), cyI, fw, fh, fg, tint, layered); if (tag) maxTag(r, glyph, cyI, fw, fh, fg)
                 fitText(label, r.centerX(), ly + labH * 0.45f, sz, fg, true, r.width() - dp(6f))
             }
         }
@@ -12312,7 +12312,7 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
             val r = RectF(x, midTop, x + cwM, midTop + rowH)
             val md = mgModes[i]
             val sel = s.climSeen && s.climDrvMode == md
-            mgCell(r, modeG[i], modeN[i], if (sel) 4 else 0, labelLine, if (sel) advTint else 0, md != 5)
+            mgCell(r, modeG[i], modeN[i], if (sel) 4 else 0, labelLine, if (sel) advTint else 0, md != 5, false)
             modeRects.add(r)
         }
         // the bottom row: heated seats, A/C, defrost, rear defrost, recirc, sync, auto
