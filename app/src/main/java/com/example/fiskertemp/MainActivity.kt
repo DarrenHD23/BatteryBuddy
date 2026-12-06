@@ -854,6 +854,7 @@ class MainActivity : Activity() {
             }
             hideSeatIcons = prefs().getBoolean("hideSeatIcons", false)
             minimal = prefs().getBoolean("climMinimal", false)
+            swipeClose = prefs().getBoolean("climSwipeClose", false)
             btnMode = prefs().getInt("climBtn", 0)
             car3d = prefs().getBoolean("l2ClimateCar3d", true)
             l1Car3d = prefs().getBoolean("l1Car3d", false)
@@ -1506,6 +1507,13 @@ class MainActivity : Activity() {
             setOnCheckedChangeListener { _, on ->
                 prefs().edit().putBoolean("climMinimal", on).apply()
                 if (::climateView.isInitialized) { climateView.minimal = on; climateView.invalidate() }
+            }
+        }, 4)
+        box.add(CheckBox(this).apply {
+            text = "Minimal Climate screens: remove the close button and swipe down to close instead (off: the close button is shown)"; isChecked = prefs().getBoolean("climSwipeClose", false)
+            setOnCheckedChangeListener { _, on ->
+                prefs().edit().putBoolean("climSwipeClose", on).apply()
+                if (::climateView.isInitialized) { climateView.swipeClose = on; climateView.invalidate() }
             }
         }, 4)
         box.add(TextView(this).apply { text = "ADAS OPTIONS"; textSize = 15f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.parseColor("#6AA8FF")) }, 30)
@@ -10945,6 +10953,8 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
             } else { elevation = 0f; outlineProvider = android.view.ViewOutlineProvider.BACKGROUND }
         }
     var onSwipeDown: (() -> Unit)? = null
+    var swipeClose = false                            // Settings: Minimal screens have no close button and are swiped down to close
+    private val noX: Boolean get() = swipeClose && minimal && !inlinePanel
     var splitMin = false                              // split screen + Minimal (sheet or a moved / resized card): swipe down to close, no maximize / restore, title group beside the close button
     var dragBase = 0f
     var allowHide = false                             // set by the paths that really mean to close the sheet; nothing else may hide it
@@ -12135,8 +12145,9 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
                 stroke(Color.argb(100, 255, 255, 255), 1.2f); canvas.drawRoundRect(r, r.width() * 0.3f, r.width() * 0.3f, p)
             }
             // top left: close (not on the automatic panel)
-            val mir = splitMin && rhd
-            if (!inlinePanel && !sheet) {
+            val lead = splitMin || noX
+            val mir = lead && rhd
+            if (!inlinePanel && !sheet && !noX) {
                 if (mir) closeSmall.set(w - m - bsz, cyh - bsz / 2f, w - m, cyh + bsz / 2f) else closeSmall.set(m, cyh - bsz / 2f, m + bsz, cyh + bsz / 2f)
                 p.style = Paint.Style.FILL; p.color = Color.argb(40, 255, 255, 255); canvas.drawCircle(closeSmall.centerX(), closeSmall.centerY(), bsz / 2f, p)
                 stroke(Color.argb(100, 255, 255, 255), 1.2f); canvas.drawCircle(closeSmall.centerX(), closeSmall.centerY(), bsz / 2f, p)
@@ -12161,11 +12172,12 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
             // the outside and cabin temperatures, left of those
             val ph = hdrH * 0.80f
             val rightEdge = if (splitMin) w - m else maxRect.left
+            val leftEdge = if (mir && !splitMin) m else m
             if (splitMin) { maxRect.setEmpty(); restRect.setEmpty() }      // no maximize / restore buttons in split screen
             var l2x: Float
             if (mir) {       // right-hand drive: the temperatures go to the left side
                 val wC = pillW("Cabin", temp(s.cabinC), true, true); val wO = pillW("Out", temp(s.outsideC), true, true)
-                pill(m + wC, cyh, ph, "Cabin", temp(s.cabinC), true, true); pill(m + wC + dp(8f) + wO, cyh, ph, "Out", temp(s.outsideC), true, true)
+                pill(leftEdge + wC, cyh, ph, "Cabin", temp(s.cabinC), true, true); pill(leftEdge + wC + dp(8f) + wO, cyh, ph, "Out", temp(s.outsideC), true, true)
                 l2x = w
             } else {
                 val l1 = pill(rightEdge - dp(10f), cyh, ph, "Out", temp(s.outsideC), true, true)
@@ -12176,7 +12188,9 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
             p.typeface = Typeface.DEFAULT_BOLD; p.textSize = dp(tsz); val titleW = p.measureText("Climate")
             val gw = ps + dp(10f) + titleW
             val leftLim = (if (closeSmall.isEmpty) m else closeSmall.right) + dp(10f)
-            val gx = if (mir) (if (sheet) w - m else closeSmall.left - dp(10f)) - gw else if (splitMin) (if (sheet) m else closeSmall.right + dp(10f)) else maxOf(minOf(w / 2f - gw / 2f, l2x - dp(10f) - gw), leftLim)      // the sheet has no X (swipe it down): the on/off button and title take its place
+            val noBtn = sheet || closeSmall.isEmpty
+            val mirR = if (splitMin) w - m else maxRect.left - dp(10f)
+            val gx = if (mir) (if (noBtn) mirR else closeSmall.left - dp(10f)) - gw else if (lead) (if (noBtn) m else closeSmall.right + dp(10f)) else maxOf(minOf(w / 2f - gw / 2f, l2x - dp(10f) - gw), leftLim)      // the sheet has no X (swipe it down): the on/off button and title take its place
             powerRect.set(gx, cyh - ps / 2f, gx + ps, cyh + ps / 2f)
             val isOff = s.climSeen && s.climFan == 0
             val pc = if (isOff) Color.parseColor("#FF5A5A") else on
@@ -12582,7 +12596,7 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
     }
 
     override fun onTouchEvent(e: android.view.MotionEvent): Boolean {
-        if (splitMin && minimal) {
+        if ((splitMin || noX) && minimal) {
             when (e.actionMasked) {
                 android.view.MotionEvent.ACTION_DOWN -> { dragBase = translationY; dragY0 = e.rawY; dragX0 = e.rawX; dragOn = false; dragCand = e.y < dp(90f) && e.x > width * 0.2f && e.x < width * 0.8f }
                 android.view.MotionEvent.ACTION_MOVE -> if (dragCand) {
