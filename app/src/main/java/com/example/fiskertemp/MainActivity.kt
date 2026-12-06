@@ -12098,7 +12098,7 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
                 stroke(Color.argb(100, 255, 255, 255), 1.2f); canvas.drawRoundRect(r, r.width() * 0.3f, r.width() * 0.3f, p)
             }
             // top left: close (not on the automatic panel)
-            if (!inlinePanel) {
+            if (!inlinePanel && !sheet) {
                 closeSmall.set(m, cyh - bsz / 2f, m + bsz, cyh + bsz / 2f)
                 p.style = Paint.Style.FILL; p.color = Color.argb(40, 255, 255, 255); canvas.drawCircle(closeSmall.centerX(), closeSmall.centerY(), bsz / 2f, p)
                 stroke(Color.argb(100, 255, 255, 255), 1.2f); canvas.drawCircle(closeSmall.centerX(), closeSmall.centerY(), bsz / 2f, p)
@@ -12131,7 +12131,7 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
             p.typeface = Typeface.DEFAULT_BOLD; p.textSize = dp(tsz); val titleW = p.measureText("Climate")
             val gw = ps + dp(10f) + titleW
             val leftLim = (if (closeSmall.isEmpty) m else closeSmall.right) + dp(10f)
-            val gx = maxOf(minOf(w / 2f - gw / 2f, l2x - dp(10f) - gw), leftLim)
+            val gx = if (sheet) m else maxOf(minOf(w / 2f - gw / 2f, l2x - dp(10f) - gw), leftLim)      // the sheet has no X (swipe it down): the on/off button and title take its place
             powerRect.set(gx, cyh - ps / 2f, gx + ps, cyh + ps / 2f)
             val isOff = s.climSeen && s.climFan == 0
             val pc = if (isOff) Color.parseColor("#FF5A5A") else on
