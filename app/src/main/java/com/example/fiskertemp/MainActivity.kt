@@ -10912,6 +10912,16 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         return out
     }
     var sheet = false                                 // split screen + Minimal: shown as a bottom sheet that slides up and is swiped down from the top centre
+        set(v) {
+            if (field == v) return
+            field = v
+            if (v) {
+                outlineProvider = object : android.view.ViewOutlineProvider() {
+                    override fun getOutline(view: View, o: android.graphics.Outline) { val r = dp(26f); o.setRoundRect(0, 0, view.width, (view.height + r).toInt(), r) }
+                }
+                clipToOutline = false; elevation = dp(20f)       // a shadow around the top and sides: the sheet looks raised above the dashboard
+            } else { elevation = 0f; outlineProvider = android.view.ViewOutlineProvider.BACKGROUND }
+        }
     var onSwipeDown: (() -> Unit)? = null
     var allowHide = false                             // set by the paths that really mean to close the sheet; nothing else may hide it
     var onBlockedHide: (() -> Unit)? = null
@@ -11887,15 +11897,29 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         val hd = h / d
         val small = hd < 470f                          // a third-height window: everything a little tighter
         // background: the dashboard's colour, a touch lighter at the top
-        val rad = if (floating) dp(28f) else 0f
+        val shT = sheet && minimal                                      // the split-screen sheet: rounded top corners, a raised look
+        val rad = if (shT) dp(26f) else if (floating) dp(28f) else 0f
+        val bgB = if (shT) h + rad else h                               // (the bottom corners fall below the view and are not seen)
         p.style = Paint.Style.FILL
         // fully opaque: a solid base first, then the skin's top-to-bottom gradient (the same colours as behind the kW and Speed gauges)
         val solid = bgColor or (0xFF shl 24)
         p.color = solid
-        c.drawRoundRect(RectF(0f, 0f, w, h), rad, rad, p)
+        c.drawRoundRect(RectF(0f, 0f, w, bgB), rad, rad, p)
         p.shader = LinearGradient(0f, 0f, 0f, h, bgTopColor or (0xFF shl 24), solid, Shader.TileMode.CLAMP)
-        c.drawRoundRect(RectF(0f, 0f, w, h), rad, rad, p); p.shader = null
-        if (floating) { stroke(Color.argb(70, 255, 255, 255), 1.5f); c.drawRoundRect(RectF(1f, 1f, w - 1f, h - 1f), rad, rad, p) }
+        c.drawRoundRect(RectF(0f, 0f, w, bgB), rad, rad, p); p.shader = null
+        if (shT) {
+            // raised edges: a light bevel along the top and the sides that fades inwards, a bright rim line, and a darker line just inside it
+            val bv = dp(16f)
+            p.style = Paint.Style.FILL
+            p.shader = LinearGradient(0f, 0f, 0f, bv, Color.argb(70, 255, 255, 255), Color.argb(0, 255, 255, 255), Shader.TileMode.CLAMP)
+            c.save(); path.reset(); path.addRoundRect(RectF(0f, 0f, w, bgB), rad, rad, Path.Direction.CW); c.clipPath(path); c.drawRect(0f, 0f, w, bv, p)
+            p.shader = LinearGradient(0f, 0f, dp(10f), 0f, Color.argb(50, 255, 255, 255), Color.argb(0, 255, 255, 255), Shader.TileMode.CLAMP); c.drawRect(0f, rad, dp(10f), h, p)
+            p.shader = LinearGradient(w, 0f, w - dp(10f), 0f, Color.argb(50, 255, 255, 255), Color.argb(0, 255, 255, 255), Shader.TileMode.CLAMP); c.drawRect(w - dp(10f), rad, w, h, p)
+            p.shader = null; c.restore()
+            stroke(Color.argb(190, 255, 255, 255), 1.6f); c.drawRoundRect(RectF(1f, 1f, w - 1f, bgB), rad, rad, p)
+            stroke(Color.argb(90, 0, 0, 0), 1.4f); c.drawRoundRect(RectF(3.2f, 3.2f, w - 3.2f, bgB), rad - 2f, rad - 2f, p)
+        }
+        if (floating && !shT) { stroke(Color.argb(70, 255, 255, 255), 1.5f); c.drawRoundRect(RectF(1f, 1f, w - 1f, h - 1f), rad, rad, p) }
         if (minimal) { stage = 1; drawMinimal(w, h, s); return }
         if (stage >= 1) { drawSmall(w, h, s); return }
         val m = dp(if (small) 12f else 16f)
@@ -12086,8 +12110,8 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
             // top right: maximize and restore
             restRect.set(w - m - bsz, cyh - bsz / 2f, w - m, cyh + bsz / 2f)
             maxRect.set(restRect.left - dp(6f) - bsz, cyh - bsz / 2f, restRect.left - dp(6f), cyh + bsz / 2f)
-            hdrBtn(maxRect); hdrBtn(restRect)
-            run {
+            if (!sheet) hdrBtn(maxRect); if (!sheet) hdrBtn(restRect)
+            if (!sheet) run {
                 val ga = bsz * 0.22f
                 stroke(if (maximized) ink(110) else ink(), 1.9f)
                 canvas.drawRoundRect(maxRect.centerX() - ga, maxRect.centerY() - ga, maxRect.centerX() + ga, maxRect.centerY() + ga, 2f * d, 2f * d, p)
@@ -12098,7 +12122,9 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
             }
             // the outside and cabin temperatures, left of those
             val ph = hdrH * 0.80f
-            val l1 = pill(maxRect.left - dp(10f), cyh, ph, "Out", temp(s.outsideC), true, true)
+            val rightEdge = if (sheet) w - m else maxRect.left
+            if (sheet) { maxRect.setEmpty(); restRect.setEmpty() }      // the sheet has no maximize / restore buttons
+            val l1 = pill(rightEdge - dp(10f), cyh, ph, "Out", temp(s.outsideC), true, true)
             val l2x = pill(l1 - dp(8f), cyh, ph, "Cabin", temp(s.cabinC), true, true)
             // the on / off button and the title in the centre, kept clear of the close button and the temperatures
             val tsz = (hdrH / d * 0.52f).coerceIn(12f, 20f)
