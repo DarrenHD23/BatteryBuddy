@@ -12139,6 +12139,14 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         fitText("MAX", r.centerX(), cy + gh / 2f + dp(sz * 0.55f), sz, fg, true, r.width() * 0.8f)
     }
 
+    /** Defrost and Rear defrost are drawn at one shared height at every size, so their tops and bottoms line up (the windshield is the wider picture, so it sets the limit). */
+    private fun dfBox(glyph: String, bw: Float, bh: Float): Pair<Float, Float> {
+        if (glyph != "defrost" && glyph != "rear") return Pair(bw, bh)
+        val df = mgBmp("defrost") ?: return Pair(bw, bh); val g = mgBmp(glyph) ?: return Pair(bw, bh)
+        val hh = minOf(bh, bw * df.height / df.width)
+        return Pair(hh * g.width / g.height, hh)
+    }
+
     private fun mgCell(r: RectF, glyph: String, label: String, state: Int, labelLine: Float, tint: Int = 0, layered: Boolean = false) {
         val cr = minOf(minOf(r.height(), r.width()) * 0.22f, dp(18f))
         val acc = on
@@ -12151,7 +12159,8 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         val gs = if (glyph == "recirc") 1.28f else if (glyph == "sync") 1.15f else 1f          // the Recirc car is drawn larger, so the arrows inside are larger
         when (btnMode) {
             1 -> { val bw = minOf(r.width() * 0.62f * gs, r.width() * 0.86f); val bh = r.height() * 0.58f
-                mgDraw(glyph, r.centerX(), r.centerY(), bw, bh, fg, tint, layered); maxTag(r, glyph, r.centerY(), bw, bh, fg) }
+                val (fw, fh) = dfBox(glyph, bw, bh)
+                mgDraw(glyph, r.centerX(), r.centerY(), fw, fh, fg, tint, layered); maxTag(r, glyph, r.centerY(), fw, fh, fg) }
             2 -> fitText(label, r.centerX(), r.centerY(), sz + 2f, fg, true, r.width() - dp(8f))
             else -> {
                 // the names share one line (the lowest the largest icon needs); the icons are centred above it
@@ -12159,7 +12168,8 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
                 val labH = r.bottom - ly
                 val iconBox = ly - r.top - dp(4f)
                 val bw = minOf(r.width() * 0.56f * gs, r.width() * 0.84f); val cyI = r.top + dp(4f) + iconBox / 2f
-                mgDraw(glyph, r.centerX(), cyI, bw, iconBox * 0.9f, fg, tint, layered); maxTag(r, glyph, cyI, bw, iconBox * 0.9f, fg)
+                val (fw, fh) = dfBox(glyph, bw, iconBox * 0.9f)
+                mgDraw(glyph, r.centerX(), cyI, fw, fh, fg, tint, layered); maxTag(r, glyph, cyI, fw, fh, fg)
                 fitText(label, r.centerX(), ly + labH * 0.45f, sz, fg, true, r.width() - dp(6f))
             }
         }
