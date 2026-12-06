@@ -866,6 +866,7 @@ class MainActivity : Activity() {
             hideSeatIcons = prefs().getBoolean("hideSeatIcons", false)
             minimal = prefs().getBoolean("climMinimal", false)
             swipeClose = prefs().getBoolean("climSwipeClose", false)
+            newIcons = !prefs().getBoolean("climOrigIcons", false)
             btnMode = prefs().getInt("climBtn", 0)
             car3d = prefs().getBoolean("l2ClimateCar3d", true)
             l1Car3d = prefs().getBoolean("l1Car3d", false)
@@ -1525,6 +1526,13 @@ class MainActivity : Activity() {
             setOnCheckedChangeListener { _, on ->
                 prefs().edit().putBoolean("climSwipeClose", on).apply()
                 if (::climateView.isInitialized) { climateView.swipeClose = on; climateView.invalidate() }
+            }
+        }, 4)
+        box.add(CheckBox(this).apply {
+            text = "Use the original icons on the regular Climate screens (off: the new icons, the spinning fan and MAX on the Defrost button)"; isChecked = prefs().getBoolean("climOrigIcons", false)
+            setOnCheckedChangeListener { _, on ->
+                prefs().edit().putBoolean("climOrigIcons", on).apply()
+                if (::climateView.isInitialized) { climateView.newIcons = !on; climateView.invalidate() }
             }
         }, 4)
         box.add(TextView(this).apply { text = "ADAS OPTIONS"; textSize = 15f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.parseColor("#6AA8FF")) }, 30)
@@ -10959,6 +10967,7 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
     private val tempBtnInfo = ArrayList<Pair<Boolean, Int>>()
     var compact = false                               // Layout 2: a short panel under the cards: the two temperatures and the function tiles only
         set(v) { if (field != v) { field = v; invalidate() } }
+    var newIcons = true                               // Settings: the regular Climate screens use the Minimal icon set (off: "Use the original icons"); not used by the Minimal screens
     var btnMode = 0                                   // Settings: the climate buttons show 0 icon + text, 1 icon only (larger), 2 text only
     var inlinePanel = false                           // Layout 2: this is the automatic panel under the cards (no close X)
     private var stage = 0                             // 0 full (dials and car), 1 buttons (- temp +), 2 short version; chosen from the height
@@ -11267,6 +11276,8 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         drawLiquidGlass(canvas, p, r, cr, dp(1f), if (lit) col else null, glassBase)
         val ic = if (lit) Color.WHITE else Color.argb(150, 255, 255, 255)
         val tc = if (lit) Color.WHITE else Color.argb(160, 255, 255, 255)
+        val ngl = if (newIcons && !minimal) tileGlyph(label) else null
+        if (ngl != null) { newTile(r, h, tw, ngl, label, lit); return }
         if (btnMode == 1) { icon(r.centerX(), r.centerY(), minOf(h * 0.31f, tw * 0.30f), ic); return }                       // icons only: the icon fills the button
         if (btnMode == 2) { fitText(label, r.centerX(), r.centerY(), (h / d * 0.26f).coerceIn(9f, 18f), tc, true, tw - dp(8f)); return }   // text only
         if (h < dp(52f)) {
@@ -11280,10 +11291,60 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         fitText(label, r.centerX(), r.bottom - h * 0.19f, (h / d * 0.17f).coerceIn(10f, 14f), tc, true, tw - dp(8f))
     }
 
+    private fun tileGlyph(label: String): String? = when (label) {
+        "A/C" -> "ac"; "Heated wheel" -> "wheel"; "Defrost" -> "defrost"; "Rear Defrost" -> "rear"; "Recirc" -> "recirc"; "Sync" -> "sync"; "Auto" -> "auto"; else -> null
+    }
+
+    /** A regular-screen tile with the Minimal icon set: the glyph, and its name (the defrost one is just "MAX"). */
+    private fun newTile(r: RectF, h: Float, tw: Float, gl: String, label: String, lit: Boolean) {
+        val fg = if (!lit) Color.argb(190, 255, 255, 255) else when (gl) { "ac" -> Color.parseColor("#7CC8FF"); "wheel", "defrost", "rear" -> mgRedFg; else -> Color.WHITE }
+        val gs = if (gl == "recirc") 1.28f else if (gl == "sync") 1.15f else 1f
+        val lab = if (gl == "defrost") "MAX" else label
+        val lsz = if (gl == "defrost") (h / d * 0.21f).coerceIn(10f, 18f) else (h / d * 0.17f).coerceIn(10f, 14f)
+        if (btnMode == 2) { fitText(lab, r.centerX(), r.centerY(), (h / d * 0.26f).coerceIn(9f, 18f), fg, true, tw - dp(8f)); return }
+        if (btnMode == 1) {
+            val bw = minOf(tw * 0.62f * gs, tw * 0.86f); val bh = h * 0.58f
+            val (fw, fh) = dfBox(gl, bw, bh)
+            mgGlyph(gl, r.centerX(), r.centerY(), fw, fh, fg); maxTag(r, gl, r.centerY(), fw, fh, fg)
+            return
+        }
+        if (h < dp(52f)) {
+            val box = h * 0.62f
+            val (fw, fh) = dfBox(gl, box * gs, box)
+            mgGlyph(gl, r.left + h * 0.55f, r.centerY(), fw, fh, fg); if (gl == "sync") maxTag(r, gl, r.centerY(), fw, fh, fg)
+            val tx0 = r.left + h * 1.0f
+            fitText(lab, (tx0 + r.right - dp(3f)) / 2f, r.centerY(), (h / d * 0.34f).coerceIn(7f, 12f), fg, true, r.right - dp(4f) - tx0)
+            return
+        }
+        val ly = r.bottom - h * 0.19f
+        val iconBox = (ly - h * 0.16f) - r.top - dp(4f)
+        val cyI = r.top + dp(4f) + iconBox / 2f
+        val bw = minOf(tw * 0.56f * gs, tw * 0.84f)
+        val (fw, fh) = dfBox(gl, bw, iconBox * 0.9f)
+        mgGlyph(gl, r.centerX(), cyI, fw, fh, fg); if (gl == "sync") maxTag(r, gl, cyI, fw, fh, fg)
+        fitText(lab, r.centerX(), ly, lsz, fg, true, tw - dp(8f))
+    }
+
     /** The contents of one air direction chip: the icon with its name beside it, the icon alone (larger), or the name alone. */
     private fun chipContent(rr: RectF, md: Int, lit: Boolean, chipH: Float, name: String, size: Float) {
         val ic = if (lit) Color.WHITE else Color.argb(150, 255, 255, 255)
         val tc = if (lit) Color.WHITE else Color.argb(170, 255, 255, 255)
+        if (newIcons && !minimal) {
+            val gl = arrayOf("", "face", "facefeet", "feet", "feetscreen", "defrost")[md.coerceIn(1, 5)]
+            val adv = if (lit && snap.climFan > 0) when (snap.climAdvice) { 3 -> Color.parseColor("#FF5A52"); 2 -> Color.parseColor("#2AA8FF"); else -> 0 } else 0
+            val body = if (lit) Color.WHITE else Color.argb(190, 255, 255, 255)
+            fun glyphAt(cx: Float, cy: Float, bx: Float, by: Float) { val (fw, fh) = dfBox(gl, bx, by); mgDraw(gl, cx, cy, fw, fh, body, adv, md in 1..4) }
+            when (btnMode) {
+                1 -> glyphAt(rr.centerX(), rr.centerY(), minOf(chipH * 0.62f, rr.width() * 0.5f), minOf(chipH * 0.62f, rr.width() * 0.5f))
+                2 -> fitText(name, rr.centerX(), rr.centerY(), size + 1.5f, tc, true, rr.width() - dp(8f))
+                else -> {
+                    glyphAt(rr.left + chipH * 0.78f, rr.centerY(), chipH * 0.62f, chipH * 0.62f)
+                    val tx0 = rr.left + chipH * 1.18f
+                    fitText(name, (tx0 + rr.right - dp(4f)) / 2f, rr.centerY(), size, tc, true, rr.right - dp(6f) - tx0)
+                }
+            }
+            return
+        }
         when (btnMode) {
             1 -> modeIcon(rr.centerX(), rr.centerY(), minOf(chipH * 0.40f, rr.width() * 0.17f), md, ic)
             2 -> fitText(name, rr.centerX(), rr.centerY(), size + 1.5f, tc, true, rr.width() - dp(8f))
@@ -12585,6 +12646,12 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         fanPlus.set(rp); fanMinus.set(rm)
         run {
             val lv = if (s.climFan == 0) "Fan off" else "Fan ${s.climFan}"
+            if (newIcons) {
+                // the word is the fan icon: bold and spinning when the fan is on, thin and still when it is off
+                val fz = minOf(topH * 0.46f, (rm.left - rp.right) * 0.8f, dp(44f)); val fx = (rp.right + rm.left) / 2f
+                if (s.climFan > 0) { mgGlyph("fan_fill", fx, cy, fz, fz, ink(), ((System.currentTimeMillis() % 1100L) / 1100f) * 360f); postInvalidateOnAnimation() }
+                else mgGlyph("fan_line", fx, cy, fz, fz, ink(150))
+            } else
             fitText(lv, (rp.right + rm.left) / 2f, cy, (topH / d * 0.40f).coerceIn(11f, 24f), if (s.climFan == 0) ink(150) else ink(), true, rm.left - rp.right - dp(4f))
         }
         if (seatsRow) {
