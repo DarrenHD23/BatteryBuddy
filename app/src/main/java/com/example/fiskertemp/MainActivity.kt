@@ -6157,6 +6157,11 @@ class MainActivity : Activity() {
             }
             lp.topMargin = top; lp.height = hgt; lp.leftMargin = dp(8); lp.rightMargin = dp(8); lp.bottomMargin = 0
             climateView.floating = true
+        } else if (climateView.minimal && dashRoot.height > 0) {
+            // split screen with the Minimal screens: a card of its own near the bottom (move and resize it like any card), not the whole window
+            val hgt = minOf(dp(300), dashRoot.height - dp(70)).coerceAtLeast(dp(245))
+            lp.topMargin = (dashRoot.height - hgt - dp(70)).coerceAtLeast(0); lp.height = hgt; lp.leftMargin = dp(8); lp.rightMargin = dp(8); lp.bottomMargin = 0
+            climateView.floating = true
         } else {
             lp.topMargin = 0; lp.height = FrameLayout.LayoutParams.MATCH_PARENT; lp.leftMargin = 0; lp.rightMargin = 0
             climateView.floating = false
