@@ -6144,14 +6144,20 @@ class MainActivity : Activity() {
     private fun placeClimate() {
         val lp = climateView.layoutParams as FrameLayout.LayoutParams
         sheetNow = false
-        lp.width = FrameLayout.LayoutParams.MATCH_PARENT; climateView.maximized = false
+        lp.width = FrameLayout.LayoutParams.MATCH_PARENT; lp.gravity = -1; climateView.maximized = false
         val full = try {
             android.os.Build.VERSION.SDK_INT >= 30 && windowManager.currentWindowMetrics.bounds.height() >= windowManager.maximumWindowMetrics.bounds.height() * 0.8
         } catch (e: Exception) { false }
         if (climateView.minimal && !full && dashRoot.height > 0) {
             // split screen with the Minimal screens: a sheet that rises from the bottom to two thirds of the window
             val hgt = (dashRoot.height * (if (cardCls() == "twothirds") 0.5f else 2f / 3f)).toInt().coerceAtLeast(dp(245))      // 1/3 and 50/50 windows: two thirds of the window; the taller 2/3 window: half
-            lp.topMargin = (dashRoot.height - hgt).coerceAtLeast(0); lp.height = hgt; lp.leftMargin = dp(8); lp.rightMargin = dp(8); lp.bottomMargin = 0
+            // centred on the dashboard window itself: its own offset inside the container is taken from the screen positions
+            val ra = IntArray(2); val ea = IntArray(2); dashRoot.getLocationInWindow(ra); edgeBox.getLocationInWindow(ea)
+            val offX = ra[0] - ea[0]; val offY = ra[1] - ea[1]
+            lp.gravity = Gravity.TOP or Gravity.START
+            lp.width = (dashRoot.width - 2 * dp(8)).coerceAtLeast(dp(300)); lp.height = hgt
+            lp.leftMargin = offX + dp(8); lp.rightMargin = 0
+            lp.topMargin = (offY + dashRoot.height - hgt).coerceAtLeast(0); lp.bottomMargin = 0
             climateView.floating = false; sheetNow = true
         } else if (l2Applied && l2ClimInline && edgeBox.height > 0) {
             lp.topMargin = dp(l2ClimTop); lp.height = dp(l2ClimH); lp.leftMargin = dp(8); lp.rightMargin = dp(8); lp.bottomMargin = 0
