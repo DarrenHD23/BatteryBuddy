@@ -12253,7 +12253,7 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
             val mw = plus.left - minus.right - dp(4f); val mx = (minus.right + plus.left) / 2f
             val lab = (topH / d * 0.17f).coerceIn(9f, 15f)
             fitText(name, mx, top0 + topH * 0.20f, lab, ink(if (dayBg) 235 else 215), true, mw)
-            fitText(temp(t), mx, cy + topH * 0.12f, (topH / d * 0.40f).coerceIn(14f, 40f), if (t == null) off else tempColor(t), true, mw)
+            fitText(temp(t), mx, cy, (topH / d * 0.40f).coerceIn(14f, 40f), if (t == null) off else tempColor(t), true, mw)
         }
         tempBlock(m, if (drvRight) "Passenger" else "Driver", if (drvRight) s.climPassT else s.climDrvT, !drvRight)
         // the fan block (neutral white; a gradient toward red or blue when the car asks for hot or cold air)
