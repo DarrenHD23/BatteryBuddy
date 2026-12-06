@@ -818,6 +818,7 @@ class MainActivity : Activity() {
         }
         edgeBox.addView(btnBar, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, dp(8), dp(16)) })
         climateView = ClimateScreenView(this).apply {
+            onVisChange = { nv -> try { EventLog.add("climate screen " + (if (nv == View.VISIBLE) "shown" else "hidden") + " [" + cardKey("climate") + "] by " + Throwable().stackTrace.filter { it.className.contains("fiskertemp") && !it.methodName.contains("setVisibility") && !it.methodName.contains("onVisChange") }.take(4).joinToString(" < ") { it.methodName + ":" + it.lineNumber }) } catch (e: Throwable) {} }
             onBlockedHide = { try { EventLog.add("climate sheet: a hide was ignored, from " + Throwable().stackTrace.filter { it.className.contains("fiskertemp") && !it.methodName.contains("setVisibility") }.take(4).joinToString(" < ") { it.methodName + ":" + it.lineNumber }) } catch (e: Throwable) {} }
             visibility = View.GONE; onClose = { allowHide = true; visibility = View.GONE; allowHide = false; if (l2Applied) l2ClimClosed = true else l1ClimOpen = false }      // Layout 1: remember that Climate was closed (presets and restarts keep it closed)
             onSwipeDown = { animate().translationY(dragBase + height.toFloat()).setDuration(200).withEndAction { onClose?.invoke(); translationY = dragBase }.start() }
@@ -6245,7 +6246,9 @@ class MainActivity : Activity() {
     }
 
     /** Show the Climate screen (from its button, or automatically when the window becomes full screen). */
+    private var climOpenedAt = 0L
     private fun openClimate() {
+        climOpenedAt = android.os.SystemClock.uptimeMillis()
                 climateView.snap = if (simOn) simSnap else canSnap; climateView.fahrenheit = useFahrenheit
                 applyClimateColors()
                 climateView.fanControl = prefs().getBoolean("climateTx", true)
@@ -6352,6 +6355,7 @@ class MainActivity : Activity() {
             climateView.floating = false
         }
         climateView.splitMin = climateView.minimal && !full && dashRoot.height > 0
+        climateView.splitWin = !full && dashRoot.height > 0
         climateView.sheet = sheetNow
         if (!sheetNow) readCard("climate")?.takeIf { it.size == 5 }?.let { st ->
             val dn = resources.displayMetrics.density
@@ -6592,7 +6596,7 @@ class MainActivity : Activity() {
             // a split-screen size (or leaving full screen): the Climate screen and the media pop-up come back as they were last left in THIS size
             lastSplitCls = cardCls()
             val wantClim = l1ClimOpen; val wantPop = mediaWanted
-            if (!wantClim) climateView.visibility = View.GONE
+            if (!wantClim && android.os.SystemClock.uptimeMillis() - climOpenedAt > 3000L) { climateView.allowHide = true; climateView.visibility = View.GONE; climateView.allowHide = false }      // (not right after the user opened it)
             ui.post {
                 if (dashShown && !fullOrderNow) {
                     if (wantClim && climateView.visibility != View.VISIBLE) openClimate()
@@ -6904,13 +6908,13 @@ class MainActivity : Activity() {
             if (l2MediaInPlace && !l2MiniNow) l2MediaInPlace = false
             if (l2MediaInPlace) {
                 // 2/3 split: the Media button swapped the Climate panel for the media card, in the same space
-                l2ClimHidden = true; climateView.visibility = View.GONE
+                l2ClimHidden = true; climateView.allowHide = true; climateView.visibility = View.GONE; climateView.allowHide = false
                 (mediaCard.layoutParams as FrameLayout.LayoutParams).apply { height = dp(minOf(room, 150)); gravity = Gravity.TOP; setMargins(dp(8), dp(climTop), dp(8), 0) }
                 mediaCard.rhd = prefs().getBoolean("rhd", false)
                 mediaCard.visibility = View.VISIBLE; mediaCard.bringToFront(); mediaCard.requestLayout()
             }
             if (inline && !(climateView.minimal && isSplitWin())) edgeBox.post { if (dashShown && l2Applied) { if (climateView.visibility == View.VISIBLE) placeClimate() else if (!l2ClimHidden && !l2ClimClosed) openClimate() } }
-            else if (wasL2Clim && !(climateView.minimal && isSplitWin())) { climateView.visibility = View.GONE }   // no longer room for it under the cards (the Minimal screen in a split is a sheet over the window and stays)
+            else if (wasL2Clim && !(climateView.minimal && isSplitWin())) { climateView.allowHide = true; climateView.visibility = View.GONE; climateView.allowHide = false }   // no longer room for it under the cards (the Minimal screen in a split is a sheet over the window and stays)
             wasL2Clim = inline
             ui.removeCallbacks(mediaReconcile); ui.postDelayed(mediaReconcile, 500)
         }
@@ -11107,8 +11111,11 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
     var dragBase = 0f
     var allowHide = false                             // set by the paths that really mean to close the sheet; nothing else may hide it
     var onBlockedHide: (() -> Unit)? = null
+    var splitWin = false                              // the window is a split-screen size (set when the screen is placed): the original screens are protected there too
+    var onVisChange: ((Int) -> Unit)? = null
     override fun setVisibility(v: Int) {
-        if ((sheet || splitMin) && minimal && v != View.VISIBLE && visibility == View.VISIBLE && !allowHide) { onBlockedHide?.invoke(); return }
+        if (((sheet || splitMin) && minimal || splitWin) && v != View.VISIBLE && visibility == View.VISIBLE && !allowHide) { onBlockedHide?.invoke(); return }
+        if (v != visibility) onVisChange?.invoke(v)
         super.setVisibility(v)
     }
     private var dragY0 = 0f; private var dragX0 = 0f; private var dragCand = false; private var dragOn = false
