@@ -12317,7 +12317,7 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         // the top button row: heated wheel, then the five air directions
         val narrow = w < dp(560f)
         val mg = gap; val cw7 = (tw - 6 * mg) / 7f; val cw6 = cw7          // the heated wheel button is as wide as the heated seats button
-        val cwM = (tw - cw7 - 5 * mg) / 5f
+        val cwM = (tw - 2 * cw7 - 5 * mg) / 4f        // the four middle air directions; the Screen button at the end is as wide as Auto below it
         val seatLvl = maxOf(maxOf(seatLevel(0, s), seatLevel(1, s)), maxOf(seatLevel(2, s), seatLevel(3, s)))
         // the car's request for hot or cold air colours the arrows / screen of the selected air direction (and the A/C icon while A/C is on)
         val advTint = if (s.climSeen && s.climFan > 0) when (s.climAdvice) { 2 -> Color.parseColor("#2AA8FF"); 3 -> Color.parseColor("#FF5A52"); else -> 0 } else 0
@@ -12329,8 +12329,8 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         val modeG = arrayOf("face", "facefeet", "feet", "feetscreen", "defrost")
         val modeN = if (narrow) arrayOf("Face", "Face+Feet", "Feet", "Feet+Screen", "Screen") else arrayOf("Face", "Face + Feet", "Feet", "Feet + Screen", "Screen")
         for (i in 0 until 5) {
-            val x = m + cw7 + mg + i * (cwM + mg)
-            val r = RectF(x, midTop, x + cwM, midTop + rowH)
+            val x = if (i == 4) m + tw - cw7 else m + cw7 + mg + i * (cwM + mg)
+            val r = RectF(x, midTop, x + (if (i == 4) cw7 else cwM), midTop + rowH)
             val md = mgModes[i]
             val sel = s.climSeen && s.climDrvMode == md
             mgCell(r, modeG[i], modeN[i], if (sel) 4 else 0, labelLine, if (sel) advTint else 0, md != 5, false)
