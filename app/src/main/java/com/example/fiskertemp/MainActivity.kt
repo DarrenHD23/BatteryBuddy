@@ -1510,7 +1510,7 @@ class MainActivity : Activity() {
             }
         }, 4)
         box.add(CheckBox(this).apply {
-            text = "Minimal Climate screens in split screen: remove the close button and the swipe down to close (the Climate button closes it instead; the full-screen Minimal screen keeps its close button)"; isChecked = prefs().getBoolean("climSwipeClose", false)
+            text = "With Minimal climate screen in split screen mode, remove close and swipe down functionality (select climate again from Settings to show the climate screen again)"; isChecked = prefs().getBoolean("climSwipeClose", false)
             setOnCheckedChangeListener { _, on ->
                 prefs().edit().putBoolean("climSwipeClose", on).apply()
                 if (::climateView.isInitialized) { climateView.swipeClose = on; climateView.invalidate() }
@@ -10954,7 +10954,7 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         }
     var onSwipeDown: (() -> Unit)? = null
     var swipeClose = false                            // Settings (split screen + Minimal only): no close button and no swipe to close; the Climate button closes it
-    private val noX: Boolean get() = swipeClose && minimal && splitMin && !inlinePanel
+    private val noX: Boolean get() = swipeClose && minimal && splitMin
     var splitMin = false                              // split screen + Minimal (sheet or a moved / resized card): swipe down to close, no maximize / restore, title group beside the close button
     var dragBase = 0f
     var allowHide = false                             // set by the paths that really mean to close the sheet; nothing else may hide it
