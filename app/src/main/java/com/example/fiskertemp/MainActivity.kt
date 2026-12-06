@@ -2406,6 +2406,11 @@ class MainActivity : Activity() {
             }
             o.put(k, e)
         }
+        // a maximized Climate screen is not part of a preset: the place it had before is
+        if (climPrevSaved && ::climateView.isInitialized) {
+            val ck = cardKey("climate"); val pv = climPrevSize
+            if (pv != null) o.put(ck, org.json.JSONObject().put("t", "s").put("v", pv)) else o.remove(ck)
+        }
         // the custom background picture goes with the preset (kept by content, so presets with different pictures each keep their own)
         if (prefs().getInt("bgPic", 0) == CUSTOM_BG) customBgHash()?.let { h ->
             val f = java.io.File(presetBgDir(), "$h.jpg")
@@ -3525,8 +3530,7 @@ class MainActivity : Activity() {
                     val nl = if (w >= par.width) 0f else l.coerceIn(0f, par.width - w)
                     val nt = if (h >= par.height) 0f else t.coerceIn(0f, par.height - h)
                     if (Math.abs(nl - l) > 1f || Math.abs(nt - t) > 1f) {
-                        st = st.copyOf(); st[0] = st[0] + (nl - l) / d; st[1] = st[1] + (nt - t) / d
-                        prefs().edit().putString(cardKey(name), st.joinToString(",")).apply()
+                        st = st.copyOf(); st[0] = st[0] + (nl - l) / d; st[1] = st[1] + (nt - t) / d      // (applied, not saved: while the window changes size the figures are briefly out of step, and the saved place of each size must stay as it was)
                     }
                 }
             }
@@ -4047,7 +4051,16 @@ class MainActivity : Activity() {
             val lpM = v.layoutParams as? FrameLayout.LayoutParams
             val wh = if (v === tripPanel && cardSized) ",${v.scaleX},${v.scaleY}" else if (v === tripPanel && old != null && old.size == 5) ",${old[3]},${old[4]}" else if (cardFreeSize(v) && cardSized && lpM != null) ",${lpM.width / d},${lpM.height / d}" else if (cardFreeSize(v) && old != null && old.size == 5) ",${old[3]},${old[4]}" else ""
             val moved = cardSized || Math.abs(v.translationX) > 1f || Math.abs(v.translationY - (if (v === tripPanel) cardStartTy else 0f)) > 1f || Math.abs(v.scaleX - 1f) > 0.01f
-            if (moved || old != null) prefs().edit().putString(k, "${v.translationX / d},${v.translationY / d},${if (wh.isNotEmpty()) 1f else v.scaleX}$wh").apply()
+            if (v === climateView && climateView.sheet && lpM != null && (moved || old != null)) {
+                // the Minimal sheet in a split window sits at its own margins: save its real place and size from the window's top left, which is where it is put when it loads as an ordinary card
+                val sv = "${(lpM.leftMargin + v.translationX) / d},${(lpM.topMargin + v.translationY) / d},1,${lpM.width / d},${lpM.height / d}"
+                prefs().edit().putString(k, sv).apply()
+                EventLog.add("climate: saved $k = $sv")
+            } else if (moved || old != null) {
+                val sv = "${v.translationX / d},${v.translationY / d},${if (wh.isNotEmpty()) 1f else v.scaleX}$wh"
+                prefs().edit().putString(k, sv).apply()
+                if (v === climateView) EventLog.add("climate: saved $k = $sv")
+            }
         }
         for (r in cardRaised) r.translationZ = 0f
         cardRaised.clear()
@@ -6280,7 +6293,8 @@ class MainActivity : Activity() {
             val st = readCard("climate") ?: return
             val d = resources.displayMetrics.density
             val winH = dashRoot.height / d
-            val cardH = if (st.size == 5) st[4] else winH * st[2]
+            if (st.size != 5) return                 // only a place that was resized (a maximized one) can fill the window; a move alone keeps the natural size
+            val cardH = st[4]
             if (cardH >= winH * 0.85f) {
                 prefs().edit().remove(cardKey("climate")).apply()
                 EventLog.add("climate: a saved place that fills the split window was dropped (" + cardKey("climate") + ")")
@@ -11362,13 +11376,13 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         if (btnMode == 1) {
             val bw = minOf(tw * 0.62f * gs, tw * 0.86f); val bh = h * 0.58f
             val (fw, fh) = dfBox(gl, bw, bh)
-            mgGlyph(gl, r.centerX(), r.centerY(), fw, fh, fg); maxTag(r, gl, r.centerY(), fw, fh, fg)
+            mgGlyph(gl, r.centerX(), r.centerY(), fw, fh, fg); maxTag(r, gl, r.centerY(), fw, fh, fg, minOf(tw * 0.62f, bh))
             return
         }
         if (h < dp(52f)) {
             val box = h * 0.62f
             val (fw, fh) = dfBox(gl, box * gs, box)
-            mgGlyph(gl, r.left + h * 0.55f, r.centerY(), fw, fh, fg); if (gl == "sync") maxTag(r, gl, r.centerY(), fw, fh, fg)
+            mgGlyph(gl, r.left + h * 0.55f, r.centerY(), fw, fh, fg); if (gl == "sync") maxTag(r, gl, r.centerY(), fw, fh, fg, box)
             val tx0 = r.left + h * 1.0f
             fitText(lab, (tx0 + r.right - dp(3f)) / 2f, r.centerY(), (h / d * 0.34f).coerceIn(7f, 12f), fg, true, r.right - dp(4f) - tx0)
             return
@@ -11378,7 +11392,7 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         val cyI = r.top + dp(4f) + iconBox / 2f
         val bw = minOf(tw * 0.56f * gs, tw * 0.84f)
         val (fw, fh) = dfBox(gl, bw, iconBox * 0.9f)
-        mgGlyph(gl, r.centerX(), cyI, fw, fh, fg); if (gl == "sync") maxTag(r, gl, cyI, fw, fh, fg)
+        mgGlyph(gl, r.centerX(), cyI, fw, fh, fg); if (gl == "sync") maxTag(r, gl, cyI, fw, fh, fg, minOf(tw * 0.56f, iconBox * 0.9f))
         fitText(lab, r.centerX(), ly, lsz, fg, true, tw - dp(8f))
     }
 
@@ -12469,11 +12483,18 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
     }
 
     /** The word MAX under the Defrost windshield (the icon itself keeps its place, in line with the others). */
-    private fun maxTag(r: RectF, glyph: String, cy: Float, bw: Float, bh: Float, fg: Int) {
-        if (glyph == "sync") {                                  // the Sync icon is just the ring, the word goes in the middle
+    private fun maxTag(r: RectF, glyph: String, cy: Float, bw: Float, bh: Float, fg: Int, autoSide: Float = 0f) {
+        if (glyph == "sync") {                                  // the Sync icon is just the ring, the word goes in the middle: the same bold condensed lettering and size as AUTO in the next button
             val sb = mgBmp(glyph) ?: return
             val gw = sb.width * minOf(bw / sb.width, bh / sb.height)
-            fitText("SYNC", r.centerX(), cy, gw * 0.2f / d, fg, true, gw * 0.62f)
+            val ref = if (autoSide > 0f) autoSide else gw / 1.15f
+            p.style = Paint.Style.FILL; p.shader = null; p.color = fg; p.textAlign = Paint.Align.CENTER
+            p.typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+            p.textSize = ref * 0.338f
+            val tw = p.measureText("SYNC"); val lim = gw * 0.72f
+            if (tw > lim && tw > 0f) p.textSize = p.textSize * lim / tw
+            canvas.drawText("SYNC", r.centerX(), cy + p.textSize * 0.355f, p)
+            p.typeface = Typeface.DEFAULT
             return
         }
         if (glyph != "defrost") return
@@ -12504,7 +12525,7 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         when (btnMode) {
             1 -> { val bw = minOf(r.width() * 0.62f * gs, r.width() * 0.86f); val bh = r.height() * 0.58f
                 val (fw, fh) = dfBox(glyph, bw, bh)
-                mgDraw(glyph, r.centerX(), r.centerY(), fw, fh, fg, tint, layered); if (tag) maxTag(r, glyph, r.centerY(), fw, fh, fg) }
+                mgDraw(glyph, r.centerX(), r.centerY(), fw, fh, fg, tint, layered); if (tag) maxTag(r, glyph, r.centerY(), fw, fh, fg, minOf(r.width() * 0.62f, bh)) }
             2 -> fitText(label, r.centerX(), r.centerY(), sz + 2f, fg, true, r.width() - dp(8f))
             else -> {
                 // the names share one line (the lowest the largest icon needs); the icons are centred above it
@@ -12513,7 +12534,7 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
                 val iconBox = ly - r.top - dp(4f)
                 val bw = minOf(r.width() * 0.56f * gs, r.width() * 0.84f); val cyI = r.top + dp(4f) + iconBox / 2f
                 val (fw, fh) = dfBox(glyph, bw, iconBox * 0.9f)
-                mgDraw(glyph, r.centerX(), cyI, fw, fh, fg, tint, layered); if (tag) maxTag(r, glyph, cyI, fw, fh, fg)
+                mgDraw(glyph, r.centerX(), cyI, fw, fh, fg, tint, layered); if (tag) maxTag(r, glyph, cyI, fw, fh, fg, minOf(r.width() * 0.56f, iconBox * 0.9f))
                 fitText(label, r.centerX(), ly + labH * 0.45f, sz, fg, true, r.width() - dp(6f))
             }
         }
@@ -12545,9 +12566,6 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         cu12Off = false
         val left = (4000L - (System.currentTimeMillis() - seatPanelTouch)).coerceIn(0L, 4000L)
         text("Closes after 4 s with no touch", pr.centerX(), pr.bottom - foot * 0.55f, 10f, ink(190), true)
-        p.shader = null; p.style = Paint.Style.FILL; p.color = on
-        val bx0 = pr.left + dp(14f); val bx1 = pr.right - dp(14f)
-        canvas.drawRoundRect(RectF(bx0, pr.bottom - dp(7f), bx0 + (bx1 - bx0) * left / 4000f, pr.bottom - dp(4f)), dp(2f), dp(2f), p)
         if (left <= 0L) { seatPanelOpen = false; carZones.clear() } else postInvalidateDelayed(50)
     }
 
