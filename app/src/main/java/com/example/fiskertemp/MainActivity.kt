@@ -2025,11 +2025,12 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             addView(tabScroll, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(14), dp(4), dp(14), dp(4)) })
             addView(search, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(20), dp(6), dp(20), dp(4)) })
-            addView(scroller, LinearLayout.LayoutParams(-1, -2))
+            addView(scroller, LinearLayout.LayoutParams(-1, (resources.displayMetrics.heightPixels * 0.58f).toInt()))     // fixed height: the window no longer resizes from tab to tab
         }
         dialog = darkDialog().setCustomTitle(titleBar).setView(holder).create()
         applyFilter()
         dialog.show()
+        dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.62f).toInt().coerceAtLeast(dp(420)).coerceAtMost(resources.displayMetrics.widthPixels), android.view.WindowManager.LayoutParams.WRAP_CONTENT)
         // the dialog must be able to take the keyboard for the search box
         dialog.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or android.view.WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
         styleDark(dialog)
