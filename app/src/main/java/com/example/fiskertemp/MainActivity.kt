@@ -12125,6 +12125,12 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
 
     /** The word MAX under the Defrost windshield (the icon itself keeps its place, in line with the others). */
     private fun maxTag(r: RectF, glyph: String, cy: Float, bw: Float, bh: Float, fg: Int) {
+        if (glyph == "sync") {                                  // the Sync icon is just the ring, the word goes in the middle
+            val sb = mgBmp(glyph) ?: return
+            val gw = sb.width * minOf(bw / sb.width, bh / sb.height)
+            fitText("SYNC", r.centerX(), cy, gw * 0.2f / d, fg, true, gw * 0.62f)
+            return
+        }
         if (glyph != "defrost") return
         val b = mgBmp(glyph) ?: return
         val gh = b.height * minOf(bw / b.width, bh / b.height)
@@ -12141,7 +12147,7 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         p.shader = null; p.style = Paint.Style.FILL; p.color = fill; canvas.drawRoundRect(r, cr, cr, p)
         stroke(line, if (state == 0) 1f else if (state == 4) 2f else 1.6f); canvas.drawRoundRect(r, cr, cr, p)
         val sz = (r.height() / d * 0.17f).coerceIn(8f, 13f)
-        val gs = if (glyph == "recirc") 1.28f else 1f          // the Recirc car is drawn larger, so the arrows inside are larger
+        val gs = if (glyph == "recirc") 1.28f else if (glyph == "sync") 1.15f else 1f          // the Recirc car is drawn larger, so the arrows inside are larger
         when (btnMode) {
             1 -> { val bw = minOf(r.width() * 0.62f * gs, r.width() * 0.86f); val bh = r.height() * 0.58f
                 mgDraw(glyph, r.centerX(), r.centerY(), bw, bh, fg, tint, layered); maxTag(r, glyph, r.centerY(), bw, bh, fg) }
@@ -12162,6 +12168,29 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         3 -> Color.rgb(255, (200 + (70 - 200) * u).toInt(), (140 + (60 - 140) * u).toInt())
         2 -> Color.rgb((170 + (30 - 170) * u).toInt(), (232 + (150 - 232) * u).toInt(), 255)
         else -> ink()
+    }
+
+    private var seatPanelTouch = 0L
+    private val seatPanel = RectF()
+
+    /** The Minimal seats window: the cabin from above (as on the big screen); tap a seat or the wheel. It closes by itself 4 seconds after the last touch. */
+    private fun drawSeatPopup(w: Float, h: Float, s: CanSnapshot) {
+        p.shader = null; p.style = Paint.Style.FILL; p.color = Color.argb(185, 0, 0, 0); canvas.drawRect(0f, 0f, w, h, p)
+        val m = dp(8f); val ph = h - 2 * m; val pw = minOf(ph * 0.86f, w - 2 * m)
+        val pr = RectF(w / 2f - pw / 2f, m, w / 2f + pw / 2f, m + ph)
+        seatPanel.set(pr)
+        drawLiquidGlass(canvas, p, pr, dp(16f), dp(1f), null, glassBase)
+        val foot = dp(24f); val ins = dp(6f)
+        val carH = pr.height() - 2 * ins - foot
+        val cu = if (use3d) CloseUp(minOf(carH / (CU_YB - CU_YA), (pr.width() - 2 * ins) / 300f).coerceAtLeast(0.05f), pr.top + ins, pr.top + ins + carH, false) else null
+        seatRects.clear(); seatWho.clear()
+        overheadCar(pr.centerX(), pr.top + ins, pr.width() - 2 * ins, carH, s, false, s.climDrvMode, cu)
+        val left = (4000L - (System.currentTimeMillis() - seatPanelTouch)).coerceIn(0L, 4000L)
+        text("Closes after 4 s with no touch", pr.centerX(), pr.bottom - foot * 0.55f, 10f, ink(190), true)
+        p.shader = null; p.style = Paint.Style.FILL; p.color = on
+        val bx0 = pr.left + dp(14f); val bx1 = pr.right - dp(14f)
+        canvas.drawRoundRect(RectF(bx0, pr.bottom - dp(7f), bx0 + (bx1 - bx0) * left / 4000f, pr.bottom - dp(4f)), dp(2f), dp(2f), p)
+        if (left <= 0L) { seatPanelOpen = false; carZones.clear() } else postInvalidateDelayed(50)
     }
 
     private fun drawMinimal(w: Float, h: Float, s: CanSnapshot) {
@@ -12283,7 +12312,7 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
             else if (fanControl) btnRects.add(r)
         }
         drawNotice(w / 2, botTop - dp(2f), w - 2 * m)
-        if (seatPanelOpen && !seatBtn.isEmpty) drawSeatWindow(w, h, s)
+        if (seatPanelOpen && !seatBtn.isEmpty) drawSeatPopup(w, h, s)
     }
 
     /**
@@ -12427,12 +12456,19 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
             else if (!paintPanel.contains(e.x, e.y)) paintOpen = false
             invalidate(); return true
         }
+        if (seatPanelOpen && minimal) {
+            seatPanelTouch = System.currentTimeMillis()                      // every touch restarts the 4 second timer
+            val cz = carZones.indexOfFirst { it.first.contains(e.x, e.y) }
+            if (cz >= 0) { val id = carZones[cz].second; if (id in 0..3 || id == 12) carZoneTap(id) }
+            else if (!seatPanel.contains(e.x, e.y)) seatPanelOpen = false
+            invalidate(); return true
+        }
         if (seatPanelOpen) {
             val pi = seatRects.indexOfFirst { it.contains(e.x, e.y) }
             if (pi >= 0) tapSeat(pi) else seatPanelOpen = false
             invalidate(); return true
         }
-        if (!seatBtn.isEmpty && seatBtn.contains(e.x, e.y)) { seatPanelOpen = true; invalidate(); return true }
+        if (!seatBtn.isEmpty && seatBtn.contains(e.x, e.y)) { seatPanelOpen = true; seatPanelTouch = System.currentTimeMillis(); invalidate(); return true }
         val slop = dp(10f)
         if (!maxRect.isEmpty && e.x > maxRect.left - slop / 2 && e.x < maxRect.right + slop / 2 && e.y > maxRect.top - slop && e.y < maxRect.bottom + slop) { onMax?.invoke(); return true }
         if (!restRect.isEmpty && e.x > restRect.left - slop / 2 && e.x < restRect.right + slop && e.y > restRect.top - slop && e.y < restRect.bottom + slop) { onRestore?.invoke(); return true }
