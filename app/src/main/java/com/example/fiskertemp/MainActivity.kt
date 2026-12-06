@@ -11894,9 +11894,26 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
             glassBtn(rm, 0); glassBtn(rp, 1)
             val pad = dp(3f)
             fanMinus.set(rm.left - pad, rm.top - pad, rm.right + pad, rm.bottom + pad); fanPlus.set(rp.left - pad, rp.top - pad, rp.right + pad, rp.bottom + pad)
-            val lv = if (s.climFan == 0) "Off" else "${s.climFan}"
-            text(lv, fx, y0 + bz + dp(15f), 18f, if (s.climFan == 0) ink(150) else on, true)
-            text("FAN", fx, y0 + bz + dp(30f), 9f, ink(if (dayBg) 230 else 170), true)
+            if (newIcons && !minimal) {
+                // the segments stack between + and -, in the temperature colours; the fan turns beside them (outside: left in left-hand drive, right in right-hand drive)
+                val adv = if (s.climSeen && s.climFan > 0) s.climAdvice else 0
+                val sw = bz * 0.9f; val sg = dp(2.5f); val sh = (dp(40f) - 6 * sg) / 7f
+                for (i in 0 until 7) {
+                    val bot = y0 + bz + dp(40f) - i * (sh + sg)
+                    p.shader = null; p.style = Paint.Style.FILL
+                    p.color = if (i < s.climFan) fanTint(i / 6f, adv) else ink(if (dayBg) 40 else 55)
+                    canvas.drawRoundRect(RectF(fx - sw / 2f, bot - sh, fx + sw / 2f, bot), dp(2f), dp(2f), p)
+                }
+                val fz = minOf(dp(22f), bz * 0.7f)
+                val fxx = if (rhdSide) fx + sw / 2f + dp(4f) + fz / 2f else fx - sw / 2f - dp(4f) - fz / 2f
+                val fyy = y0 + bz + dp(20f)
+                if (s.climFan > 0) { mgGlyph("fan_fill", fxx, fyy, fz, fz, ink(), ((System.currentTimeMillis() % 1100L) / 1100f) * 360f); postInvalidateOnAnimation() }
+                else mgGlyph("fan_line", fxx, fyy, fz, fz, ink(150))
+            } else {
+                val lv = if (s.climFan == 0) "Off" else "${s.climFan}"
+                text(lv, fx, y0 + bz + dp(15f), 18f, if (s.climFan == 0) ink(150) else on, true)
+                text("FAN", fx, y0 + bz + dp(30f), 9f, ink(if (dayBg) 230 else 170), true)
+            }
             fanRect.set(fx - bz / 2f, y0 + bz, fx + bz / 2f, y0 + bz + dp(40f))
             return
         }
@@ -11904,7 +11921,16 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         val bt = if (cu != null) cu.bottom + dp(10f) else top + carH + dp(10f)
         val bw = minOf(dp(13f), areaW * 0.07f); val bg = dp(5f)
         val x0 = cx - (7 * bw + 6 * bg) / 2f
+        val newFan = newIcons && !minimal
+        val advF = if (s.climSeen && s.climFan > 0) s.climAdvice else 0
         for (i in 0 until 7) {
+            if (newFan) {                       // equal segments in the temperature colours
+                val rr = RectF(x0 + i * (bw + bg), bt + barsH * 0.2f, x0 + i * (bw + bg) + bw, bt + barsH * 0.2f + barsH * 0.6f)
+                p.shader = null; p.style = Paint.Style.FILL
+                p.color = if (i < s.climFan) fanTint(i / 6f, advF) else ink(if (dayBg) 40 else 55)
+                canvas.drawRoundRect(rr, dp(2f), dp(2f), p)
+                continue
+            }
             val bh = barsH * (0.24f + 0.76f * i / 6f)
             val rr = RectF(x0 + i * (bw + bg), bt + barsH - bh, x0 + i * (bw + bg) + bw, bt + barsH)
             p.style = Paint.Style.FILL
@@ -11934,6 +11960,12 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
             glassBtn(rm, 0); glassBtn(rp, 1)
             val pad = dp(3f)
             fanMinus.set(rm.left - pad, rm.top - pad, rm.right + pad, rm.bottom + pad); fanPlus.set(rp.left - pad, rp.top - pad, rp.right + pad, rp.bottom + pad)
+        }
+        if (newFan) {                           // the word is a fan icon: bold and turning when the fan is on, thin and still when it is off
+            val fz = dp(if (small) 18f else 22f)
+            if (s.climFan > 0) { mgGlyph("fan_fill", cx, ly, fz, fz, ink(), ((System.currentTimeMillis() % 1100L) / 1100f) * 360f); postInvalidateOnAnimation() }
+            else mgGlyph("fan_line", cx, ly, fz, fz, ink(150))
+            return
         }
         fan(cx - tw0 / 2 - dp(14f), ly, dp(if (small) 7f else 9f), ink(if (dayBg) 230 else 190))
         text(label, cx + dp(8f), ly, if (small) 13f else 15f, ink(), true)
