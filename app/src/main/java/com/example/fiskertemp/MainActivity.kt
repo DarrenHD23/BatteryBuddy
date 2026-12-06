@@ -1949,13 +1949,19 @@ class MainActivity : Activity() {
         val noMatch = TextView(this).apply { text = "No settings match your search."; textSize = 14f; setTextColor(Color.parseColor("#8E99A8")); visibility = View.GONE; setPadding(0, dp(16), 0, dp(16)) }
         box.addView(noMatch)
         // ---- tabs: the sections are grouped; a search looks through all of them
-        val tabNames = listOf("General", "Look", "Dashboard", "Climate", "ADAS", "Car and data")
+        val tabNames = listOf("General", "Look", "Dashboard", "Climate", "ADAS", "Car and data", "Tools and tests")
         val tabOf = mapOf("UPDATES AND BETA" to 0, "SKIN AND LAYOUT" to 1, "BACKGROUNDS" to 1, "UNITS" to 1,
             "DASHBOARD" to 2, "LAYOUT 1 OPTIONS" to 2, "LAYOUT 2 OPTIONS" to 2, "LAYOUT 3 OPTIONS" to 2,
-            "CLIMATE OPTIONS" to 3, "ADAS OPTIONS" to 4, "CAR AND DATA" to 5, "TOOLS AND TESTS" to 5)
+            "CLIMATE OPTIONS" to 3, "ADAS OPTIONS" to 4, "CAR AND DATA" to 5, "TOOLS AND TESTS" to 6)
         var curTab = prefs().getInt("settingsTab", 0).coerceIn(0, tabNames.size - 1)
         var query = ""
         val tabViews = ArrayList<TextView>()
+        // a view the search or a tab hides is remembered, so one that a setting itself keeps hidden is never shown by mistake
+        val hiddenByUs = HashSet<View>()
+        fun setVis(v: View, show: Boolean) {
+            if (show) { if (hiddenByUs.remove(v)) v.visibility = View.VISIBLE }
+            else if (v.visibility == View.VISIBLE) { hiddenByUs.add(v); v.visibility = View.GONE }
+        }
         fun applyFilter() {
             val q = query
             var shown = 0
@@ -1963,15 +1969,15 @@ class MainActivity : Activity() {
             for (sec in secs) {
                 if (sec.header != null) tab = tabOf[textOf(sec.header).trim()] ?: tab
                 val inTab = q.isNotEmpty() || tab == curTab
-                if (!inTab) { sec.header?.visibility = View.GONE; for (it in sec.items) for (v in it.views) v.visibility = View.GONE; continue }
+                if (!inTab) { sec.header?.let { setVis(it, false) }; for (it in sec.items) for (v in it.views) setVis(v, false); continue }
                 val secHit = q.isEmpty() || (sec.header != null && textOf(sec.header).lowercase().contains(q))
                 var any = false
                 for (it in sec.items) {
                     val hit = secHit || it.views.any { v -> textOf(v).lowercase().contains(q) }
-                    for (v in it.views) v.visibility = if (hit) View.VISIBLE else View.GONE
+                    for (v in it.views) setVis(v, hit)
                     if (hit) any = true
                 }
-                sec.header?.visibility = if (any || secHit) View.VISIBLE else View.GONE
+                sec.header?.let { setVis(it, any || secHit) }
                 if (any) shown++
             }
             noMatch.visibility = if (q.isNotEmpty() && shown == 0) View.VISIBLE else View.GONE
