@@ -814,7 +814,7 @@ class MainActivity : Activity() {
         climateView = ClimateScreenView(this).apply {
             onBlockedHide = { try { EventLog.add("climate sheet: a hide was ignored, from " + Throwable().stackTrace.filter { it.className.contains("fiskertemp") && !it.methodName.contains("setVisibility") }.take(4).joinToString(" < ") { it.methodName + ":" + it.lineNumber }) } catch (e: Throwable) {} }
             visibility = View.GONE; onClose = { allowHide = true; visibility = View.GONE; allowHide = false; if (l2Applied) l2ClimClosed = true else l1ClimOpen = false }      // Layout 1: remember that Climate was closed (presets and restarts keep it closed)
-            onSwipeDown = { animate().translationY(height.toFloat()).setDuration(200).withEndAction { onClose?.invoke(); translationY = 0f }.start() }
+            onSwipeDown = { animate().translationY(dragBase + height.toFloat()).setDuration(200).withEndAction { onClose?.invoke(); translationY = dragBase }.start() }
             onMax = { climateMaximize(true) }; onRestore = { climateMaximize(false) }
             onPower = { turnOn ->
                 val msg = pulse?.sendClimatePower(turnOn) ?: "CAN reader is not running"
@@ -6105,7 +6105,7 @@ class MainActivity : Activity() {
                 climateView.bringToFront(); climateView.visibility = View.VISIBLE
                 if (climateView.sheet) {
                     if (!wasShown) { climateView.translationY = (climateView.layoutParams.height).toFloat(); climateView.animate().translationY(0f).setDuration(280).setInterpolator(android.view.animation.DecelerateInterpolator()).start() }
-                } else { climateView.animate().cancel(); climateView.translationY = 0f }
+                } else { climateView.animate().cancel() }
                 if (::cardOverlay.isInitialized && cardOverlay.parent === climateView.parent) cardOverlay.bringToFront()      // the outline and grip are drawn over the Climate screen, not under it
                 if (::cautionView.isInitialized && cautionView.visibility == View.VISIBLE) cautionView.bringToFront()   // the beta notice stays on top
     }
@@ -6182,6 +6182,7 @@ class MainActivity : Activity() {
             lp.topMargin = 0; lp.height = FrameLayout.LayoutParams.MATCH_PARENT; lp.leftMargin = 0; lp.rightMargin = 0
             climateView.floating = false
         }
+        climateView.splitMin = climateView.minimal && !full && dashRoot.height > 0
         climateView.sheet = sheetNow
         if (!sheetNow) readCard("climate")?.takeIf { it.size == 5 }?.let { st ->
             val dn = resources.displayMetrics.density
@@ -10930,6 +10931,8 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
             } else { elevation = 0f; outlineProvider = android.view.ViewOutlineProvider.BACKGROUND }
         }
     var onSwipeDown: (() -> Unit)? = null
+    var splitMin = false                              // split screen + Minimal (sheet or a moved / resized card): swipe down to close, no maximize / restore, title group beside the close button
+    var dragBase = 0f
     var allowHide = false                             // set by the paths that really mean to close the sheet; nothing else may hide it
     var onBlockedHide: (() -> Unit)? = null
     override fun setVisibility(v: Int) {
@@ -11872,6 +11875,11 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         return true
     }
 
+    private fun pillW(label: String, value: String, small: Boolean, tight: Boolean): Float {
+        p.typeface = Typeface.DEFAULT; p.textSize = dp(if (small) 11f else 12f); val lw = p.measureText(label)
+        p.typeface = Typeface.DEFAULT_BOLD; p.textSize = dp(if (small) 13f else 15f); val vw = p.measureText(value)
+        return dp(if (tight) 9f else 12f) * 2 + lw + dp(if (tight) 5f else 6f) + vw
+    }
     private fun pill(right: Float, cy: Float, ph: Float, label: String, value: String, small: Boolean, tight: Boolean = false): Float {
         p.typeface = Typeface.DEFAULT; p.textSize = dp(if (small) 11f else 12f); val lw = p.measureText(label)
         p.typeface = Typeface.DEFAULT_BOLD; p.textSize = dp(if (small) 13f else 15f); val vw = p.measureText(value)
@@ -12113,8 +12121,9 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
                 stroke(Color.argb(100, 255, 255, 255), 1.2f); canvas.drawRoundRect(r, r.width() * 0.3f, r.width() * 0.3f, p)
             }
             // top left: close (not on the automatic panel)
+            val mir = splitMin && rhd
             if (!inlinePanel && !sheet) {
-                closeSmall.set(m, cyh - bsz / 2f, m + bsz, cyh + bsz / 2f)
+                if (mir) closeSmall.set(w - m - bsz, cyh - bsz / 2f, w - m, cyh + bsz / 2f) else closeSmall.set(m, cyh - bsz / 2f, m + bsz, cyh + bsz / 2f)
                 p.style = Paint.Style.FILL; p.color = Color.argb(40, 255, 255, 255); canvas.drawCircle(closeSmall.centerX(), closeSmall.centerY(), bsz / 2f, p)
                 stroke(Color.argb(100, 255, 255, 255), 1.2f); canvas.drawCircle(closeSmall.centerX(), closeSmall.centerY(), bsz / 2f, p)
                 stroke(ink(), 2.2f); p.strokeCap = Paint.Cap.ROUND
@@ -12125,8 +12134,8 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
             // top right: maximize and restore
             restRect.set(w - m - bsz, cyh - bsz / 2f, w - m, cyh + bsz / 2f)
             maxRect.set(restRect.left - dp(6f) - bsz, cyh - bsz / 2f, restRect.left - dp(6f), cyh + bsz / 2f)
-            if (!sheet) hdrBtn(maxRect); if (!sheet) hdrBtn(restRect)
-            if (!sheet) run {
+            if (!splitMin) hdrBtn(maxRect); if (!splitMin) hdrBtn(restRect)
+            if (!splitMin) run {
                 val ga = bsz * 0.22f
                 stroke(if (maximized) ink(110) else ink(), 1.9f)
                 canvas.drawRoundRect(maxRect.centerX() - ga, maxRect.centerY() - ga, maxRect.centerX() + ga, maxRect.centerY() + ga, 2f * d, 2f * d, p)
@@ -12137,16 +12146,23 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
             }
             // the outside and cabin temperatures, left of those
             val ph = hdrH * 0.80f
-            val rightEdge = if (sheet) w - m else maxRect.left
-            if (sheet) { maxRect.setEmpty(); restRect.setEmpty() }      // the sheet has no maximize / restore buttons
-            val l1 = pill(rightEdge - dp(10f), cyh, ph, "Out", temp(s.outsideC), true, true)
-            val l2x = pill(l1 - dp(8f), cyh, ph, "Cabin", temp(s.cabinC), true, true)
+            val rightEdge = if (splitMin) w - m else maxRect.left
+            if (splitMin) { maxRect.setEmpty(); restRect.setEmpty() }      // no maximize / restore buttons in split screen
+            var l2x: Float
+            if (mir) {       // right-hand drive: the temperatures go to the left side
+                val wC = pillW("Cabin", temp(s.cabinC), true, true); val wO = pillW("Out", temp(s.outsideC), true, true)
+                pill(m + wC, cyh, ph, "Cabin", temp(s.cabinC), true, true); pill(m + wC + dp(8f) + wO, cyh, ph, "Out", temp(s.outsideC), true, true)
+                l2x = w
+            } else {
+                val l1 = pill(rightEdge - dp(10f), cyh, ph, "Out", temp(s.outsideC), true, true)
+                l2x = pill(l1 - dp(8f), cyh, ph, "Cabin", temp(s.cabinC), true, true)
+            }
             // the on / off button and the title in the centre, kept clear of the close button and the temperatures
             val tsz = (hdrH / d * 0.52f).coerceIn(12f, 20f)
             p.typeface = Typeface.DEFAULT_BOLD; p.textSize = dp(tsz); val titleW = p.measureText("Climate")
             val gw = ps + dp(10f) + titleW
             val leftLim = (if (closeSmall.isEmpty) m else closeSmall.right) + dp(10f)
-            val gx = if (sheet) m else maxOf(minOf(w / 2f - gw / 2f, l2x - dp(10f) - gw), leftLim)      // the sheet has no X (swipe it down): the on/off button and title take its place
+            val gx = if (mir) (if (sheet) w - m else closeSmall.left - dp(10f)) - gw else if (splitMin) (if (sheet) m else closeSmall.right + dp(10f)) else maxOf(minOf(w / 2f - gw / 2f, l2x - dp(10f) - gw), leftLim)      // the sheet has no X (swipe it down): the on/off button and title take its place
             powerRect.set(gx, cyh - ps / 2f, gx + ps, cyh + ps / 2f)
             val isOff = s.climSeen && s.climFan == 0
             val pc = if (isOff) Color.parseColor("#FF5A5A") else on
@@ -12552,17 +12568,17 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
     }
 
     override fun onTouchEvent(e: android.view.MotionEvent): Boolean {
-        if (sheet && minimal) {
+        if (splitMin && minimal) {
             when (e.actionMasked) {
-                android.view.MotionEvent.ACTION_DOWN -> { dragY0 = e.rawY; dragX0 = e.rawX; dragOn = false; dragCand = e.y < dp(90f) && e.x > width * 0.2f && e.x < width * 0.8f }
+                android.view.MotionEvent.ACTION_DOWN -> { dragBase = translationY; dragY0 = e.rawY; dragX0 = e.rawX; dragOn = false; dragCand = e.y < dp(90f) && e.x > width * 0.2f && e.x < width * 0.8f }
                 android.view.MotionEvent.ACTION_MOVE -> if (dragCand) {
                     val dy = e.rawY - dragY0
                     if (!dragOn && dy > dp(12f) && dy > Math.abs(e.rawX - dragX0)) dragOn = true
-                    if (dragOn) { translationY = maxOf(0f, dy); return true }
+                    if (dragOn) { translationY = dragBase + maxOf(0f, dy); return true }
                 }
                 android.view.MotionEvent.ACTION_CANCEL, android.view.MotionEvent.ACTION_UP -> if (dragOn) {
                     dragOn = false; dragCand = false
-                    if (translationY > height * 0.22f) onSwipeDown?.invoke() else animate().translationY(0f).setDuration(180).start()
+                    if (translationY - dragBase > height * 0.22f) onSwipeDown?.invoke() else animate().translationY(dragBase).setDuration(180).start()
                     return true
                 }
             }
