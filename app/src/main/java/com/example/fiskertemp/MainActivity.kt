@@ -11231,8 +11231,9 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
     private val carZones = ArrayList<Pair<RectF, Int>>()     // touchable parts of the car: 0..3 a seat, 10 front window, 11 rear window, 12 steering wheel
     private var carZoneTop = 0f; private var carZoneK = 1f
     /** Layout 2 split windows with the outside seat buttons hidden: the car is shown as a close-up of the cabin so the wheel and seats are big enough to tap. */
-    private class CloseUp(val k: Float, val top: Float, val bottom: Float, val side: Boolean)
+    private class CloseUp(val k: Float, val top: Float, val bottom: Float, val side: Boolean, val ya: Float = 60f)
     private var cuOn = false
+    private var cu12Off = false          // the Minimal seats popup has no wheel, so no wheel tap either
     private val CU_YA = 60f; private val CU_YB = 412f      // the part of the car picture kept: dash to the rear seats
     /** Remembers a touchable part of the car; the numbers are in the car's own cabin drawing units. */
     private fun carZone(x0: Float, y0: Float, x1: Float, y1: Float, id: Int) {
@@ -11241,7 +11242,7 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
             // 3D car: the numbers are in its own drawing units (150 is the middle, 0 the top of the cabin drawing, -166.55 the nose)
             val zr = RectF(carRect.left + (150f + (x0 - 150f) * C3F) * carZoneK, carZoneTop + (y0 + 166.55f) * C3F * carZoneK, carRect.left + (150f + (x1 - 150f) * C3F) * carZoneK, carZoneTop + (y1 + 166.55f) * C3F * carZoneK)
             if (cuOn) {
-                if (id == 10 || id == 11) return              // the window taps are cropped away; the Defrost tiles do the same job
+                if (id == 10 || id == 11 || (id == 12 && cu12Off)) return              // the window taps are cropped away; the Defrost tiles do the same job
                 val mw = maxOf(zr.width(), dp(44f)); val mh = maxOf(zr.height(), dp(44f))      // never smaller than a fingertip
                 zr.set(zr.centerX() - mw / 2f, zr.centerY() - mh / 2f, zr.centerX() + mw / 2f, zr.centerY() + mh / 2f)
             }
@@ -11330,7 +11331,7 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
             fillP(0xFF0B101B.toInt()); rr(18f, 198f, 9f, 9f, 2f)
         }
 
-        val carTop0 = if (cu != null) cu.top - (CU_YA + 166.55f) * cu.k else top + (carH - 676f * sy * k) / 2f
+        val carTop0 = if (cu != null) cu.top - (cu.ya + 166.55f) * cu.k else top + (carH - 676f * sy * k) / 2f
         carRect.set(cx - 150f * k, carTop0, cx + 150f * k, carTop0 + 676f * sy * k)
         carZones.clear(); carZoneTop = carTop0; carZoneK = k
         if (use3d) {
@@ -12182,9 +12183,12 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         drawLiquidGlass(canvas, p, pr, dp(16f), dp(1f), null, glassBase)
         val foot = dp(24f); val ins = dp(6f)
         val carH = pr.height() - 2 * ins - foot
-        val cu = if (use3d) CloseUp(minOf(carH / (CU_YB - CU_YA), (pr.width() - 2 * ins) / 300f).coerceAtLeast(0.05f), pr.top + ins, pr.top + ins + carH, false) else null
+        val ya = 148f      // starts below the steering wheel (it ends at about 142), so only the seats show
+        val cu = if (use3d) CloseUp(minOf(carH / (CU_YB - ya), (pr.width() - 2 * ins) / 300f).coerceAtLeast(0.05f), pr.top + ins, pr.top + ins + carH, false, ya) else null
         seatRects.clear(); seatWho.clear()
+        cu12Off = true
         overheadCar(pr.centerX(), pr.top + ins, pr.width() - 2 * ins, carH, s, false, s.climDrvMode, cu)
+        cu12Off = false
         val left = (4000L - (System.currentTimeMillis() - seatPanelTouch)).coerceIn(0L, 4000L)
         text("Closes after 4 s with no touch", pr.centerX(), pr.bottom - foot * 0.55f, 10f, ink(190), true)
         p.shader = null; p.style = Paint.Style.FILL; p.color = on
