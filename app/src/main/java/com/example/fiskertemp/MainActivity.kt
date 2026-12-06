@@ -1510,7 +1510,7 @@ class MainActivity : Activity() {
             }
         }, 4)
         box.add(CheckBox(this).apply {
-            text = "Minimal Climate screens: remove the close button and swipe down to close instead (off: the close button is shown)"; isChecked = prefs().getBoolean("climSwipeClose", false)
+            text = "Minimal Climate screens in split screen: remove the close button and the swipe down to close (the Climate button closes it instead; the full-screen Minimal screen keeps its close button)"; isChecked = prefs().getBoolean("climSwipeClose", false)
             setOnCheckedChangeListener { _, on ->
                 prefs().edit().putBoolean("climSwipeClose", on).apply()
                 if (::climateView.isInitialized) { climateView.swipeClose = on; climateView.invalidate() }
@@ -10953,8 +10953,8 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
             } else { elevation = 0f; outlineProvider = android.view.ViewOutlineProvider.BACKGROUND }
         }
     var onSwipeDown: (() -> Unit)? = null
-    var swipeClose = false                            // Settings: Minimal screens have no close button and are swiped down to close
-    private val noX: Boolean get() = swipeClose && minimal && !inlinePanel
+    var swipeClose = false                            // Settings (split screen + Minimal only): no close button and no swipe to close; the Climate button closes it
+    private val noX: Boolean get() = swipeClose && minimal && splitMin && !inlinePanel
     var splitMin = false                              // split screen + Minimal (sheet or a moved / resized card): swipe down to close, no maximize / restore, title group beside the close button
     var dragBase = 0f
     var allowHide = false                             // set by the paths that really mean to close the sheet; nothing else may hide it
@@ -12596,7 +12596,7 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
     }
 
     override fun onTouchEvent(e: android.view.MotionEvent): Boolean {
-        if ((splitMin || noX) && minimal) {
+        if (splitMin && !swipeClose && minimal) {
             when (e.actionMasked) {
                 android.view.MotionEvent.ACTION_DOWN -> { dragBase = translationY; dragY0 = e.rawY; dragX0 = e.rawX; dragOn = false; dragCand = e.y < dp(90f) && e.x > width * 0.2f && e.x < width * 0.8f }
                 android.view.MotionEvent.ACTION_MOVE -> if (dragCand) {
