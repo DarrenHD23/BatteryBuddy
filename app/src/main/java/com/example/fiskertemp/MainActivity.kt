@@ -389,6 +389,7 @@ class MainActivity : Activity() {
         restoreStaleDuck()
         super.onCreate(savedInstanceState)
         EventLog.init(this)
+        closeExtraTasks()
         Root.blocked = getSharedPreferences("prefs", MODE_PRIVATE).getBoolean("testNoCan", false)
         val tStart = android.os.SystemClock.uptimeMillis()
         EventLog.add("app start (" + (try { packageManager.getPackageInfo(packageName, 0).versionName } catch (e: Exception) { "?" }) + ")")
@@ -2923,6 +2924,19 @@ class MainActivity : Activity() {
         ui.post(r)
     }
     /** On every app start: if the music was left lowered for a door (the car was switched off, or the app closed, before it came back up), put it back to the level it had been at. */
+    /** Only one Battery Buddy card should show in Recents: any other task of this app (left over from an update, a crash or a second launch) is closed. */
+    private fun closeExtraTasks() {
+        try {
+            val am = getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager
+            var n = 0
+            for (t in am.appTasks) {
+                val id = try { t.taskInfo.taskId } catch (e: Exception) { continue }
+                if (id != taskId) { try { t.finishAndRemoveTask(); n++ } catch (e: Exception) { } }
+            }
+            if (n > 0) EventLog.add("closed $n extra Battery Buddy card(s) in Recents")
+        } catch (e: Exception) { }
+    }
+    override fun onNewIntent(intent: Intent?) { super.onNewIntent(intent); setIntent(intent); closeExtraTasks() }
     private fun restoreStaleDuck() {
         ui.postDelayed({
             try {
