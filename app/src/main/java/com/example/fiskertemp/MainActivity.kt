@@ -3255,7 +3255,13 @@ class MainActivity : Activity() {
         set(v) { clsSet("climClosed", v) }
     /** Layouts 1 and 3: is the Climate screen open (it comes up by itself in full screen unless it was closed there; in a split it is open only if it was left open in that size). */
     private var l1ClimOpen: Boolean
-        get() = clsGet("climOpen", "l1Climate", false, cardCls() == "full")
+        get() {
+            val p = prefs()
+            if (p.contains(clsKey("climOpen"))) return p.getBoolean(clsKey("climOpen"), false)
+            // a window size the user never opened or closed it in: the same as in full screen (its own remembered state there, else open)
+            val fk = "climOpen_L${curLayout()}_full"
+            return if (p.contains(fk)) p.getBoolean(fk, false) else clsGet("climOpen", "l1Climate", true, true)
+        }
         set(v) { clsSet("climOpen", v) }
     /** The media card (full screen) or the pop-up (split), for this layout and window size. Defaults to what the old single setting said. */
     private var mediaWanted: Boolean
@@ -6295,7 +6301,7 @@ class MainActivity : Activity() {
             val winH = dashRoot.height / d
             if (st.size != 5) return                 // only a place that was resized (a maximized one) can fill the window; a move alone keeps the natural size
             val cardH = st[4]
-            if (cardH >= winH * 0.85f) {
+            if (cardH >= winH * 0.97f) {
                 prefs().edit().remove(cardKey("climate")).apply()
                 EventLog.add("climate: a saved place that fills the split window was dropped (" + cardKey("climate") + ")")
             }
@@ -6904,7 +6910,7 @@ class MainActivity : Activity() {
                 mediaCard.visibility = View.VISIBLE; mediaCard.bringToFront(); mediaCard.requestLayout()
             }
             if (inline && !(climateView.minimal && isSplitWin())) edgeBox.post { if (dashShown && l2Applied) { if (climateView.visibility == View.VISIBLE) placeClimate() else if (!l2ClimHidden && !l2ClimClosed) openClimate() } }
-            else if (wasL2Clim) { climateView.visibility = View.GONE }   // no longer room for it under the cards
+            else if (wasL2Clim && !(climateView.minimal && isSplitWin())) { climateView.visibility = View.GONE }   // no longer room for it under the cards (the Minimal screen in a split is a sheet over the window and stays)
             wasL2Clim = inline
             ui.removeCallbacks(mediaReconcile); ui.postDelayed(mediaReconcile, 500)
         }
@@ -12431,9 +12437,10 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
     private fun drawSeatWindow(w: Float, h: Float, s: CanSnapshot) {
         val m = dp(10f); val pad = dp(6f); val drvRight = rhdSide
             // the seat window of the short version: dims the screen, four seats in a row with names under them
-            p.style = Paint.Style.FILL; p.color = Color.argb(185, 0, 0, 0); canvas.drawRect(0f, 0f, w, h, p)
+            p.style = Paint.Style.FILL; p.color = seatSolidBg(); canvas.drawRect(0f, 0f, w, h, p)
             val pw = minOf(w - 2 * m, dp(460f)); val ph = h - 2 * pad
             val pr = RectF(w / 2f - pw / 2f, pad, w / 2f + pw / 2f, pad + ph)
+            p.color = seatSolidPanel(); canvas.drawRoundRect(pr, dp(16f), dp(16f), p)
             drawLiquidGlass(canvas, p, pr, dp(16f), dp(1f), null, glassBase)
             val labH = dp(16f)
             val isz = minOf(ph - labH - dp(14f), pw / 4f - dp(14f), dp(64f)).coerceAtLeast(dp(24f))
@@ -12546,15 +12553,19 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         else -> ink()
     }
 
+    /** The seats window is solid: nothing of the screen shows through it. */
+    private fun seatSolidBg() = if (dayBg) Color.rgb(228, 232, 238) else Color.rgb(12, 15, 22)
+    private fun seatSolidPanel() = if (dayBg) Color.rgb(246, 248, 251) else Color.rgb(30, 36, 48)
     private var seatPanelTouch = 0L
     private val seatPanel = RectF()
 
     /** The Minimal seats window: the cabin from above (as on the big screen); tap a seat or the wheel. It closes by itself 4 seconds after the last touch. */
     private fun drawSeatPopup(w: Float, h: Float, s: CanSnapshot) {
-        p.shader = null; p.style = Paint.Style.FILL; p.color = Color.argb(185, 0, 0, 0); canvas.drawRect(0f, 0f, w, h, p)
+        p.shader = null; p.style = Paint.Style.FILL; p.color = seatSolidBg(); canvas.drawRect(0f, 0f, w, h, p)
         val m = dp(8f); val ph = h - 2 * m; val pw = minOf(ph * 0.86f, w - 2 * m)
         val pr = RectF(w / 2f - pw / 2f, m, w / 2f + pw / 2f, m + ph)
         seatPanel.set(pr)
+        p.color = seatSolidPanel(); canvas.drawRoundRect(pr, dp(16f), dp(16f), p)
         drawLiquidGlass(canvas, p, pr, dp(16f), dp(1f), null, glassBase)
         val foot = dp(24f); val ins = dp(6f)
         val carH = pr.height() - 2 * ins - foot
