@@ -12101,12 +12101,14 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
     }
 
     /** A white-on-transparent glyph, tinted [col], fitted (keeping its shape) into a box around the centre. */
-    private fun mgGlyph(n: String, cx: Float, cy: Float, bw: Float, bh: Float, col: Int) {
+    private fun mgGlyph(n: String, cx: Float, cy: Float, bw: Float, bh: Float, col: Int, rot: Float = 0f) {
         val b = mgBmp(n) ?: return
         val k = minOf(bw / b.width, bh / b.height)
         val gw = b.width * k; val gh = b.height * k
         mgPaint.colorFilter = android.graphics.PorterDuffColorFilter(col, android.graphics.PorterDuff.Mode.SRC_IN)
+        if (rot != 0f) { canvas.save(); canvas.rotate(rot, cx, cy) }
         canvas.drawBitmap(b, null, RectF(cx - gw / 2f, cy - gh / 2f, cx + gw / 2f, cy + gh / 2f), mgPaint)
+        if (rot != 0f) canvas.restore()
         mgPaint.colorFilter = null
     }
 
@@ -12114,24 +12116,32 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
     private val mgRedFg = Color.parseColor("#FF8F89")
 
     /** One Minimal button: state 0 off, 1 on (the skin colour), 2 on and red (heating and defrost). Icon and name, icon only or name only (Settings). */
-    private fun mgCell(r: RectF, glyph: String, label: String, state: Int, labelLine: Float) {
+    /** A glyph in one colour; or, with [tint], either the whole glyph in the tint, or (layered) its body in [col] and its coloured part (arrows / screen) in the tint. */
+    private fun mgDraw(n: String, cx: Float, cy: Float, bw: Float, bh: Float, col: Int, tint: Int, layered: Boolean) {
+        if (tint == 0) mgGlyph(n, cx, cy, bw, bh, col)
+        else if (layered) { mgGlyph(n + "_r", cx, cy, bw, bh, col); mgGlyph(n + "_c", cx, cy, bw, bh, tint) }
+        else mgGlyph(n, cx, cy, bw, bh, tint)
+    }
+
+    private fun mgCell(r: RectF, glyph: String, label: String, state: Int, labelLine: Float, tint: Int = 0, layered: Boolean = false) {
         val cr = minOf(minOf(r.height(), r.width()) * 0.22f, dp(18f))
         val acc = on
-        val fill = when (state) { 2 -> Color.argb(55, 242, 58, 50); 1 -> Color.argb(80, Color.red(acc), Color.green(acc), Color.blue(acc)); 3 -> if (dayBg) Color.argb(60, 0, 0, 0) else Color.argb(90, 255, 255, 255); else -> if (dayBg) Color.argb(22, 0, 0, 0) else Color.argb(30, 255, 255, 255) }
-        val line = when (state) { 2 -> mgRed; 1 -> acc; 3 -> ink(200); else -> ink(70) }
-        val fg = when (state) { 2 -> mgRedFg; 1 -> mixC(acc, Color.WHITE, 0.45f); 3 -> ink(); else -> ink(205) }
+        val fill = when (state) { 2 -> Color.argb(55, 242, 58, 50); 1 -> Color.argb(80, Color.red(acc), Color.green(acc), Color.blue(acc)); 3 -> if (dayBg) Color.argb(60, 0, 0, 0) else Color.argb(90, 255, 255, 255); else -> if (dayBg) Color.argb(22, 0, 0, 0) else Color.argb(30, 255, 255, 255) }   // 4 = the selected air direction: a white outline, no tint
+        val line = when (state) { 2 -> mgRed; 1 -> acc; 3 -> ink(200); 4 -> ink(); else -> ink(70) }
+        val fg = when (state) { 2 -> mgRedFg; 1 -> mixC(acc, Color.WHITE, 0.45f); 3 -> ink(); 4 -> ink(); else -> ink(205) }
         p.shader = null; p.style = Paint.Style.FILL; p.color = fill; canvas.drawRoundRect(r, cr, cr, p)
-        stroke(line, if (state == 0) 1f else 1.6f); canvas.drawRoundRect(r, cr, cr, p)
+        stroke(line, if (state == 0) 1f else if (state == 4) 2f else 1.6f); canvas.drawRoundRect(r, cr, cr, p)
         val sz = (r.height() / d * 0.17f).coerceIn(8f, 13f)
+        val gs = if (glyph == "recirc") 1.28f else 1f          // the Recirc car is drawn larger, so the arrows inside are larger
         when (btnMode) {
-            1 -> mgGlyph(glyph, r.centerX(), r.centerY(), r.width() * 0.62f, r.height() * 0.58f, fg)
+            1 -> mgDraw(glyph, r.centerX(), r.centerY(), minOf(r.width() * 0.62f * gs, r.width() * 0.86f), r.height() * 0.58f, fg, tint, layered)
             2 -> fitText(label, r.centerX(), r.centerY(), sz + 2f, fg, true, r.width() - dp(8f))
             else -> {
                 // the names share one line (the lowest the largest icon needs); the icons are centred above it
                 val ly = r.top + labelLine
                 val labH = r.bottom - ly
                 val iconBox = ly - r.top - dp(4f)
-                mgGlyph(glyph, r.centerX(), r.top + dp(4f) + iconBox / 2f, r.width() * 0.56f, iconBox * 0.9f, fg)
+                mgDraw(glyph, r.centerX(), r.top + dp(4f) + iconBox / 2f, minOf(r.width() * 0.56f * gs, r.width() * 0.84f), iconBox * 0.9f, fg, tint, layered)
                 fitText(label, r.centerX(), ly + labH * 0.45f, sz, fg, true, r.width() - dp(6f))
             }
         }
@@ -12182,8 +12192,8 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
             tempBtns.add(minus); tempBtns.add(plus); tempBtnInfo.add(Pair(driver, -1)); tempBtnInfo.add(Pair(driver, 1))
             val mw = plus.left - minus.right - dp(4f); val mx = (minus.right + plus.left) / 2f
             val lab = (topH / d * 0.17f).coerceIn(9f, 15f)
-            fitText(name, mx, top0 + topH * 0.27f, lab, ink(if (dayBg) 235 else 215), true, mw)
-            fitText(temp(t), mx, top0 + topH * 0.67f, (topH / d * 0.40f).coerceIn(14f, 40f), if (t == null) off else tempColor(t), true, mw)
+            fitText(name, mx, top0 + topH * 0.20f, lab, ink(if (dayBg) 235 else 215), true, mw)
+            fitText(temp(t), mx, cy + topH * 0.12f, (topH / d * 0.40f).coerceIn(14f, 40f), if (t == null) off else tempColor(t), true, mw)
         }
         tempBlock(m, if (drvRight) "Passenger" else "Driver", if (drvRight) s.climPassT else s.climDrvT, !drvRight)
         // the fan block
@@ -12197,9 +12207,17 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
             fanMinus.set(minus); fanPlus.set(plus)
             val lv = if (s.climFan == 0) "Fan off" else "Fan ${s.climFan}"
             val mw = plus.left - minus.right - dp(4f)
-            fitText(lv, (minus.right + plus.left) / 2f, top0 + topH * 0.27f, (topH / d * 0.17f).coerceIn(9f, 15f), if (s.climFan == 0) ink(150) else ink(), true, mw)
+            val fcx = (minus.right + plus.left) / 2f
+            if (btnMode == 1) {
+                // icons only: the word is a fan icon, bold and spinning when the fan is on, thin and still when it is off
+                val fz = minOf(topH * 0.26f, dp(26f)); val fy = top0 + topH * 0.20f
+                if (s.climFan > 0) {
+                    mgGlyph("fan_fill", fcx, fy, fz, fz, ink(), ((System.currentTimeMillis() % 1100L) / 1100f) * 360f)
+                    postInvalidateOnAnimation()
+                } else mgGlyph("fan_line", fcx, fy, fz, fz, ink(150))
+            } else fitText(lv, fcx, top0 + topH * 0.20f, (topH / d * 0.17f).coerceIn(9f, 15f), if (s.climFan == 0) ink(150) else ink(), true, mw)
             val bars = 7; val bg = dp(3f); val barW = ((mw - bg * (bars - 1)) / bars).coerceAtMost(dp(12f)).coerceAtLeast(dp(2f))
-            val bt = barW * bars + bg * (bars - 1); val bh = topH * 0.26f; val bx = (minus.right + plus.left) / 2f - bt / 2f; val by = top0 + topH * 0.52f
+            val bt = barW * bars + bg * (bars - 1); val bh = topH * 0.26f; val bx = (minus.right + plus.left) / 2f - bt / 2f; val by = cy - bh / 2f
             for (i in 0 until bars) {
                 p.shader = null; p.style = Paint.Style.FILL
                 p.color = if (i < s.climFan) on else ink(if (dayBg) 40 else 55)
@@ -12207,14 +12225,16 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
             }
         }
         tempBlock(m + bw + gap + fw + gap, if (drvRight) "Driver" else "Passenger", if (drvRight) s.climDrvT else s.climPassT, drvRight)
-        // the middle row: heated seats, then the five air directions
+        // the top button row: heated wheel, then the five air directions
         val narrow = w < dp(560f)
         val mg = gap; val cw6 = (tw - 5 * mg) / 6f
         val seatLvl = maxOf(maxOf(seatLevel(0, s), seatLevel(1, s)), maxOf(seatLevel(2, s), seatLevel(3, s)))
+        // the car's request for hot or cold air colours the arrows / screen of the selected air direction (and the A/C icon while A/C is on)
+        val advTint = if (s.climSeen && s.climFan > 0) when (s.climAdvice) { 2 -> Color.parseColor("#2AA8FF"); 3 -> Color.parseColor("#FF5A52"); else -> 0 } else 0
         run {
             val r = RectF(m, midTop, m + cw6, midTop + rowH)
-            seatBtn.set(r)
-            mgCell(r, "seats", "Seats", if (seatLvl > 0) 2 else 0, labelLine)
+            mgCell(r, "wheel", if (narrow) "Wheel" else "Heated wheel", if (s.climWheelOn()) 2 else 0, labelLine)
+            if (fanControl) wheelRect.set(r)
         }
         val modeG = arrayOf("face", "facefeet", "feet", "feetscreen", "defrost")
         val modeN = if (narrow) arrayOf("Face", "Face+Feet", "Feet", "Feet+Screen", "Screen") else arrayOf("Face", "Face + Feet", "Feet", "Feet + Screen", "Screen")
@@ -12222,13 +12242,14 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
             val x = m + (i + 1) * (cw6 + mg)
             val r = RectF(x, midTop, x + cw6, midTop + rowH)
             val md = mgModes[i]
-            mgCell(r, modeG[i], modeN[i], if (s.climSeen && s.climDrvMode == md) 1 else 0, labelLine)
+            val sel = s.climSeen && s.climDrvMode == md
+            mgCell(r, modeG[i], modeN[i], if (sel) 4 else 0, labelLine, if (sel) advTint else 0, md != 5)
             modeRects.add(r)
         }
-        // the bottom row: heated wheel, A/C, defrost, rear defrost, recirc, sync, auto
+        // the bottom row: heated seats, A/C, defrost, rear defrost, recirc, sync, auto
         val cw7 = (tw - 6 * mg) / 7f
         val defs = listOf(
-            Triple("wheel", if (narrow) "Wheel" else "Heated wheel", if (s.climWheelOn()) 2 else 0),
+            Triple("seats", "Seats", if (seatLvl > 0) 2 else 0),
             Triple("ac", "A/C", if (s.climAc) 1 else 0),
             Triple("defrost", "Defrost", if (s.climMaxDefrost) 2 else 0),
             Triple("rear", if (narrow) "Rear" else "Rear Defrost", if (s.rearDefrost == true) 2 else 0),
@@ -12238,8 +12259,8 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         for (i in 0 until 7) {
             val x = m + i * (cw7 + mg)
             val r = RectF(x, botTop, x + cw7, botTop + rowH)
-            mgCell(r, defs[i].first, defs[i].second, defs[i].third, labelLine)
-            if (i == 0) { if (fanControl) wheelRect.set(r) }
+            mgCell(r, defs[i].first, defs[i].second, defs[i].third, labelLine, if (i == 1 && s.climAc) advTint else 0)
+            if (i == 0) seatBtn.set(r)
             else if (i == 3) rearRect.set(r)
             else if (fanControl) btnRects.add(r)
         }
