@@ -813,6 +813,7 @@ class MainActivity : Activity() {
         edgeBox.addView(btnBar, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, dp(8), dp(16)) })
         climateView = ClimateScreenView(this).apply {
             visibility = View.GONE; onClose = { visibility = View.GONE; if (l2Applied) l2ClimClosed = true else l1ClimOpen = false }      // Layout 1: remember that Climate was closed (presets and restarts keep it closed)
+            onSwipeDown = { animate().translationY(height.toFloat()).setDuration(200).withEndAction { onClose?.invoke(); translationY = 0f }.start() }
             onMax = { climateMaximize(true) }; onRestore = { climateMaximize(false) }
             onPower = { turnOn ->
                 val msg = pulse?.sendClimatePower(turnOn) ?: "CAN reader is not running"
@@ -6096,8 +6097,12 @@ class MainActivity : Activity() {
                 climateView.snap = canSnap; climateView.fahrenheit = useFahrenheit
                 applyClimateColors()
                 climateView.fanControl = prefs().getBoolean("climateTx", true)
+                val wasShown = climateView.visibility == View.VISIBLE
                 placeClimate()
                 climateView.bringToFront(); climateView.visibility = View.VISIBLE
+                if (climateView.sheet) {
+                    if (!wasShown) { climateView.translationY = (climateView.layoutParams.height).toFloat(); climateView.animate().translationY(0f).setDuration(280).setInterpolator(android.view.animation.DecelerateInterpolator()).start() }
+                } else { climateView.animate().cancel(); climateView.translationY = 0f }
                 if (::cardOverlay.isInitialized && cardOverlay.parent === climateView.parent) cardOverlay.bringToFront()      // the outline and grip are drawn over the Climate screen, not under it
                 if (::cautionView.isInitialized && cautionView.visibility == View.VISIBLE) cautionView.bringToFront()   // the beta notice stays on top
     }
@@ -6133,8 +6138,10 @@ class MainActivity : Activity() {
         climateView.requestLayout(); climateView.invalidate()
     }
 
+    private var sheetNow = false
     private fun placeClimate() {
         val lp = climateView.layoutParams as FrameLayout.LayoutParams
+        sheetNow = false
         lp.width = FrameLayout.LayoutParams.MATCH_PARENT; climateView.maximized = false
         val full = try {
             android.os.Build.VERSION.SDK_INT >= 30 && windowManager.currentWindowMetrics.bounds.height() >= windowManager.maximumWindowMetrics.bounds.height() * 0.8
@@ -6158,15 +6165,16 @@ class MainActivity : Activity() {
             lp.topMargin = top; lp.height = hgt; lp.leftMargin = dp(8); lp.rightMargin = dp(8); lp.bottomMargin = 0
             climateView.floating = true
         } else if (climateView.minimal && dashRoot.height > 0) {
-            // split screen with the Minimal screens: a card of its own near the bottom (move and resize it like any card), not the whole window
-            val hgt = minOf(dp(300), dashRoot.height - dp(70)).coerceAtLeast(dp(245))
-            lp.topMargin = (dashRoot.height - hgt - dp(70)).coerceAtLeast(0); lp.height = hgt; lp.leftMargin = dp(8); lp.rightMargin = dp(8); lp.bottomMargin = 0
-            climateView.floating = true
+            // split screen with the Minimal screens: a sheet that rises from the bottom to two thirds of the window
+            val hgt = (dashRoot.height * 2f / 3f).toInt().coerceAtLeast(dp(245))
+            lp.topMargin = (dashRoot.height - hgt).coerceAtLeast(0); lp.height = hgt; lp.leftMargin = dp(8); lp.rightMargin = dp(8); lp.bottomMargin = 0
+            climateView.floating = false; sheetNow = true
         } else {
             lp.topMargin = 0; lp.height = FrameLayout.LayoutParams.MATCH_PARENT; lp.leftMargin = 0; lp.rightMargin = 0
             climateView.floating = false
         }
-        readCard("climate")?.takeIf { it.size == 5 }?.let { st ->
+        climateView.sheet = sheetNow
+        if (!sheetNow) readCard("climate")?.takeIf { it.size == 5 }?.let { st ->
             val dn = resources.displayMetrics.density
             lp.width = maxOf((st[3] * dn).toInt(), dp(480)); lp.height = (st[4] * dn).toInt().coerceIn(dp(245), climateMaxH(st[1] * dn)); lp.rightMargin = 0; lp.bottomMargin = 0; climateView.floating = true; climateSizedByUs = true
             climateView.maximized = lp.height >= climateMaxH(st[1] * dn) - dp(6) && lp.width >= dashRoot.width - dp(24)
@@ -10901,6 +10909,9 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         c3Body = out; c3BodyIdx = idx
         return out
     }
+    var sheet = false                                 // split screen + Minimal: shown as a bottom sheet that slides up and is swiped down from the top centre
+    var onSwipeDown: (() -> Unit)? = null
+    private var dragY0 = 0f; private var dragX0 = 0f; private var dragCand = false; private var dragOn = false
     var minimal = false                               // Settings: "Use Minimal Climate screens" (default off): the icon layout instead of the original screens
     var hideSeatIcons = false                         // Settings: no seat buttons outside the car (the seats in the car drawing still work)
         set(v) { if (field != v) { field = v; invalidate() } }
@@ -12244,6 +12255,7 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         val hdrH = if (hasHeader) (h * 0.105f).coerceIn(dp(26f), dp(40f)) else 0f
         val hg = if (hasHeader) gap else 0f
         if (hasHeader) drawSmallHeader(w, pad, hdrH, m, s)
+        if (sheet) { p.shader = null; p.style = Paint.Style.FILL; p.color = ink(110); canvas.drawRoundRect(RectF(w / 2f - dp(22f), dp(2f), w / 2f + dp(22f), dp(5f)), dp(2f), dp(2f), p) }      // the grab bar: swipe down from the top centre to put it away
         val avail = (h - 2 * pad - hdrH - hg - 2 * gap).coerceAtLeast(dp(80f))
         val topH = minOf(maxOf(avail * 0.30f, dp(36f)), dp(150f))
         val rowH = ((avail - topH) / 2f).coerceAtLeast(dp(30f))
@@ -12491,6 +12503,21 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
     }
 
     override fun onTouchEvent(e: android.view.MotionEvent): Boolean {
+        if (sheet && minimal) {
+            when (e.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> { dragY0 = e.rawY; dragX0 = e.rawX; dragOn = false; dragCand = e.y < dp(90f) && e.x > width * 0.2f && e.x < width * 0.8f }
+                android.view.MotionEvent.ACTION_MOVE -> if (dragCand) {
+                    val dy = e.rawY - dragY0
+                    if (!dragOn && dy > dp(12f) && dy > Math.abs(e.rawX - dragX0)) dragOn = true
+                    if (dragOn) { translationY = maxOf(0f, dy); return true }
+                }
+                android.view.MotionEvent.ACTION_CANCEL, android.view.MotionEvent.ACTION_UP -> if (dragOn) {
+                    dragOn = false; dragCand = false
+                    if (translationY > height * 0.22f) onSwipeDown?.invoke() else animate().translationY(0f).setDuration(180).start()
+                    return true
+                }
+            }
+        }
         if (e.action != android.view.MotionEvent.ACTION_UP) return true
         if (paintOpen) {
             val pi = paintRects.indexOfFirst { it.contains(e.x, e.y) }
