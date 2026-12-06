@@ -3399,6 +3399,7 @@ class MainActivity : Activity() {
         val d = resources.displayMetrics.density
         var needRelayout = false
         for ((name, v) in movableCards()) {
+            if (v === climateView && climateView.sheet) { climateView.pivotX = 0f; climateView.pivotY = 0f; climateView.scaleX = 1f; climateView.scaleY = 1f; climateView.translationX = 0f; continue }      // the split-screen sheet is not a card: no saved place, size or offset applies to it
             var st = readCard(name)
             // the media cards and the Climate screen are pulled fully back on screen (a card half over the edge can be lost)
             if (st != null && (v === mediaCard || v === mediaPopup || v === climateView) && v.width > 0) {
