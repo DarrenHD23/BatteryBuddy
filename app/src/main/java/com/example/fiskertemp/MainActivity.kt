@@ -12123,6 +12123,15 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         else mgGlyph(n, cx, cy, bw, bh, tint)
     }
 
+    /** The word MAX under the Defrost windshield (the icon itself keeps its place, in line with the others). */
+    private fun maxTag(r: RectF, glyph: String, cy: Float, bw: Float, bh: Float, fg: Int) {
+        if (glyph != "defrost") return
+        val b = mgBmp(glyph) ?: return
+        val gh = b.height * minOf(bw / b.width, bh / b.height)
+        val sz = (r.height() / d * 0.105f).coerceIn(6f, 10f)
+        fitText("MAX", r.centerX(), cy + gh / 2f + dp(sz * 0.62f), sz, fg, true, r.width() * 0.7f)
+    }
+
     private fun mgCell(r: RectF, glyph: String, label: String, state: Int, labelLine: Float, tint: Int = 0, layered: Boolean = false) {
         val cr = minOf(minOf(r.height(), r.width()) * 0.22f, dp(18f))
         val acc = on
@@ -12134,17 +12143,25 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         val sz = (r.height() / d * 0.17f).coerceIn(8f, 13f)
         val gs = if (glyph == "recirc") 1.28f else 1f          // the Recirc car is drawn larger, so the arrows inside are larger
         when (btnMode) {
-            1 -> mgDraw(glyph, r.centerX(), r.centerY(), minOf(r.width() * 0.62f * gs, r.width() * 0.86f), r.height() * 0.58f, fg, tint, layered)
+            1 -> { val bw = minOf(r.width() * 0.62f * gs, r.width() * 0.86f); val bh = r.height() * 0.58f
+                mgDraw(glyph, r.centerX(), r.centerY(), bw, bh, fg, tint, layered); maxTag(r, glyph, r.centerY(), bw, bh, fg) }
             2 -> fitText(label, r.centerX(), r.centerY(), sz + 2f, fg, true, r.width() - dp(8f))
             else -> {
                 // the names share one line (the lowest the largest icon needs); the icons are centred above it
                 val ly = r.top + labelLine
                 val labH = r.bottom - ly
                 val iconBox = ly - r.top - dp(4f)
-                mgDraw(glyph, r.centerX(), r.top + dp(4f) + iconBox / 2f, minOf(r.width() * 0.56f * gs, r.width() * 0.84f), iconBox * 0.9f, fg, tint, layered)
+                val bw = minOf(r.width() * 0.56f * gs, r.width() * 0.84f); val cyI = r.top + dp(4f) + iconBox / 2f
+                mgDraw(glyph, r.centerX(), cyI, bw, iconBox * 0.9f, fg, tint, layered); maxTag(r, glyph, cyI, bw, iconBox * 0.9f, fg)
                 fitText(label, r.centerX(), ly + labH * 0.45f, sz, fg, true, r.width() - dp(6f))
             }
         }
+    }
+
+    private fun fanTint(u: Float, adv: Int): Int = when (adv) {
+        3 -> Color.rgb(255, (200 + (70 - 200) * u).toInt(), (140 + (60 - 140) * u).toInt())
+        2 -> Color.rgb((170 + (30 - 170) * u).toInt(), (232 + (150 - 232) * u).toInt(), 255)
+        else -> ink()
     }
 
     private fun drawMinimal(w: Float, h: Float, s: CanSnapshot) {
@@ -12196,7 +12213,8 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
             fitText(temp(t), mx, cy + topH * 0.12f, (topH / d * 0.40f).coerceIn(14f, 40f), if (t == null) off else tempColor(t), true, mw)
         }
         tempBlock(m, if (drvRight) "Passenger" else "Driver", if (drvRight) s.climPassT else s.climDrvT, !drvRight)
-        // the fan block
+        // the fan block (neutral white; a gradient toward red or blue when the car asks for hot or cold air)
+        val advHC = if (s.climSeen && s.climFan > 0) s.climAdvice else 0
         run {
             val x0 = m + bw + gap
             val r = RectF(x0, top0, x0 + fw, top0 + topH); frame(r)
@@ -12220,14 +12238,15 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
             val bt = barW * bars + bg * (bars - 1); val bh = topH * 0.26f; val bx = (minus.right + plus.left) / 2f - bt / 2f; val by = cy - bh / 2f
             for (i in 0 until bars) {
                 p.shader = null; p.style = Paint.Style.FILL
-                p.color = if (i < s.climFan) on else ink(if (dayBg) 40 else 55)
+                p.color = if (i < s.climFan) fanTint(i / 6f, advHC) else ink(if (dayBg) 40 else 55)
                 canvas.drawRoundRect(RectF(bx + i * (barW + bg), by, bx + i * (barW + bg) + barW, by + bh), dp(2f), dp(2f), p)
             }
         }
         tempBlock(m + bw + gap + fw + gap, if (drvRight) "Driver" else "Passenger", if (drvRight) s.climDrvT else s.climPassT, drvRight)
         // the top button row: heated wheel, then the five air directions
         val narrow = w < dp(560f)
-        val mg = gap; val cw6 = (tw - 5 * mg) / 6f
+        val mg = gap; val cw7 = (tw - 6 * mg) / 7f; val cw6 = cw7          // the heated wheel button is as wide as the heated seats button
+        val cwM = (tw - cw7 - 5 * mg) / 5f
         val seatLvl = maxOf(maxOf(seatLevel(0, s), seatLevel(1, s)), maxOf(seatLevel(2, s), seatLevel(3, s)))
         // the car's request for hot or cold air colours the arrows / screen of the selected air direction (and the A/C icon while A/C is on)
         val advTint = if (s.climSeen && s.climFan > 0) when (s.climAdvice) { 2 -> Color.parseColor("#2AA8FF"); 3 -> Color.parseColor("#FF5A52"); else -> 0 } else 0
@@ -12239,15 +12258,14 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         val modeG = arrayOf("face", "facefeet", "feet", "feetscreen", "defrost")
         val modeN = if (narrow) arrayOf("Face", "Face+Feet", "Feet", "Feet+Screen", "Screen") else arrayOf("Face", "Face + Feet", "Feet", "Feet + Screen", "Screen")
         for (i in 0 until 5) {
-            val x = m + (i + 1) * (cw6 + mg)
-            val r = RectF(x, midTop, x + cw6, midTop + rowH)
+            val x = m + cw7 + mg + i * (cwM + mg)
+            val r = RectF(x, midTop, x + cwM, midTop + rowH)
             val md = mgModes[i]
             val sel = s.climSeen && s.climDrvMode == md
             mgCell(r, modeG[i], modeN[i], if (sel) 4 else 0, labelLine, if (sel) advTint else 0, md != 5)
             modeRects.add(r)
         }
         // the bottom row: heated seats, A/C, defrost, rear defrost, recirc, sync, auto
-        val cw7 = (tw - 6 * mg) / 7f
         val defs = listOf(
             Triple("seats", "Seats", if (seatLvl > 0) 2 else 0),
             Triple("ac", "A/C", if (s.climAc) 1 else 0),
