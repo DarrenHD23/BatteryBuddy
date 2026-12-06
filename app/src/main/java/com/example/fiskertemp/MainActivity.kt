@@ -386,6 +386,7 @@ class MainActivity : Activity() {
     private val devices = mutableListOf<BluetoothDevice>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        restoreStaleDuck()
         super.onCreate(savedInstanceState)
         EventLog.init(this)
         Root.blocked = getSharedPreferences("prefs", MODE_PRIVATE).getBoolean("testNoCan", false)
@@ -2918,6 +2919,21 @@ class MainActivity : Activity() {
             }
         }
         ui.post(r)
+    }
+    /** On every app start: if the music was left lowered for a door (the car was switched off, or the app closed, before it came back up), put it back to the level it had been at. */
+    private fun restoreStaleDuck() {
+        ui.postDelayed({
+            try {
+                if (!prefs().contains("duckFrom")) return@postDelayed
+                val am = getSystemService(AUDIO_SERVICE) as? android.media.AudioManager ?: return@postDelayed
+                val st = android.media.AudioManager.STREAM_MUSIC
+                val from = prefs().getInt("duckFrom", -1); val lvl = prefs().getInt("duckLevel", -1)
+                val cur = am.getStreamVolume(st)
+                // only when it still sits at the lowered level: a volume set by hand since then is left alone
+                if (from > 0 && cur < from && cur <= lvl + 1) { duckRestoreTo = from; duckFade(am, st, from, 1500L); EventLog.add("start: music volume put back to $from (it was left lowered at $cur)") }
+                prefs().edit().remove("duckFrom").remove("duckLevel").apply()
+            } catch (e: Throwable) { }
+        }, 1500L)
     }
     private var duckManual = false
     private var duckSettled = -1          // what the head unit reports once the lowered volume has settled (it can round what was set)
