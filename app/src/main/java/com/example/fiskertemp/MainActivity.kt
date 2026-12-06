@@ -1948,6 +1948,39 @@ class MainActivity : Activity() {
         }
         val noMatch = TextView(this).apply { text = "No settings match your search."; textSize = 14f; setTextColor(Color.parseColor("#8E99A8")); visibility = View.GONE; setPadding(0, dp(16), 0, dp(16)) }
         box.addView(noMatch)
+        // ---- tabs: the sections are grouped; a search looks through all of them
+        val tabNames = listOf("General", "Look", "Dashboard", "Climate", "ADAS", "Car and data")
+        val tabOf = mapOf("UPDATES AND BETA" to 0, "SKIN AND LAYOUT" to 1, "BACKGROUNDS" to 1, "UNITS" to 1,
+            "DASHBOARD" to 2, "LAYOUT 1 OPTIONS" to 2, "LAYOUT 2 OPTIONS" to 2, "LAYOUT 3 OPTIONS" to 2,
+            "CLIMATE OPTIONS" to 3, "ADAS OPTIONS" to 4, "CAR AND DATA" to 5, "TOOLS AND TESTS" to 5)
+        var curTab = prefs().getInt("settingsTab", 0).coerceIn(0, tabNames.size - 1)
+        var query = ""
+        val tabViews = ArrayList<TextView>()
+        fun applyFilter() {
+            val q = query
+            var shown = 0
+            var tab = 0
+            for (sec in secs) {
+                if (sec.header != null) tab = tabOf[textOf(sec.header).trim()] ?: tab
+                val inTab = q.isNotEmpty() || tab == curTab
+                if (!inTab) { sec.header?.visibility = View.GONE; for (it in sec.items) for (v in it.views) v.visibility = View.GONE; continue }
+                val secHit = q.isEmpty() || (sec.header != null && textOf(sec.header).lowercase().contains(q))
+                var any = false
+                for (it in sec.items) {
+                    val hit = secHit || it.views.any { v -> textOf(v).lowercase().contains(q) }
+                    for (v in it.views) v.visibility = if (hit) View.VISIBLE else View.GONE
+                    if (hit) any = true
+                }
+                sec.header?.visibility = if (any || secHit) View.VISIBLE else View.GONE
+                if (any) shown++
+            }
+            noMatch.visibility = if (q.isNotEmpty() && shown == 0) View.VISIBLE else View.GONE
+            for ((i, t) in tabViews.withIndex()) {
+                val on = q.isEmpty() && i == curTab
+                t.setTextColor(if (on) Color.WHITE else Color.parseColor(if (q.isEmpty()) "#B8C2D0" else "#667080"))
+                t.background = GradientDrawable().apply { cornerRadius = dp(18).toFloat(); setColor(if (on) Color.parseColor("#2F6FD0") else Color.parseColor("#2A303C")) }
+            }
+        }
         val search = android.widget.EditText(this).apply {
             hint = "Search settings"; setHintTextColor(Color.parseColor("#8E99A8")); setTextColor(Color.WHITE); textSize = 16f
             isSingleLine = true; imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
@@ -1956,32 +1989,46 @@ class MainActivity : Activity() {
             addTextChangedListener(object : android.text.TextWatcher {
                 override fun beforeTextChanged(a: CharSequence?, b: Int, c: Int, d: Int) {}
                 override fun onTextChanged(a: CharSequence?, b: Int, c: Int, d: Int) {}
-                override fun afterTextChanged(e: android.text.Editable?) {
-                    val q = e?.toString()?.trim()?.lowercase() ?: ""
-                    var shown = 0
-                    for (sec in secs) {
-                        val secHit = q.isEmpty() || (sec.header != null && textOf(sec.header).lowercase().contains(q))
-                        var any = false
-                        for (it in sec.items) {
-                            val hit = secHit || it.views.any { v -> textOf(v).lowercase().contains(q) }
-                            for (v in it.views) v.visibility = if (hit) View.VISIBLE else View.GONE
-                            if (hit) any = true
-                        }
-                        sec.header?.visibility = if (any || secHit) View.VISIBLE else View.GONE
-                        if (any) shown++
-                    }
-                    noMatch.visibility = if (q.isNotEmpty() && shown == 0) View.VISIBLE else View.GONE
-                }
+                override fun afterTextChanged(e: android.text.Editable?) { query = e?.toString()?.trim()?.lowercase() ?: ""; applyFilter() }
             })
         }
         val scroller = ScrollView(this).apply { addView(box) }
+        val tabRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        for ((i, n) in tabNames.withIndex()) {
+            val t = TextView(this).apply {
+                text = n; textSize = 14f; gravity = Gravity.CENTER; setPadding(dp(16), dp(8), dp(16), dp(8))
+                setOnClickListener {
+                    curTab = i; prefs().edit().putInt("settingsTab", i).apply()
+                    if (query.isNotEmpty()) { search.setText("") } else applyFilter()
+                    scroller.scrollTo(0, 0)
+                }
+            }
+            tabViews.add(t)
+            tabRow.addView(t, LinearLayout.LayoutParams(-2, -2).apply { setMargins(dp(3), 0, dp(3), 0) })
+        }
+        val tabScroll = android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(tabRow) }
+        // the title bar: the Close button sits at the top right (top left on a right-hand-drive car)
+        val rhdSet = prefs().getBoolean("rhd", false)
+        val titleTv = TextView(this).apply { text = "Settings"; textSize = 20f; setTextColor(Color.parseColor("#F0F3F8")); typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER_VERTICAL }
+        val closeTv = TextView(this).apply {
+            text = "Close"; textSize = 15f; setTextColor(Color.WHITE); gravity = Gravity.CENTER; setPadding(dp(18), dp(8), dp(18), dp(8))
+            background = GradientDrawable().apply { cornerRadius = dp(18).toFloat(); setColor(Color.parseColor("#3A4150")) }
+            setOnClickListener { dialog.dismiss() }
+        }
+        val titleBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(20), dp(14), dp(20), dp(6))
+            if (rhdSet) { addView(closeTv, LinearLayout.LayoutParams(-2, -2)); addView(titleTv, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(16) }) }
+            else { addView(titleTv, LinearLayout.LayoutParams(0, -2, 1f)); addView(closeTv, LinearLayout.LayoutParams(-2, -2)) }
+        }
         val holder = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            addView(tabScroll, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(14), dp(4), dp(14), dp(4)) })
             addView(search, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(20), dp(6), dp(20), dp(4)) })
             addView(scroller, LinearLayout.LayoutParams(-1, -2))
         }
-        dialog = darkDialog().setTitle("Settings").setView(holder)
-            .setNegativeButton("Close", null).create()
+        dialog = darkDialog().setCustomTitle(titleBar).setView(holder).create()
+        applyFilter()
         dialog.show()
         // the dialog must be able to take the keyboard for the search box
         dialog.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or android.view.WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
