@@ -12249,7 +12249,7 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         tile(1, cols, m, tilesTop, w - 2 * m, tileH, "Heated wheel", s.climWheelOn(), Color.parseColor("#F23A32"), small) { x, yy, r, col -> wheel(x, yy, r, col) }
         tile(2, cols, m, tilesTop, w - 2 * m, tileH, "Defrost", s.climMaxDefrost, Color.parseColor("#F23A32"), small) { x, yy, r, col -> defrost(x, yy, r, col) }
         tile(3, cols, m, tilesTop, w - 2 * m, tileH, "Rear Defrost", s.rearDefrost == true, Color.parseColor("#F23A32"), small) { x, yy, r, col -> rearDefrost(x, yy, r, col) }
-        tile(4, cols, m, tilesTop, w - 2 * m, tileH, "Recirc", s.climSeen && !s.climOuterAir, cool, small) { x, yy, r, col -> recirc(x, yy, r, col, s.climOuterAir) }
+        tile(4, cols, m, tilesTop, w - 2 * m, tileH, "Recirc", s.climSeen && !s.climOuterAir, if (newIcons && !minimal) on else cool, small) { x, yy, r, col -> recirc(x, yy, r, col, s.climOuterAir) }
         tile(5, cols, m, tilesTop, w - 2 * m, tileH, "Sync", s.climSync, on, small) { x, yy, r, col -> sync(x, yy, r, col) }
         tile(6, cols, m, tilesTop, w - 2 * m, tileH, "Auto", s.climAuto, on, small) { x, yy, r, col -> autoIcon(x, yy, r, col) }
         wheelRect.setEmpty(); btnRects.clear()
@@ -12727,7 +12727,7 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         tile(1, cols, tm, tilesTop, tws, tileH, "Heated wheel", s.climWheelOn(), Color.parseColor("#F23A32"), true) { x, yy, r, col -> wheel(x, yy, r, col) }
         tile(2, cols, tm, tilesTop, tws, tileH, "Defrost", s.climMaxDefrost, Color.parseColor("#F23A32"), true) { x, yy, r, col -> defrost(x, yy, r, col) }
         tile(3, cols, tm, tilesTop, tws, tileH, "Rear Defrost", s.rearDefrost == true, Color.parseColor("#F23A32"), true) { x, yy, r, col -> rearDefrost(x, yy, r, col) }
-        tile(4, cols, tm, tilesTop, tws, tileH, "Recirc", s.climSeen && !s.climOuterAir, cool, true) { x, yy, r, col -> recirc(x, yy, r, col, s.climOuterAir) }
+        tile(4, cols, tm, tilesTop, tws, tileH, "Recirc", s.climSeen && !s.climOuterAir, if (newIcons && !minimal) on else cool, true) { x, yy, r, col -> recirc(x, yy, r, col, s.climOuterAir) }
         tile(5, cols, tm, tilesTop, tws, tileH, "Sync", s.climSync, on, true) { x, yy, r, col -> sync(x, yy, r, col) }
         tile(6, cols, tm, tilesTop, tws, tileH, "Auto", s.climAuto, on, true) { x, yy, r, col -> autoIcon(x, yy, r, col) }
         if (fanControl) {
