@@ -771,7 +771,7 @@ class MainActivity : Activity() {
         // going between full screen and a split window: once the dashboard has its new size, the Minimal Climate screen is sized again for it
         dashRoot.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or2, ob ->
             if ((r - l != or2 - ol || b - t != ob - ot) && ::climateView.isInitialized && climateView.minimal && climateView.visibility == View.VISIBLE)
-                { climShrunk = true;  edgeBox.post { if (climateView.visibility == View.VISIBLE) placeClimate() }; edgeBox.postDelayed({ if (climateView.visibility == View.VISIBLE && climateView.minimal) placeClimate() }, 350) }
+                { climShrunk = true; dropOversizedClimateCard(); edgeBox.post { if (climateView.visibility == View.VISIBLE) { try { applyCards() } catch (e: Exception) { }; placeClimate() } }; edgeBox.postDelayed({ if (climateView.visibility == View.VISIBLE && climateView.minimal) placeClimate() }, 350) }
         }
         dashBtn = Button(this).apply {
             minHeight = 0; minimumHeight = 0; minWidth = 0; minimumWidth = 0; text = "Show Dashboard"; isAllCaps = false; setTextColor(Color.WHITE); textSize = 12f
@@ -6174,6 +6174,20 @@ class MainActivity : Activity() {
     }
 
     private var sheetNow = false
+    /** A saved moved / resized place of the Minimal Climate screen in this split size that fills (nearly) the whole window is dropped, so the smaller sheet comes back. */
+    private fun dropOversizedClimateCard() {
+        try {
+            if (!isSplitWin()) return
+            val st = readCard("climate") ?: return
+            val d = resources.displayMetrics.density
+            val winH = dashRoot.height / d
+            val cardH = if (st.size == 5) st[4] else winH * st[2]
+            if (cardH >= winH * 0.85f) {
+                prefs().edit().remove(cardKey("climate")).apply()
+                EventLog.add("climate: a saved place that fills the split window was dropped (" + cardKey("climate") + ")")
+            }
+        } catch (e: Exception) { }
+    }
     private var climShrunk = false      // the window changed size while the Minimal Climate sheet was up: it stays smaller, with a gap under it for the split-screen divider
     private fun placeClimate() {
         val lp = climateView.layoutParams as FrameLayout.LayoutParams
