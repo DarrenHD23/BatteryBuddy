@@ -3633,7 +3633,7 @@ class MainActivity : Activity() {
     private fun magShown() = trashUiShown()
     // ---- auto arrange: a button above the magnifier. It moves objects that overlap to the nearest free place (the road and car, the climate screen and the pop-up are left alone); pressed again it undoes the last arrange.
     private var arrangeUndo: List<Triple<String, View, Pair<Float, Float>>>? = null
-    private fun autoBtnRect(): RectF { val m = magBtnRect(); return RectF(m.left, m.top - dp(8) - m.height(), m.right, m.top - dp(8)) }
+    private fun autoBtnRect(): RectF { val m = magBtnRect(); return RectF(m.left - dp(8) - m.width(), m.top, m.left - dp(8), m.bottom) }
     private fun moveCardBy(name: String, v: View, dx: Float, dy: Float) {
         cardEnd(false)
         cardName = name; cardView = v; cardSized = false
@@ -3699,7 +3699,7 @@ class MainActivity : Activity() {
         if (!magShown()) { arrangeUndo = null; return }
         val oa = IntArray(2); cardOverlay.getLocationInWindow(oa)
         val r = autoBtnRect().apply { offset(-oa[0].toFloat(), -oa[1].toFloat()) }
-        val d = resources.displayMetrics.density
+        val d = resources.displayMetrics.density * 0.8f
         val undo = arrangeUndo != null
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
         p.style = Paint.Style.FILL; p.color = if (undo) Color.argb(235, 38, 198, 218) else Color.argb(215, 20, 28, 44); c.drawRoundRect(r, 16 * d, 16 * d, p)
@@ -3718,7 +3718,7 @@ class MainActivity : Activity() {
             c.drawLine(cx - rr * 0.95f, cy - rr * 0.35f, cx - rr * 0.95f + 8 * d, cy - rr * 0.35f - 2 * d, p)
         }
     }
-    private fun magBtnRect(): RectF { val tr = trashRects().first; return RectF(tr.left, tr.top - dp(8) - tr.height(), tr.right, tr.top - dp(8)) }
+    private fun magBtnRect(): RectF { val tr = trashRects().first; return RectF(tr.left - dp(8) - tr.width(), tr.top, tr.left - dp(8), tr.bottom) }
     private fun magRadius(): Float = Math.sqrt(0.16 * dashRoot.width * dashRoot.height / Math.PI).toFloat()
     private fun magClamp() {
         val r = RectF(); cardScreenBox(dashRoot, r); r.set(r.left, r.top, r.left + dashRoot.width, r.top + dashRoot.height)
@@ -3819,7 +3819,7 @@ class MainActivity : Activity() {
         if (!magShown()) return
         val oa = IntArray(2); cardOverlay.getLocationInWindow(oa)
         val r = magBtnRect().apply { offset(-oa[0].toFloat(), -oa[1].toFloat()) }
-        val d = resources.displayMetrics.density
+        val d = resources.displayMetrics.density * 0.8f
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
         p.style = Paint.Style.FILL; p.color = if (magOn) Color.argb(235, 38, 198, 218) else Color.argb(215, 20, 28, 44); c.drawRoundRect(r, 16 * d, 16 * d, p)
         p.style = Paint.Style.STROKE; p.strokeWidth = 2f * d; p.color = if (magOn) Color.WHITE else Color.argb(220, 120, 190, 255); c.drawRoundRect(r, 16 * d, 16 * d, p)
@@ -3913,13 +3913,15 @@ class MainActivity : Activity() {
     /** The trash can, the Undo button and (when open) the list of what is in the trash, in window coordinates. */
     private fun trashRects(): Triple<RectF, RectF, List<Pair<RectF, String>>> {
         val r = RectF(); cardScreenBox(dashRoot, r); r.set(r.left, r.top, r.left + dashRoot.width, r.top + dashRoot.height)
-        val ts = dp(60).toFloat()
-        val undo = RectF(r.right - dp(20) - ts, r.bottom - dp(14) - dp(26), r.right - dp(20), r.bottom - dp(14))
-        val trash = RectF(undo.left, undo.top - dp(8) - ts, undo.right, undo.top - dp(8))
+        // a row at the bottom centre, just above the stats line: arrange, magnifier, trash can (20% smaller than before), with Undo beside the can
+        val ts = dp(48).toFloat(); val gp = dp(8).toFloat()
+        val rowBottom = r.bottom - dp(64)
+        val trash = RectF(r.centerX() + ts / 2f + gp, rowBottom - ts, r.centerX() + ts / 2f + gp + ts, rowBottom)
+        val undo = RectF(trash.right + gp, trash.centerY() - dp(13), trash.right + gp + dp(56), trash.centerY() + dp(13))
         val chips = ArrayList<Pair<RectF, String>>()
         if (trashOpen) {
             val ch = dp(34).toFloat(); val cw = dp(190).toFloat(); val gap = dp(6).toFloat()
-            var bottom = trash.top - dp(8) - 2 * (ts + dp(8))      // (the magnifier and auto arrange buttons sit just above the can)
+            var bottom = trash.top - dp(8)
             for (n in trashedNames().toList()) { chips.add(RectF(trash.right - cw, bottom - ch, trash.right, bottom) to n); bottom -= ch + gap }
         }
         return Triple(trash, undo, chips)
@@ -3979,7 +3981,7 @@ class MainActivity : Activity() {
         // chips (what is in the trash)
         if (trashOpen) {
             if (chips0.isEmpty()) {
-                val mo = tr.height() + dp(8)
+                val mo = 0f
                 val r = RectF(tr.right - dp(190), tr.top - mo - dp(8) - dp(34), tr.right, tr.top - mo - dp(8))
                 p.style = Paint.Style.FILL; p.color = Color.argb(225, 16, 22, 36); c.drawRoundRect(r, 10 * d, 10 * d, p)
                 p.color = Color.argb(200, 255, 255, 255); p.textSize = 13f * d; p.textAlign = Paint.Align.CENTER; c.drawText("The trash can is empty", r.centerX(), r.centerY() + 5 * d, p)
@@ -3992,21 +3994,22 @@ class MainActivity : Activity() {
                 p.color = Color.argb(220, 120, 190, 255); p.textAlign = Paint.Align.RIGHT; c.drawText("put back", rr.right - 12 * d, rr.centerY() + 5 * d, p)
             }
         }
+        val dk = d * 0.8f
         // the can
-        p.style = Paint.Style.FILL; p.color = if (trashHot) Color.argb(235, 200, 50, 50) else Color.argb(215, 20, 28, 44); c.drawRoundRect(tr, 16 * d, 16 * d, p)
-        p.style = Paint.Style.STROKE; p.strokeWidth = 2f * d; p.color = if (trashHot) Color.WHITE else Color.argb(220, 120, 190, 255); c.drawRoundRect(tr, 16 * d, 16 * d, p)
-        p.strokeCap = Paint.Cap.ROUND; p.strokeWidth = 2.2f * d; p.color = Color.WHITE
-        val cx = tr.centerX(); val cy = tr.centerY() + 2 * d
-        val lid = if (trashHot) -4 * d else 0f
-        c.drawLine(cx - 13 * d, cy - 10 * d + lid, cx + 13 * d, cy - 10 * d + lid, p)
-        c.drawLine(cx - 4 * d, cy - 14 * d + lid, cx + 4 * d, cy - 14 * d + lid, p)
-        val body = Path().apply { moveTo(cx - 10 * d, cy - 6 * d); lineTo(cx - 8 * d, cy + 14 * d); lineTo(cx + 8 * d, cy + 14 * d); lineTo(cx + 10 * d, cy - 6 * d) }
+        p.style = Paint.Style.FILL; p.color = if (trashHot) Color.argb(235, 200, 50, 50) else Color.argb(215, 20, 28, 44); c.drawRoundRect(tr, 16 * dk, 16 * dk, p)
+        p.style = Paint.Style.STROKE; p.strokeWidth = 2f * dk; p.color = if (trashHot) Color.WHITE else Color.argb(220, 120, 190, 255); c.drawRoundRect(tr, 16 * dk, 16 * dk, p)
+        p.strokeCap = Paint.Cap.ROUND; p.strokeWidth = 2.2f * dk; p.color = Color.WHITE
+        val cx = tr.centerX(); val cy = tr.centerY() + 2 * dk
+        val lid = if (trashHot) -4 * dk else 0f
+        c.drawLine(cx - 13 * dk, cy - 10 * dk + lid, cx + 13 * dk, cy - 10 * dk + lid, p)
+        c.drawLine(cx - 4 * dk, cy - 14 * dk + lid, cx + 4 * dk, cy - 14 * dk + lid, p)
+        val body = Path().apply { moveTo(cx - 10 * dk, cy - 6 * dk); lineTo(cx - 8 * dk, cy + 14 * dk); lineTo(cx + 8 * dk, cy + 14 * dk); lineTo(cx + 10 * dk, cy - 6 * dk) }
         c.drawPath(body, p)
-        for (k in -1..1) c.drawLine(cx + k * 4 * d, cy - 2 * d, cx + k * 3.5f * d, cy + 10 * d, p)
+        for (k in -1..1) c.drawLine(cx + k * 4 * dk, cy - 2 * dk, cx + k * 3.5f * dk, cy + 10 * dk, p)
         val n = trashedNames().size
         if (n > 0) {
-            p.style = Paint.Style.FILL; p.color = Color.argb(240, 255, 120, 60); c.drawCircle(tr.right - 6 * d, tr.top + 6 * d, 10 * d, p)
-            p.color = Color.WHITE; p.textSize = 12f * d; p.textAlign = Paint.Align.CENTER; p.typeface = android.graphics.Typeface.DEFAULT_BOLD; c.drawText("$n", tr.right - 6 * d, tr.top + 10.5f * d, p); p.typeface = android.graphics.Typeface.DEFAULT
+            p.style = Paint.Style.FILL; p.color = Color.argb(240, 255, 120, 60); c.drawCircle(tr.right - 6 * dk, tr.top + 6 * dk, 10 * dk, p)
+            p.color = Color.WHITE; p.textSize = 12f * dk; p.textAlign = Paint.Align.CENTER; p.typeface = android.graphics.Typeface.DEFAULT_BOLD; c.drawText("$n", tr.right - 6 * dk, tr.top + 10.5f * dk, p); p.typeface = android.graphics.Typeface.DEFAULT
         }
         // Undo
         val canUndo = trashUndo.any { it in trashedNames() }
