@@ -3313,7 +3313,7 @@ class MainActivity : Activity() {
             if (::rightPager.isInitialized) l.add("compass" to rightPager)
         } else if (::tripPanel.isInitialized) l.add("trip" to tripPanel)
         if (::mediaCard.isInitialized) l.add("media" to mediaCard)
-        if (::climateView.isInitialized && !climateView.sheet) l.add("climate" to climateView)      // last: it is on top, so it is picked first
+        if (::climateView.isInitialized) l.add("climate" to climateView)      // last: it is on top, so it is picked first
         if (::mediaPopup.isInitialized) l.add("popup" to mediaPopup)       // the small Media pop-up card (split screen)
         // every small element on the screen: hold to select, then drag (listed last, so they are picked before the cards behind them)
         if (::dashClock.isInitialized) l.add("clock" to dashClock)
@@ -3400,7 +3400,6 @@ class MainActivity : Activity() {
         val d = resources.displayMetrics.density
         var needRelayout = false
         for ((name, v) in movableCards()) {
-            if (v === climateView && climateView.sheet) { climateView.pivotX = 0f; climateView.pivotY = 0f; climateView.scaleX = 1f; climateView.scaleY = 1f; climateView.translationX = 0f; continue }      // the split-screen sheet is not a card: no saved place, size or offset applies to it
             var st = readCard(name)
             // the media cards and the Climate screen are pulled fully back on screen (a card half over the edge can be lost)
             if (st != null && (v === mediaCard || v === mediaPopup || v === climateView) && v.width > 0) {
@@ -3435,6 +3434,8 @@ class MainActivity : Activity() {
             }
             if (!(autoPlaced(v) && st == null)) { v.pivotX = 0f; v.pivotY = 0f }
             if (v === climateView) {
+                if (st != null && climateView.sheet) placeClimate()                          // moved or resized by hand: it is an ordinary card from now on
+                else if (st == null && !climateView.sheet && climateView.minimal && !isFullWindow()) placeClimate()      // put back to the default place: a sheet again
                 val lp = v.layoutParams as? FrameLayout.LayoutParams
                 if (st != null && st.size == 5 && lp != null) {
                     val w = (st[3] * d).toInt(); val h = (st[4] * d).toInt()
@@ -6148,8 +6149,8 @@ class MainActivity : Activity() {
         val full = try {
             android.os.Build.VERSION.SDK_INT >= 30 && windowManager.currentWindowMetrics.bounds.height() >= windowManager.maximumWindowMetrics.bounds.height() * 0.8
         } catch (e: Exception) { false }
-        if (climateView.minimal && !full && dashRoot.height > 0) {
-            // split screen with the Minimal screens: a sheet that rises from the bottom to two thirds of the window
+        if (climateView.minimal && !full && dashRoot.height > 0 && readCard("climate") == null) {
+            // split screen with the Minimal screens (and no place or size saved by moving or resizing it): a sheet that rises from the bottom to two thirds of the window
             val hgt = (dashRoot.height * (if (cardCls() == "twothirds") 0.5f else 2f / 3f)).toInt().coerceAtLeast(dp(245))      // 1/3 and 50/50 windows: two thirds of the window; the taller 2/3 window: half
             // centred on the dashboard window itself: its own offset inside the container is taken from the screen positions
             val ra = IntArray(2); val ea = IntArray(2); dashRoot.getLocationInWindow(ra); edgeBox.getLocationInWindow(ea)
