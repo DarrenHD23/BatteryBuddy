@@ -812,7 +812,8 @@ class MainActivity : Activity() {
         }
         edgeBox.addView(btnBar, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, dp(8), dp(16)) })
         climateView = ClimateScreenView(this).apply {
-            visibility = View.GONE; onClose = { visibility = View.GONE; if (l2Applied) l2ClimClosed = true else l1ClimOpen = false }      // Layout 1: remember that Climate was closed (presets and restarts keep it closed)
+            onBlockedHide = { try { EventLog.add("climate sheet: a hide was ignored, from " + Throwable().stackTrace.filter { it.className.contains("fiskertemp") && !it.methodName.contains("setVisibility") }.take(4).joinToString(" < ") { it.methodName + ":" + it.lineNumber }) } catch (e: Throwable) {} }
+            visibility = View.GONE; onClose = { allowHide = true; visibility = View.GONE; allowHide = false; if (l2Applied) l2ClimClosed = true else l1ClimOpen = false }      // Layout 1: remember that Climate was closed (presets and restarts keep it closed)
             onSwipeDown = { animate().translationY(height.toFloat()).setDuration(200).withEndAction { onClose?.invoke(); translationY = 0f }.start() }
             onMax = { climateMaximize(true) }; onRestore = { climateMaximize(false) }
             onPower = { turnOn ->
@@ -5298,7 +5299,7 @@ class MainActivity : Activity() {
             }
         }
         l2ClimBtn = flyChip("Climate") {
-            if (prefs().getBoolean("l2Climate", true) && climateView.visibility == View.VISIBLE) { climateView.visibility = View.GONE; l2ClimClosed = true }
+            if (prefs().getBoolean("l2Climate", true) && climateView.visibility == View.VISIBLE) { climateView.allowHide = true; climateView.visibility = View.GONE; climateView.allowHide = false; l2ClimClosed = true }
             else {
                 l2ClimClosed = false
                 prefs().edit().putBoolean("l2Climate", true).apply()
@@ -5414,7 +5415,7 @@ class MainActivity : Activity() {
             background = chipBg(12)
             setOnClickListener {
                 if (l2MediaInPlace) { l2MediaInPlace = false; l2ClimHidden = false; relayoutDash(); return@setOnClickListener }
-                if (climateView.visibility == View.VISIBLE) { climateView.visibility = View.GONE; if (l2Applied && l2ClimInline) l2ClimHidden = true; if (l2Applied) l2ClimClosed = true else l1ClimOpen = false }
+                if (climateView.visibility == View.VISIBLE) { climateView.allowHide = true; climateView.visibility = View.GONE; climateView.allowHide = false; if (l2Applied && l2ClimInline) l2ClimHidden = true; if (l2Applied) l2ClimClosed = true else l1ClimOpen = false }
                 else { l2ClimHidden = false; if (l2Applied) l2ClimClosed = false else l1ClimOpen = true; openClimate() }
             }
         }
@@ -6147,7 +6148,12 @@ class MainActivity : Activity() {
         val full = try {
             android.os.Build.VERSION.SDK_INT >= 30 && windowManager.currentWindowMetrics.bounds.height() >= windowManager.maximumWindowMetrics.bounds.height() * 0.8
         } catch (e: Exception) { false }
-        if (l2Applied && l2ClimInline && edgeBox.height > 0) {
+        if (climateView.minimal && !full && dashRoot.height > 0) {
+            // split screen with the Minimal screens: a sheet that rises from the bottom to two thirds of the window
+            val hgt = (dashRoot.height * 2f / 3f).toInt().coerceAtLeast(dp(245))
+            lp.topMargin = (dashRoot.height - hgt).coerceAtLeast(0); lp.height = hgt; lp.leftMargin = dp(8); lp.rightMargin = dp(8); lp.bottomMargin = 0
+            climateView.floating = false; sheetNow = true
+        } else if (l2Applied && l2ClimInline && edgeBox.height > 0) {
             lp.topMargin = dp(l2ClimTop); lp.height = dp(l2ClimH); lp.leftMargin = dp(8); lp.rightMargin = dp(8); lp.bottomMargin = 0
             climateView.floating = true
         } else if (full && edgeBox.height > 0) {
@@ -6165,11 +6171,6 @@ class MainActivity : Activity() {
             }
             lp.topMargin = top; lp.height = hgt; lp.leftMargin = dp(8); lp.rightMargin = dp(8); lp.bottomMargin = 0
             climateView.floating = true
-        } else if (climateView.minimal && dashRoot.height > 0) {
-            // split screen with the Minimal screens: a sheet that rises from the bottom to two thirds of the window
-            val hgt = (dashRoot.height * 2f / 3f).toInt().coerceAtLeast(dp(245))
-            lp.topMargin = (dashRoot.height - hgt).coerceAtLeast(0); lp.height = hgt; lp.leftMargin = dp(8); lp.rightMargin = dp(8); lp.bottomMargin = 0
-            climateView.floating = false; sheetNow = true
         } else {
             lp.topMargin = 0; lp.height = FrameLayout.LayoutParams.MATCH_PARENT; lp.leftMargin = 0; lp.rightMargin = 0
             climateView.floating = false
@@ -6731,7 +6732,7 @@ class MainActivity : Activity() {
                 mediaCard.rhd = prefs().getBoolean("rhd", false)
                 mediaCard.visibility = View.VISIBLE; mediaCard.bringToFront(); mediaCard.requestLayout()
             }
-            if (inline) edgeBox.post { if (dashShown && l2Applied) { if (climateView.visibility == View.VISIBLE) placeClimate() else if (!l2ClimHidden && !l2ClimClosed) openClimate() } }
+            if (inline && !(climateView.minimal && !isFullWindow())) edgeBox.post { if (dashShown && l2Applied) { if (climateView.visibility == View.VISIBLE) placeClimate() else if (!l2ClimHidden && !l2ClimClosed) openClimate() } }
             else if (wasL2Clim) { climateView.visibility = View.GONE }   // no longer room for it under the cards
             wasL2Clim = inline
             ui.removeCallbacks(mediaReconcile); ui.postDelayed(mediaReconcile, 500)
@@ -7381,7 +7382,7 @@ class MainActivity : Activity() {
             @Suppress("DEPRECATION")
             window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_VISIBLE
             // hiding the dashboard closes the Climate screen and the media card with it
-            if (::climateView.isInitialized) climateView.visibility = View.GONE
+            if (::climateView.isInitialized) { climateView.allowHide = true; climateView.visibility = View.GONE; climateView.allowHide = false }
             if (::mediaPopup.isInitialized) mediaPopup.visibility = View.GONE
         }
     }
@@ -10912,6 +10913,12 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
     }
     var sheet = false                                 // split screen + Minimal: shown as a bottom sheet that slides up and is swiped down from the top centre
     var onSwipeDown: (() -> Unit)? = null
+    var allowHide = false                             // set by the paths that really mean to close the sheet; nothing else may hide it
+    var onBlockedHide: (() -> Unit)? = null
+    override fun setVisibility(v: Int) {
+        if (sheet && minimal && v != View.VISIBLE && visibility == View.VISIBLE && !allowHide) { onBlockedHide?.invoke(); return }
+        super.setVisibility(v)
+    }
     private var dragY0 = 0f; private var dragX0 = 0f; private var dragCand = false; private var dragOn = false
     var minimal = false                               // Settings: "Use Minimal Climate screens" (default off): the icon layout instead of the original screens
     var hideSeatIcons = false                         // Settings: no seat buttons outside the car (the seats in the car drawing still work)
