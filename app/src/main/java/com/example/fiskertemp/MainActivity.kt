@@ -10960,7 +10960,7 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
     var allowHide = false                             // set by the paths that really mean to close the sheet; nothing else may hide it
     var onBlockedHide: (() -> Unit)? = null
     override fun setVisibility(v: Int) {
-        if (sheet && minimal && v != View.VISIBLE && visibility == View.VISIBLE && !allowHide) { onBlockedHide?.invoke(); return }
+        if ((sheet || splitMin) && minimal && v != View.VISIBLE && visibility == View.VISIBLE && !allowHide) { onBlockedHide?.invoke(); return }
         super.setVisibility(v)
     }
     private var dragY0 = 0f; private var dragX0 = 0f; private var dragCand = false; private var dragOn = false
