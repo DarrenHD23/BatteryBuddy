@@ -818,8 +818,6 @@ class MainActivity : Activity() {
         }
         edgeBox.addView(btnBar, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, dp(8), dp(16)) })
         climateView = ClimateScreenView(this).apply {
-            onVisChange = { nv -> try { EventLog.add("climate screen " + (if (nv == View.VISIBLE) "shown" else "hidden") + " [" + cardKey("climate") + "] by " + Throwable().stackTrace.filter { it.className.contains("fiskertemp") && !it.methodName.contains("setVisibility") && !it.methodName.contains("onVisChange") }.take(4).joinToString(" < ") { it.methodName + ":" + it.lineNumber }) } catch (e: Throwable) {} }
-            onBlockedHide = { try { EventLog.add("climate sheet: a hide was ignored, from " + Throwable().stackTrace.filter { it.className.contains("fiskertemp") && !it.methodName.contains("setVisibility") }.take(4).joinToString(" < ") { it.methodName + ":" + it.lineNumber }) } catch (e: Throwable) {} }
             visibility = View.GONE; onClose = { allowHide = true; visibility = View.GONE; allowHide = false; if (l2Applied) l2ClimClosed = true else l1ClimOpen = false }      // Layout 1: remember that Climate was closed (presets and restarts keep it closed)
             onSwipeDown = { animate().translationY(dragBase + height.toFloat()).setDuration(200).withEndAction { onClose?.invoke(); translationY = dragBase }.start() }
             onMax = { climateMaximize(true) }; onRestore = { climateMaximize(false) }
@@ -4062,11 +4060,9 @@ class MainActivity : Activity() {
                 // the Minimal sheet in a split window sits at its own margins: save its real place and size from the window's top left, which is where it is put when it loads as an ordinary card
                 val sv = "${(lpM.leftMargin + v.translationX) / d},${(lpM.topMargin + v.translationY) / d},1,${lpM.width / d},${lpM.height / d}"
                 prefs().edit().putString(k, sv).apply()
-                EventLog.add("climate: saved $k = $sv")
             } else if (moved || old != null) {
                 val sv = "${v.translationX / d},${v.translationY / d},${if (wh.isNotEmpty()) 1f else v.scaleX}$wh"
                 prefs().edit().putString(k, sv).apply()
-                if (v === climateView) EventLog.add("climate: saved $k = $sv")
             }
         }
         for (r in cardRaised) r.translationZ = 0f
@@ -6306,7 +6302,6 @@ class MainActivity : Activity() {
             val cardH = st[4]
             if (cardH >= winH * 0.97f) {
                 prefs().edit().remove(cardKey("climate")).apply()
-                EventLog.add("climate: a saved place that fills the split window was dropped (" + cardKey("climate") + ")")
             }
         } catch (e: Exception) { }
     }
@@ -12591,7 +12586,7 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         seatPanel.set(pr)
         p.color = seatSolidPanel(); canvas.drawRoundRect(pr, dp(16f), dp(16f), p)
         drawLiquidGlass(canvas, p, pr, dp(16f), dp(1f), null, glassBase)
-        val foot = dp(24f); val ins = dp(6f)
+        val foot = dp(28f); val ins = dp(6f)
         val carH = pr.height() - 2 * ins - foot
         val ya = 148f      // starts below the steering wheel (it ends at about 142), so only the seats show
         val cu = if (use3d) CloseUp(minOf(carH / (CU_YB - ya), (pr.width() - 2 * ins) / 300f).coerceAtLeast(0.05f), pr.top + ins, pr.top + ins + carH, false, ya) else null
@@ -12600,7 +12595,7 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         overheadCar(pr.centerX(), pr.top + ins, pr.width() - 2 * ins, carH, s, false, s.climDrvMode, cu)
         cu12Off = false
         val left = (4000L - (System.currentTimeMillis() - seatPanelTouch)).coerceIn(0L, 4000L)
-        text("Tap a seat: level 3, 2, 1, off", pr.centerX(), pr.bottom - foot * 0.55f, 10f, ink(190), true)
+        text("Tap a seat: level 3, 2, 1, off", pr.centerX(), pr.bottom - foot * 0.55f, 13f, ink(190), true)
         if (left <= 0L) { seatPanelOpen = false; carZones.clear() } else postInvalidateDelayed(50)
     }
 
