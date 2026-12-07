@@ -11696,8 +11696,7 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
             fun levelLabel(cxx: Float, cyy: Float, lvl: Int) {      // Minimal seats pop-up: a small white "Level" above the number
                 p.shader = null; p.style = Paint.Style.FILL; p.color = Color.WHITE; p.textAlign = Paint.Align.CENTER
                 p.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                p.textSize = 11f; canvas.drawText("Level", cxx, cyy - 6f, p)
-                p.textSize = 24f; canvas.drawText(lvl.toString(), cxx, cyy + 16f, p)
+                p.textSize = 24f; canvas.drawText(lvl.toString(), cxx, cyy + 8f, p)
                 p.typeface = Typeface.DEFAULT
             }
             fun levelCol(lvl: Int) = when (lvl) { 3 -> Color.argb(168, 255, 38, 38); 2 -> Color.argb(117, 255, 78, 72); else -> Color.argb(66, 255, 130, 124) }
@@ -12577,6 +12576,7 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
     private fun seatSolidPanel() = if (dayBg) Color.rgb(246, 248, 251) else Color.rgb(30, 36, 48)
     private var seatPanelTouch = 0L
     private val seatPanel = RectF()
+    private val seatClose = RectF()
 
     /** The Minimal seats window: the cabin from above (as on the big screen); tap a seat or the wheel. It closes by itself 4 seconds after the last touch. */
     private fun drawSeatPopup(w: Float, h: Float, s: CanSnapshot) {
@@ -12586,7 +12586,7 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         seatPanel.set(pr)
         p.color = seatSolidPanel(); canvas.drawRoundRect(pr, dp(16f), dp(16f), p)
         drawLiquidGlass(canvas, p, pr, dp(16f), dp(1f), null, glassBase)
-        val foot = dp(28f); val ins = dp(6f)
+        val foot = 0f; val ins = dp(6f)
         val carH = pr.height() - 2 * ins - foot
         val ya = 148f      // starts below the steering wheel (it ends at about 142), so only the seats show
         val cu = if (use3d) CloseUp(minOf(carH / (CU_YB - ya), (pr.width() - 2 * ins) / 300f).coerceAtLeast(0.05f), pr.top + ins, pr.top + ins + carH, false, ya) else null
@@ -12595,7 +12595,17 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         overheadCar(pr.centerX(), pr.top + ins, pr.width() - 2 * ins, carH, s, false, s.climDrvMode, cu)
         cu12Off = false
         val left = (4000L - (System.currentTimeMillis() - seatPanelTouch)).coerceIn(0L, 4000L)
-        text("Tap a seat: level 3, 2, 1, off", pr.centerX(), pr.bottom - foot * 0.55f, 13f, ink(190), true)
+        // the close X: top left on LHD, top right on RHD
+        val cs = dp(38f); val cm = dp(8f)
+        val cx0 = if (rhdSide) pr.right - cm - cs else pr.left + cm
+        seatClose.set(cx0, pr.top + cm, cx0 + cs, pr.top + cm + cs)
+        p.shader = null; p.style = Paint.Style.FILL; p.color = if (dayBg) Color.argb(235, 226, 231, 238) else Color.argb(235, 27, 33, 43)
+        canvas.drawCircle(seatClose.centerX(), seatClose.centerY(), cs / 2f, p)
+        stroke(ink(70), 1f); canvas.drawCircle(seatClose.centerX(), seatClose.centerY(), cs / 2f, p)
+        stroke(ink(), 2.4f); val xl = cs * 0.19f
+        line(seatClose.centerX() - xl, seatClose.centerY() - xl, seatClose.centerX() + xl, seatClose.centerY() + xl)
+        line(seatClose.centerX() - xl, seatClose.centerY() + xl, seatClose.centerX() + xl, seatClose.centerY() - xl)
+        p.strokeCap = Paint.Cap.BUTT
         if (left <= 0L) { seatPanelOpen = false; carZones.clear() } else postInvalidateDelayed(50)
     }
 
@@ -12874,7 +12884,7 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         lastFanTap = System.currentTimeMillis()
         if (!fanControl) showNotice("Tick the climate control option in Settings to use the seat heating")
         else {
-            val next = seatLevel(who, snap).let { if (it <= 0) 3 else it - 1 }     // first tap 3, then 2, 1, off
+            val next = seatLevel(who, snap).let { if (it >= 3) 0 else it + 1 }     // first tap 1, then 2, 3, off
             seatOver[who] = next; seatOverAt[who] = System.currentTimeMillis(); postInvalidateDelayed(3600)
             onSeat?.invoke(who, next); invalidate()
         }
@@ -12905,6 +12915,7 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         }
         if (seatPanelOpen && minimal) {
             seatPanelTouch = System.currentTimeMillis()                      // every touch restarts the 4 second timer
+            if (seatClose.contains(e.x, e.y)) { seatPanelOpen = false; carZones.clear(); invalidate(); return true }
             val cz = carZones.indexOfFirst { it.first.contains(e.x, e.y) }
             if (cz >= 0) { val id = carZones[cz].second; if (id in 0..3 || id == 12) carZoneTap(id) }
             else if (!seatPanel.contains(e.x, e.y)) seatPanelOpen = false
