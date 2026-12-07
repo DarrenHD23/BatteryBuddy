@@ -11698,15 +11698,24 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
             fun heatDots(cxx: Float, cyy: Float, lvl: Int) {
                 for (i in 0 until 3) { fillP(if (i < lvl) Color.argb(255, 255, 110, 110) else Color.argb(130, 255, 255, 255)); circ(cxx + (i - 1) * 13f, cyy, 4.6f) }
             }
+            fun levelLabel(cxx: Float, cyy: Float, lvl: Int) {      // Minimal seats pop-up: a small white "Level" above the number
+                p.shader = null; p.style = Paint.Style.FILL; p.color = Color.WHITE; p.textAlign = Paint.Align.CENTER
+                p.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                p.textSize = 11f; canvas.drawText("Level", cxx, cyy - 6f, p)
+                p.textSize = 24f; canvas.drawText(lvl.toString(), cxx, cyy + 16f, p)
+                p.typeface = Typeface.DEFAULT
+            }
+            fun levelCol(lvl: Int) = when (lvl) { 3 -> Color.argb(168, 255, 38, 38); 2 -> Color.argb(117, 255, 78, 72); else -> Color.argb(66, 255, 130, 124) }
             fun seatHeat3(who: Int, front: Boolean, left: Boolean) {
                 val lvl = seatLevel(who, s)
                 val x0 = if (front) (if (left) 45f else 169f) else (if (left) 46f else 186f)
                 if (lvl > 0) {
-                    fillP(Color.argb(55 + 35 * lvl, 255, 50, 50))
+                    fillP(if (cu12Off) levelCol(lvl) else Color.argb(55 + 35 * lvl, 255, 50, 50))
                     if (front) { rr(x0, 158f, 86f, 72f, 14f); rr(x0 + 3f, 230f, 80f, 36f, 12f); rr(x0 + 27f, 266f, 32f, 15f, 6f) }
                     else { rr(x0, 288f, 68f, 66f, 12f); rr(x0, 354f, 68f, 30f, 10f); rr(x0 + 18f, 384f, 32f, 13f, 6f) }
                 }
-                heatDots(x0 + (if (front) 43f else 34f), if (front) 196f else 322f, lvl)
+                if (cu12Off) { if (lvl > 0) levelLabel(x0 + (if (front) 43f else 34f), if (front) 196f else 322f, lvl) }
+                else heatDots(x0 + (if (front) 43f else 34f), if (front) 196f else 322f, lvl)
                 if (front) carZone(x0, 158f, x0 + 86f, 284f, who) else carZone(x0, 288f, x0 + 68f, 398f, who)
             }
             seatHeat3(if (drvR) 1 else 0, true, true); seatHeat3(if (drvR) 0 else 1, true, false)
@@ -11854,15 +11863,23 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         fun heatDots(cxx: Float, cyy: Float, lvl: Int) {
             for (i in 0 until 3) { fillP(if (i < lvl) Color.argb(255, 255, 110, 110) else Color.argb(90, 255, 255, 255)); circ(cxx + (i - 1) * 13f, cyy, 4.6f) }
         }
+        fun levelLabel(cxx: Float, cyy: Float, lvl: Int) {      // Minimal seats pop-up: a small white "Level" above the number
+            p.shader = null; p.style = Paint.Style.FILL; p.color = Color.WHITE; p.textAlign = Paint.Align.CENTER
+            p.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            p.textSize = 11f; canvas.drawText("Level", cxx, cyy - 6f, p)
+            p.textSize = 24f; canvas.drawText(lvl.toString(), cxx, cyy + 16f, p)
+            p.typeface = Typeface.DEFAULT
+        }
+        fun levelCol(lvl: Int) = when (lvl) { 3 -> Color.argb(168, 255, 38, 38); 2 -> Color.argb(117, 255, 78, 72); else -> Color.argb(66, 255, 130, 124) }
         fun seatHeat(who: Int, front: Boolean, left: Boolean) {
             val lvl = seatLevel(who, s)
             val x0 = if (front) (if (left) 54f else 178f) else (if (left) 46f else 186f)
             if (lvl > 0) {
-                fillP(Color.argb(55 + 35 * lvl, 255, 50, 50))
+                fillP(if (cu12Off) levelCol(lvl) else Color.argb(55 + 35 * lvl, 255, 50, 50))
                 if (front) { rr(x0, 172f, 68f, 62f, 14f); rr(x0 + 2f, 234f, 64f, 30f, 12f); rr(x0 + 18f, 264f, 32f, 14f, 6f) }
                 else { rr(x0, 324f, 68f, 66f, 12f); rr(x0, 390f, 68f, 30f, 10f); rr(x0 + 18f, 420f, 32f, 13f, 6f) }
             }
-            heatDots(x0 + 34f, if (front) 208f else 358f, lvl)
+            if (cu12Off) { if (lvl > 0) levelLabel(x0 + 34f, if (front) 208f else 358f, lvl) } else heatDots(x0 + 34f, if (front) 208f else 358f, lvl)
             if (front) carZone(x0, 172f, x0 + 68f, 280f, who) else carZone(x0, 324f, x0 + 68f, 434f, who)
         }
         seatHeat(if (drvR) 1 else 0, true, true); seatHeat(if (drvR) 0 else 1, true, false)
@@ -12583,7 +12600,7 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         overheadCar(pr.centerX(), pr.top + ins, pr.width() - 2 * ins, carH, s, false, s.climDrvMode, cu)
         cu12Off = false
         val left = (4000L - (System.currentTimeMillis() - seatPanelTouch)).coerceIn(0L, 4000L)
-        text("Closes after 4 s with no touch", pr.centerX(), pr.bottom - foot * 0.55f, 10f, ink(190), true)
+        text("Tap a seat: level 3, 2, 1, off", pr.centerX(), pr.bottom - foot * 0.55f, 10f, ink(190), true)
         if (left <= 0L) { seatPanelOpen = false; carZones.clear() } else postInvalidateDelayed(50)
     }
 
