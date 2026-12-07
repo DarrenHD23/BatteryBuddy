@@ -7607,6 +7607,16 @@ class MainActivity : Activity() {
             else (0.2 - 0.2 * Math.sqrt((-it / 80.0).coerceIn(0.0, 1.0))).toFloat()
         })
         dashPowerGauge.topValue = s.climateKw?.let { String.format("%.1f kW", it) } ?: "--"
+        // what is heating: the compressor (heat pump) draws power, and the climate total beyond it points at the PTC heater; unknown without the compressor reading
+        run {
+            val tot = s.climateKw; val cw = s.compWatts
+            val hp = cw != null && s.compState != 2 && cw > 20
+            val ptc = tot != null && cw != null && tot - cw / 1000 >= 0.3
+            val sub = if (tot == null || cw == null) "" else if (hp && ptc) "HEAT PUMP + PTC" else if (hp) "HEAT PUMP" else if (ptc) "PTC HEATER" else ""
+            val col = if (hp && ptc) 0xFFFFC857.toInt() else if (hp) 0xFF5FD08A.toInt() else 0xFFFF9A3C.toInt()
+            dashPowerGauge.topSub = sub; dashPowerGauge.topSubColor = col
+            dashSpeedGauge.climSub = sub; dashSpeedGauge.climSubColor = col
+        }
         dashPowerGauge.bottomValue = s.socUsable?.let { "$it %" } ?: "--"
         chargeBar.frac = s.socUsable?.let { it / 100f }
         updateGaugeStats(s)
@@ -8995,6 +9005,7 @@ class ArcGaugeView(ctx: Context, var mirrored: Boolean, private val zeroFrac: Fl
     /** Layout 2: 1 = the battery-chart tile a little smaller and higher, 2 = higher still (50/50 window). */
     var iconLevel = 0
     var topLabel = ""; var topValue = ""
+    var topSub = ""; var topSubColor = Color.WHITE          // under the Climate reading: what is heating (heat pump, PTC heater), empty when neither or unknown
     var title = ""; var valueText = "--"; var unit = ""
     /** 0..1: how far over the posted limit the speed is (the number turns red and glows). */
     var overT = 0f
@@ -9030,6 +9041,7 @@ class ArcGaugeView(ctx: Context, var mirrored: Boolean, private val zeroFrac: Fl
     var kwNow: Float? = null
     var kwText = "--"
     var climText = "--"
+    var climSub = ""; var climSubColor = Color.WHITE
     /** Layout 3 option: speed on the ring, kW in the middle. */
     var swap = false
     /** Layout 3 gauge look: 0 flat, 1 raised metal bezel, 2 glass dome, 3 recessed dial with a raised centre, 4 floating layers. */
@@ -9239,7 +9251,8 @@ class ArcGaugeView(ctx: Context, var mirrored: Boolean, private val zeroFrac: Fl
         c.drawText(if (swap) unit.uppercase() + "  \u00B7  SPEED" else if (kw < 0f) "KW  \u00B7  REGEN" else "KW  \u00B7  POWER", 320f, 586f, p)
         // the climate system's power, centred under it
         p.textSize = 19f; p.letterSpacing = 0.08f; p.color = if (day) Color.argb(170, 20, 32, 46) else Color.argb(190, 207, 232, 255)
-        c.drawText("CLIMATE  $climText", 320f, 620f, p)
+        c.drawText("CLIMATE  $climText", 320f, if (climSub.isEmpty()) 620f else 610f, p)
+        if (climSub.isNotEmpty()) { p.textSize = 17f; p.letterSpacing = 0.1f; p.color = climSubColor; c.drawText(climSub, 320f, 634f, p) }
         p.letterSpacing = 0f
         if (sty == 3) {
             p.style = Paint.Style.STROKE; p.strokeWidth = 5f
@@ -9432,6 +9445,7 @@ class ArcGaugeView(ctx: Context, var mirrored: Boolean, private val zeroFrac: Fl
         }
         text(topLabel, cx, cy - r * (0.60f - topIn), r * 0.080f, g.dim, upright, 0.10f, lim(0.60f - topIn + 0.07f))
         text(topValue, cx, cy - r * (0.48f - topIn * 0.75f), r * 0.12f, g.ink, numTf(), 0f, lim(0.48f - topIn * 0.75f + 0.09f))
+        if (topSub.isNotEmpty()) text(topSub, cx, cy - r * (0.395f - topIn * 0.75f), r * 0.068f, topSubColor, uprightMed, 0.06f, lim(0.395f - topIn * 0.75f + 0.05f))
         text(title, cx, cy - r * 0.25f, r * 0.11f, g.dim, upright, 0.16f)
         if (!hold) { if (overT > 0f) txt.setShadowLayer(r * 0.18f * overT, 0f, 0f, Color.argb((230 * overT).toInt(), 255, 30, 20)); text(valueText, cx, cy + r * 0.14f, r * valueScale * 0.84f, overInk(g.ink), numTf()); txt.clearShadowLayer() }
         text(unit, cx, cy + r * 0.34f, r * 0.13f, g.accent, uprightMed, 0.06f)
@@ -9892,6 +9906,7 @@ class ArcGaugeView(ctx: Context, var mirrored: Boolean, private val zeroFrac: Fl
         val ink = if (day) Color.parseColor("#14202E") else Color.WHITE
         text(topLabel, cx, cy - r * 0.60f, r * 0.085f, grey, light)
         text(topValue, cx, cy - r * 0.48f, r * 0.12f, ink, lightItalic)
+        if (topSub.isNotEmpty()) text(topSub, cx, cy - r * 0.395f, r * 0.068f, topSubColor, medium)
         text(title, cx, cy - r * 0.25f, r * 0.13f, grey, lightItalic)
         if (!hold) { if (overT > 0f) txt.setShadowLayer(r * 0.18f * overT, 0f, 0f, Color.argb((230 * overT).toInt(), 255, 30, 20)); text(valueText, cx, cy + r * 0.13f, r * 0.40f * 0.84f, overInk(ink), lightItalic); txt.clearShadowLayer() }
         text(unit, cx, cy + r * 0.34f, r * 0.14f, Color.parseColor("#2AA8FF"), medium)
