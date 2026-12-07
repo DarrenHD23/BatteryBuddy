@@ -13157,10 +13157,11 @@ class MediaWatcher(private val ctx: Context, private val ui: Handler, private va
         am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
         am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
     }
-    fun prev() { val t = ctl?.transportControls; if (t != null) t.skipToPrevious() else key(KeyEvent.KEYCODE_MEDIA_PREVIOUS) }
-    fun next() { val t = ctl?.transportControls; if (t != null) t.skipToNext() else key(KeyEvent.KEYCODE_MEDIA_NEXT) }
+    fun prev() { val t = ctl?.transportControls; EventLog.add("media: previous -> " + (if (t != null) "sent to ${ctl?.packageName}" else "no session, sent the media key")); if (t != null) t.skipToPrevious() else key(KeyEvent.KEYCODE_MEDIA_PREVIOUS) }
+    fun next() { val t = ctl?.transportControls; EventLog.add("media: next -> " + (if (t != null) "sent to ${ctl?.packageName}" else "no session, sent the media key")); if (t != null) t.skipToNext() else key(KeyEvent.KEYCODE_MEDIA_NEXT) }
     fun toggle() {
         val t = ctl?.transportControls
+        EventLog.add("media: play/pause -> " + (if (t != null) "${if (playing) "pause" else "play"} sent to ${ctl?.packageName}" else "no session, sent the media key"))
         if (t != null) { if (playing) t.pause() else t.play() } else key(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
     }
 }
@@ -13508,9 +13509,32 @@ class MediaCardView(ctx: Context) : View(ctx) {
         p.clearShadowLayer()
     }
 
+    private var downBtn = 0; private var downX = 0f; private var downY = 0f
+    private fun tag() = "${(width / d).toInt()}x${(height / d).toInt()}dp" + (if (fullBleed) " swipe card" else "")
+
     override fun onTouchEvent(e: android.view.MotionEvent): Boolean {
+        val bs0 = dp(10f)
+        fun near(r: RectF) = e.x >= r.left - bs0 && e.x <= r.right + bs0 && e.y >= r.top - bs0 && e.y <= r.bottom + bs0
+        if (e.action == android.view.MotionEvent.ACTION_DOWN) {
+            downX = e.x; downY = e.y
+            downBtn = if (near(rPlay)) 2 else if (near(rPrev)) 1 else if (near(rNext)) 3 else 0
+            // a press that starts on a transport button stays with this card: the swipe pager does not take it over
+            if (downBtn != 0) parent?.requestDisallowInterceptTouchEvent(true)
+        }
+        if (e.action == android.view.MotionEvent.ACTION_CANCEL) {
+            if (downBtn != 0) EventLog.add("media card (${tag()}): a press on a button was cancelled")
+            downBtn = 0
+        }
         if (e.action == android.view.MotionEvent.ACTION_UP) {
             val s = dp(8f)
+            // started on a transport button and lifted within a finger's width of where it landed: that button, even if the finger slid a little
+            val db = downBtn; downBtn = 0
+            if (db != 0 && Math.hypot((e.x - downX).toDouble(), (e.y - downY).toDouble()) < dp(30f)) {
+                EventLog.add("media card (${tag()}): ${when (db) { 1 -> "previous"; 2 -> "play/pause"; else -> "next" }} pressed")
+                when (db) { 1 -> onPrev?.invoke(); 2 -> onToggle?.invoke(); else -> onNext?.invoke() }
+                return true
+            }
+            if (db != 0) EventLog.add("media card (${tag()}): a press on a button moved too far and was ignored")
             fun hit(r: RectF) = e.x >= r.left - s && e.x <= r.right + s && e.y >= r.top - s && e.y <= r.bottom + s
             when {
                 !closeBtn.isEmpty && e.x >= closeBtn.left - dp(10f) && e.x <= closeBtn.right + dp(10f) && e.y >= closeBtn.top - dp(10f) && e.y <= closeBtn.bottom + dp(10f) -> onClose?.invoke()
