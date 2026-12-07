@@ -1998,10 +1998,13 @@ class MainActivity : Activity() {
             })
         }
         val scroller = ScrollView(this).apply { addView(box) }
-        val tabRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val tabRow = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }        // two rows (4 + 3) so every tab shows without sideways scrolling
+        val tabRow1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val tabRow2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        tabRow.addView(tabRow1, LinearLayout.LayoutParams(-1, -2)); tabRow.addView(tabRow2, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
         for ((i, n) in tabNames.withIndex()) {
             val t = TextView(this).apply {
-                text = n; textSize = 14f; gravity = Gravity.CENTER; setPadding(dp(16), dp(8), dp(16), dp(8))
+                text = n; textSize = 14f; gravity = Gravity.CENTER; maxLines = 1; setPadding(dp(8), dp(8), dp(8), dp(8))
                 setOnClickListener {
                     curTab = i; prefs().edit().putInt("settingsTab", i).apply()
                     if (query.isNotEmpty()) { search.setText("") } else applyFilter()
@@ -2009,9 +2012,9 @@ class MainActivity : Activity() {
                 }
             }
             tabViews.add(t)
-            tabRow.addView(t, LinearLayout.LayoutParams(-2, -2).apply { setMargins(dp(3), 0, dp(3), 0) })
+            (if (i < 4) tabRow1 else tabRow2).addView(t, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(dp(3), 0, dp(3), 0) })
         }
-        val tabScroll = android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(tabRow) }
+        val tabScroll = tabRow
         // the title bar: the Close button sits at the top right (top left on a right-hand-drive car)
         val rhdSet = prefs().getBoolean("rhd", false)
         val titleTv = TextView(this).apply { text = "Settings"; textSize = 20f; setTextColor(Color.parseColor("#F0F3F8")); typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER_VERTICAL }
