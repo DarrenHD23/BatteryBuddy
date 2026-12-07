@@ -11697,7 +11697,7 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
                 for (i in 0 until 3) { fillP(if (i < lvl) Color.argb(255, 255, 110, 110) else Color.argb(130, 255, 255, 255)); circ(cxx + (i - 1) * 13f, cyy, 4.6f) }
             }
             fun levelLabel(cxx: Float, cyy: Float, lvl: Int) {      // Minimal seats pop-up: a small white "Level" above the number
-                p.shader = null; p.style = Paint.Style.FILL; p.color = Color.WHITE; p.textAlign = Paint.Align.CENTER
+                p.shader = null; p.style = Paint.Style.FILL; p.color = if (dayBg) Color.rgb(27, 35, 48) else Color.WHITE; p.textAlign = Paint.Align.CENTER      // dark number on the pale day shading
                 p.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
                 p.textSize = 24f; canvas.drawText(lvl.toString(), cxx, cyy + 8f, p)
                 p.typeface = Typeface.DEFAULT
