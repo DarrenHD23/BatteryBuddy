@@ -823,7 +823,7 @@ class MainActivity : Activity() {
             onMax = { climateMaximize(true) }; onRestore = { climateMaximize(false) }
             onPower = { turnOn ->
                 if (simOn) simApply { it.copy(climFan = if (turnOn) simLastFan else 0) }
-                else { val msg = pulse?.sendClimatePower(turnOn) ?: "CAN reader is not running"; toast(msg) }
+                else { val msg = pulse?.sendClimatePower(turnOn) ?: "CAN reader is not running"; if (!msg.contains(" on IBUS")) toast(msg) }      // only a failure is worth a message
             }
             onTempTap = { toast("This control is off: tick the test box in Settings and restart") }
             onTemp = { driver, dir ->
@@ -834,7 +834,7 @@ class MainActivity : Activity() {
                 val target = (Math.round(base * 2) / 2.0 + dir * 0.5).coerceIn(18.0, 32.0)
                 tempPending = target; tempPendingAt = now
                 if (simOn) { simApply { o -> if (driver || o.climSync) o.copy(climDrvT = target, climPassT = if (o.climSync) target else o.climPassT) else o.copy(climPassT = target) } }
-                else { val msg = pulse?.sendTemp(driver, target, sn.climSync) ?: "CAN reader is not running"; toast(msg) }
+                else { val msg = pulse?.sendTemp(driver, target, sn.climSync) ?: "CAN reader is not running"; if (!msg.contains(" on IBUS")) toast(msg) }      // only a failure is worth a message
             }
             onButton = { kind ->
                 if (simOn) simApply { o -> when (kind) {
@@ -844,11 +844,11 @@ class MainActivity : Activity() {
                     3 -> o.copy(climSync = !o.climSync)
                     4 -> o.copy(climAuto = !o.climAuto)
                     else -> o } }
-                else { val msg = pulse?.sendButton(kind) ?: "CAN reader is not running"; toast(msg) }
+                else { val msg = pulse?.sendButton(kind) ?: "CAN reader is not running"; if (!msg.contains(" on IBUS")) toast(msg) }      // only a failure is worth a message
             }
             onMode = { mode ->
                 if (simOn) simApply { it.copy(climDrvMode = mode, climPassMode = if (it.climSync) mode.coerceAtMost(4) else it.climPassMode) }
-                else { val msg = pulse?.sendAirMode(mode) ?: "CAN reader is not running"; toast(msg) }
+                else { val msg = pulse?.sendAirMode(mode) ?: "CAN reader is not running"; if (!msg.contains(" on IBUS")) toast(msg) }      // only a failure is worth a message
             }
             onRearDefrost = { on ->
                 if (simOn) simApply { it.copy(rearDefrost = on) }
@@ -856,11 +856,11 @@ class MainActivity : Activity() {
             }
             onWheel = {
                 if (simOn) simApply { it.copy(wheelHeat = it.wheelHeat != true) }
-                else { val msg = pulse?.sendWheelHeat() ?: "CAN reader is not running"; toast(msg) }
+                else { val msg = pulse?.sendWheelHeat() ?: "CAN reader is not running"; if (!msg.contains(" on IBUS")) toast(msg) }      // only a failure is worth a message
             }
             onSeat = { who, lvl ->
                 if (simOn) simApply { when (who) { 0 -> it.copy(seatDrv = lvl); 1 -> it.copy(seatPass = lvl); 2 -> it.copy(seatRL = lvl); else -> it.copy(seatRR = lvl) } }
-                else { val msg = pulse?.sendSeatHeat(who, lvl) ?: "CAN reader is not running"; toast(msg) }
+                else { val msg = pulse?.sendSeatHeat(who, lvl) ?: "CAN reader is not running"; if (!msg.contains(" on IBUS")) toast(msg) }      // only a failure is worth a message
             }
             hideSeatIcons = prefs().getBoolean("hideSeatIcons", false)
             minimal = prefs().getBoolean("climMinimal", false)
@@ -7895,7 +7895,7 @@ class MainActivity : Activity() {
         ui.removeCallbacks(canTick)
         if (pulseMode) {
             close()                                   // let go of the dongle
-            val p = pulse ?: PulseCan(this, { m -> log(m) }, { snap -> canSnap = snap }).also { pulse = it; it.flipPower = prefs().getBoolean("flipPower", false) }
+            val p = pulse ?: PulseCan(this, { m -> log(m); if (m.contains("Climate TX failed") || m.contains("Rear defrost TX failed") || m.contains("did not confirm")) ui.post { toast(m) } }, { snap -> canSnap = snap }).also { pulse = it; it.flipPower = prefs().getBoolean("flipPower", false) }
             p.safeMode = prefs().getBoolean("canSafe", true)
             // at app start the CAN reading waits a few seconds (to see whether opening the bus right at start is behind the crashes); later switches start it at once
             if (firstCanStart) {
