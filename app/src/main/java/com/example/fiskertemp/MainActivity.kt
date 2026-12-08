@@ -13535,6 +13535,12 @@ class MediaCardView(ctx: Context) : View(ctx) {
                 return true
             }
             if (db != 0) EventLog.add("media card (${tag()}): a press on a button moved too far and was ignored")
+            else {
+                // a tap that hit no button: say where it landed and where the buttons are, so a mismatch shows up
+                fun f(r: RectF) = "${(r.left / d).toInt()},${(r.top / d).toInt()}-${(r.right / d).toInt()},${(r.bottom / d).toInt()}"
+                val loc = IntArray(2); getLocationOnScreen(loc)
+                EventLog.add("media card (${tag()}): tap at ${(e.x / d).toInt()},${(e.y / d).toInt()} hit no button; prev ${f(rPrev)} play ${f(rPlay)} next ${f(rNext)}; scale ${scaleX}x${scaleY}; on screen at ${(loc[0] / d).toInt()},${(loc[1] / d).toInt()}")
+            }
             fun hit(r: RectF) = e.x >= r.left - s && e.x <= r.right + s && e.y >= r.top - s && e.y <= r.bottom + s
             when {
                 !closeBtn.isEmpty && e.x >= closeBtn.left - dp(10f) && e.x <= closeBtn.right + dp(10f) && e.y >= closeBtn.top - dp(10f) && e.y <= closeBtn.bottom + dp(10f) -> onClose?.invoke()
