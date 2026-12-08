@@ -40,7 +40,7 @@ object Layout4Art {
 
     fun draw(c: Canvas, W: Float, H: Float, s: L4State) {
         val k = minOf(W / DW, H / DH)
-        c.save(); c.translate((W - DW * k) / 2f, (H - DH * k) / 2f); c.scale(k, k)
+        c.save(); c.translate((W - DW * k) / 2f, 0f); c.scale(k, k)      // centred across, kept at the top
         val day = s.day
         val ink = if (day) Color.parseColor("#26313D") else Color.parseColor("#E8EEF5")
         val sub = if (day) Color.parseColor("#5B6876") else Color.parseColor("#9FB0C1")
