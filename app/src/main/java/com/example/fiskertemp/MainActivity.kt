@@ -11399,10 +11399,12 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         val r = RectF(x, y, x + tw, y + h)
         if (i == 3) rearRect.set(r)
         val cr = dp(if (small) 14f else 20f)
-        drawLiquidGlass(canvas, p, r, cr, dp(1f), if (lit) col else null, glassBase)
+        val ngl = if (newIcons && !minimal) tileGlyph(label) else null
+        // with the Minimal icon set an active tile is not filled with colour: a pale white outline, and the icon carries the colour (as on the Minimal screens)
+        drawLiquidGlass(canvas, p, r, cr, dp(1f), if (lit && ngl == null) col else null, glassBase)
+        if (lit && ngl != null) litOutline(r, cr)
         val ic = if (lit) Color.WHITE else Color.argb(150, 255, 255, 255)
         val tc = if (lit) Color.WHITE else Color.argb(160, 255, 255, 255)
-        val ngl = if (newIcons && !minimal) tileGlyph(label) else null
         if (ngl != null) { newTile(r, h, tw, ngl, label, lit); return }
         if (btnMode == 1) { icon(r.centerX(), r.centerY(), minOf(h * 0.31f, tw * 0.30f), ic); return }                       // icons only: the icon fills the button
         if (btnMode == 2) { fitText(label, r.centerX(), r.centerY(), (h / d * 0.26f).coerceIn(9f, 18f), tc, true, tw - dp(8f)); return }   // text only
@@ -11423,7 +11425,10 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
 
     /** A regular-screen tile with the Minimal icon set: the glyph, and its name (the defrost one is just "MAX"). */
     private fun newTile(r: RectF, h: Float, tw: Float, gl: String, label: String, lit: Boolean) {
-        val fg = if (!lit) Color.argb(190, 255, 255, 255) else when (gl) { "ac" -> Color.parseColor("#7CC8FF"); "wheel", "defrost", "rear" -> mgRedFg; else -> Color.WHITE }
+        // A/C on: the snowflake is red while the car asks for hot air, otherwise blue; heating and defrost icons are red; the rest stay white
+        val fg = if (!lit) Color.argb(190, 255, 255, 255) else when (gl) {
+            "ac" -> if (snap.climSeen && snap.climFan > 0 && snap.climAdvice == 3) Color.parseColor("#FF5A52") else Color.parseColor("#2AA8FF")
+            "wheel", "defrost", "rear" -> Color.parseColor("#FF5A52"); else -> Color.WHITE }
         val gs = if (gl == "recirc") 1.28f else if (gl == "sync") 1.15f else 1f
         val lab = if (gl == "defrost") "MAX" else label
         val lsz = if (gl == "defrost") (h / d * 0.21f).coerceIn(10f, 18f) else (h / d * 0.17f).coerceIn(10f, 14f)
@@ -11449,6 +11454,13 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         val (fw, fh) = dfBox(gl, bw, iconBox * 0.9f)
         mgGlyph(gl, r.centerX(), cyI, fw, fh, fg); if (gl == "sync") maxTag(r, gl, cyI, fw, fh, fg, minOf(tw * 0.56f, iconBox * 0.9f))
         fitText(lab, r.centerX(), ly, lsz, fg, true, tw - dp(8f))
+    }
+
+    /** The active-button look with the Minimal icon set on the regular Climate screens: a pale white line around the button's edge. */
+    private fun litOutline(r: RectF, cr: Float) {
+        p.shader = null; stroke(ink(230), 2f)
+        val i = dp(1f); canvas.drawRoundRect(RectF(r.left + i, r.top + i, r.right - i, r.bottom - i), cr, cr, p)
+        p.style = Paint.Style.FILL
     }
 
     /** The contents of one air direction chip: the icon with its name beside it, the icon alone (larger), or the name alone. */
@@ -12364,7 +12376,8 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
                 val md = modeOrder[i]
                 val lit = s.climSeen && s.climDrvMode == md
                 val cr = chipH * 0.32f
-                drawLiquidGlass(c, p, rr, cr, dp(1f), if (lit) on else null, glassBase)
+                drawLiquidGlass(c, p, rr, cr, dp(1f), if (lit && !newIcons) on else null, glassBase)
+                if (lit && newIcons) litOutline(rr, cr)
                 chipContent(rr, md, lit, chipH, names[md - 1], if (small) 11f else 12f)
                 modeRects.add(rr)
             }
@@ -12881,7 +12894,8 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
             for (i in 0 until 5) {
                 val rr = RectF(m + i * (cw + cg), chipTop, m + i * (cw + cg) + cw, chipTop + chipH)
                 val md = modeOrder[i]; val lit = s.climSeen && s.climDrvMode == md
-                drawLiquidGlass(canvas, p, rr, chipH * 0.32f, dp(1f), if (lit) on else null, glassBase)
+                drawLiquidGlass(canvas, p, rr, chipH * 0.32f, dp(1f), if (lit && !newIcons) on else null, glassBase)
+                if (lit && newIcons) litOutline(rr, chipH * 0.32f)
                 chipContent(rr, md, lit, chipH, names[md - 1], (chipH / d * 0.36f).coerceIn(8f, 12f))
                 modeRects.add(rr)
             }
