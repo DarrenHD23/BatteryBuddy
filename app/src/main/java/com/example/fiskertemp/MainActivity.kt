@@ -1228,7 +1228,7 @@ class MainActivity : Activity() {
         box.add(TextView(this).apply { text = "Layout"; textSize = 14f; setTextColor(Color.parseColor("#B8C2D0")) }, 20)
         box.add(Button(this).apply {
             isAllCaps = false
-            text = "Layout: ${when (prefs().getInt("layout", 1)) { 2 -> "Layout 2"; 3 -> "Layout 3"; else -> "Original" }}   \u203A"
+            text = "Layout: ${when (prefs().getInt("layout", 1)) { 2 -> "Layout 2"; 3 -> "Layout 3"; 4 -> "Layout 4"; else -> "Original" }}   \u203A"
             setOnClickListener { dialog.dismiss(); showLayoutPicker(true) }
         }, 6)
         box.add(TextView(this).apply { text = "Dashboard theme"; textSize = 14f; setTextColor(Color.parseColor("#B8C2D0")) }, 20)
@@ -2196,6 +2196,8 @@ class MainActivity : Activity() {
     private val presetSkip = setOf("firstRunDone", "currentPreset", "startupPreset", "presets", "presetsL2", "presetsL1", "devToken", "betaOn", "betaUnlocked", "extUpdate", "updDeferred", "source", "legacyCan", "canSafe", "testNoCan", "testNoReader", "testOldIds", "testCruise", "testChgB1", "testChgB2", "testTx610", "climateTx", "radioFavs", "reopenSettings", "reopenDash", "adasRestore", "adasOn", "spdAdjMph", "spdAdjKmh", "packKwh", "disclaimerOk", "disclaimerAt", "disclaimerVer", "carName", "carPaint", "carWheel", "solarDay", "solarDayMin", "solarDayMax", "lastDriveMode", "simSlider", "simSolarSlider", "presetAutoSave", "climLast", "lastElapsed", "lastElapsedWall", "lastV12", "lastV12At", "minV12", "supplyScanVer", "panicLoggedBoot", "exitLogged", "guardianVer", "logSendOk", "installId")
 
     private fun curLayout() = prefs().getInt("layout", 1).let { if (it == 2 || it == 3) it else 1 }
+    /** Layout 4 (the instrument cluster look) is Original underneath: everything else treats it as layout 1. */
+    private fun curLayout4() = prefs().getInt("layout", 1) == 4
     // ---- built-in presets: shipped inside the app (assets/builtin_presets.json), always listed first, never changed, deleted or overwritten
     private var builtinCache: List<Pair<String, org.json.JSONObject>>? = null
     private fun builtinPresets(): List<Pair<String, org.json.JSONObject>> {
@@ -2419,7 +2421,7 @@ class MainActivity : Activity() {
             if (!f.exists()) try { customBgFile().copyTo(f) } catch (e: Exception) { }
             o.put("_bg", org.json.JSONObject().put("t", "bg").put("v", h))
         }
-        o.put("layout", org.json.JSONObject().put("t", "i").put("v", curLayout()))
+        o.put("layout", org.json.JSONObject().put("t", "i").put("v", prefs().getInt("layout", 1).let { if (it in 1..4) it else 1 }))
         o.put("adasOn", org.json.JSONObject().put("t", "b").put("v", adasMode))      // the ADAS view is on or off right now (not a setting of its own)
         // Layout 2: which page each of the two cards under the car is showing (Trip Information and the one behind it), kept only in a preset
         if (l2Applied && ::leftPager.isInitialized && ::rightPager.isInitialized) {
@@ -2710,7 +2712,7 @@ class MainActivity : Activity() {
             override fun getItemId(position: Int) = position.toLong()
             override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup?): View {
                 val pr = list[position]
-                val lay = (pr.second.optJSONObject("layout")?.optInt("v", 0)?.takeIf { l -> l == 1 || l == 2 || l == 3 } ?: 2)
+                val lay = (pr.second.optJSONObject("layout")?.optInt("v", 0)?.takeIf { l -> l in 1..4 } ?: 2)
                 return LinearLayout(this@MainActivity).apply {
                     orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                     setPadding(dp(12), dp(8), dp(8), dp(8))
@@ -2830,7 +2832,8 @@ class MainActivity : Activity() {
         val items = listOf(
             Triple(1, "Original", "Gauges either side, trip information in the middle."),
             Triple(2, "Layout 2", "Car, compass and app shortcuts in the middle, speed limit sign by the speed gauge, battery bar under the power gauge. Used when the window is at least about 640 dp wide; narrower windows keep Original."),
-            Triple(3, "Layout 3", "One big gauge on the driver's side: speed in the middle, power around the rim with a needle and a colour sweep. The road and 3D car sit beside it, and the cards (trip, media, climate) can be moved and resized.")
+            Triple(3, "Layout 3", "One big gauge on the driver's side: speed in the middle, power around the rim with a needle and a colour sweep. The road and 3D car sit beside it, and the cards (trip, media, climate) can be moved and resized."),
+            Triple(4, "Layout 4", "An instrument cluster: speed on the left, range and power on the right, with the road and car between. Light by day and dark by night.")
         )
         for ((id, name, note) in items) {
             val sel = id == cur
@@ -3158,6 +3161,7 @@ class MainActivity : Activity() {
     private lateinit var poolRow: LinearLayout
     private var poolKey = ""
     private lateinit var dashGaugeRow: LinearLayout
+    private lateinit var l4View: Layout4View
     private lateinit var lowerTabs: LinearLayout
     private lateinit var lowerAdd: TextView                     // the + just outside the scrolling strip: adds an app button
     private lateinit var lowerScroll: HorizontalScrollView      // the app buttons scroll sideways when they do not all fit
@@ -4318,6 +4322,7 @@ class MainActivity : Activity() {
     private var compact = false
     private lateinit var dashHeading: TextView
     private lateinit var dashMode: TextView
+    private lateinit var dashGear: TextView      // P R N D beside the drive-mode badge, the current one lit
     private lateinit var dashBrake: TextView
     private var dashShown = false
 
@@ -5421,6 +5426,11 @@ class MainActivity : Activity() {
             minWidth = dp(84)
             setPadding(dp(10), dp(3), dp(10), dp(3))
         }
+        dashGear = TextView(this).apply {
+            textSize = 13f; gravity = Gravity.CENTER; visibility = View.GONE; includeFontPadding = false
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL); letterSpacing = 0.12f
+            contentDescription = "Gear"
+        }
         dashReady = TextView(this).apply {
             text = "READY"; textSize = 17f; letterSpacing = 0.18f; gravity = Gravity.CENTER; visibility = View.INVISIBLE
             typeface = Typeface.create("sans-serif-black", Typeface.BOLD); setTextColor(Color.parseColor("#7CFF3A"))
@@ -5509,6 +5519,10 @@ class MainActivity : Activity() {
         dashGaugeRow = row
         applyGaugeSides()
         f.addView(row, FrameLayout.LayoutParams(-1, -1).apply { setMargins(dp(8), dp(8), dp(8), dp(114)) })
+        // Layout 4: the instrument cluster picture is drawn over the same area, in place of the gauges
+        l4View = Layout4View(this)
+        f.addView(l4View, FrameLayout.LayoutParams(-1, -1).apply { setMargins(dp(8), dp(8), dp(8), dp(114)) })
+        if (curLayout4()) row.visibility = View.GONE else l4View.visibility = View.GONE
         dashStrip = StatusStripView(this).apply {
             maxCount = 7
             showPlus = true
@@ -5674,6 +5688,7 @@ class MainActivity : Activity() {
         dashTop = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             addView(dashHeading, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(10) })
+            addView(dashGear, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(8) })
             addView(dashMode, LinearLayout.LayoutParams(-2, -2))
         }
         f.addView(dashTop, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { setMargins(0, dp(6), dp(8), 0) })
@@ -6963,11 +6978,14 @@ class MainActivity : Activity() {
             if (topAtRight) setMargins(0, dp(if (short) 2 else 6), dp(8), 0) else setMargins(dp(8), dp(if (short) 2 else 6), 0, 0)
         }
         dashTop.removeAllViews()
+        dashGear.textSize = if (short) 11f else 13f
         if (rhd) {
-            dashTop.addView(dashMode, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(10) })
+            dashTop.addView(dashMode, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(8) })
+            dashTop.addView(dashGear, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(10) })
             dashTop.addView(dashHeading, LinearLayout.LayoutParams(-2, -2))
         } else {
             dashTop.addView(dashHeading, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(10) })
+            dashTop.addView(dashGear, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(8) })
             dashTop.addView(dashMode, LinearLayout.LayoutParams(-2, -2))
         }
         dashTop.requestLayout()
@@ -7753,6 +7771,40 @@ class MainActivity : Activity() {
             val gloss = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.argb(128, 255, 255, 255), Color.argb(10, 255, 255, 255))).apply { shape = GradientDrawable.RECTANGLE; cornerRadius = dp(60).toFloat() }
             dashMode.background = android.graphics.drawable.LayerDrawable(arrayOf(body, gloss)).apply { setLayerInset(1, dp(4), dp(2), dp(4), 0); setLayerHeight(1, (dashMode.height * 0.46f).toInt().coerceAtLeast(dp(8))); setLayerGravity(1, Gravity.TOP) }
             dashMode.visibility = View.VISIBLE
+        }
+        if (curLayout4() && ::l4View.isInitialized) run {
+            val v = l4View.st
+            v.speedText = dashSpeedGauge.valueText; v.unit = dashSpeedGauge.unit
+            v.kw = kw?.toFloat(); v.soc = s.socUsable
+            v.rangeText = s.rangeKm?.let { String.format("%.0f", if (mph) it * 0.621371 else it) } ?: "--"; v.rangeUnit = if (mph) "mi" else "km"
+            v.outsideText = s.outsideC?.let { fmt(it, "\u00B0C", 0) } ?: "--"
+            val c100 = s.carInstKwh100
+            v.consText = if (c100 != null) String.format("%.1f", if (mph) c100 * 1.609344 else c100) else "--"; v.consUnit = if (mph) "kWh/100mi" else "kWh/100km"
+            val tk = s.carTripKm ?: s.tripKm
+            v.tripText = String.format("%.1f", if (mph) tk * 0.621371 else tk); v.tripUnit = if (mph) "mi" else "km"
+            v.gear = if (allObjects) 4 else s.gear
+            v.ready = s.ready == true
+            v.limitText = signText.takeIf { dashSign.alpha > 0.5f && s.limit != null }
+            v.driveName = dashMode.text.toString().takeIf { dashMode.visibility == View.VISIBLE }
+            v.day = dashDay
+            l4View.invalidate()
+        }
+        // the gear: P R N D with the current one lit (E and S are drive); nothing at all when the car does not report it
+        run {
+            val g = if (allObjects) 4 else s.gear
+            val cur = when (g) { 1 -> 0; 3 -> 1; 2 -> 2; 4, 6, 7 -> 3; else -> -1 }
+            if (cur < 0 || curLayout4()) dashGear.visibility = View.GONE else {
+                val ink = if (dashDay) Color.parseColor("#14202E") else Color.WHITE
+                val dim = Color.argb(110, Color.red(ink), Color.green(ink), Color.blue(ink))
+                val sp = android.text.SpannableStringBuilder()
+                for ((i, ch) in "PRND".withIndex()) {
+                    val st = sp.length; sp.append(ch); if (i < 3) sp.append("  ")
+                    sp.setSpan(android.text.style.ForegroundColorSpan(if (i == cur) ink else dim), st, st + 1, 0)
+                    if (i == cur) { sp.setSpan(android.text.style.StyleSpan(Typeface.BOLD), st, st + 1, 0); sp.setSpan(android.text.style.RelativeSizeSpan(1.3f), st, st + 1, 0) }
+                }
+                dashGear.text = sp
+                dashGear.visibility = View.VISIBLE
+            }
         }
         val hd = s.headingDeg ?: gpsHeadingNow()      // the car's heading, or the Pulse's GPS heading when the car sends none
         if (l2Applied || l1cApplied) {

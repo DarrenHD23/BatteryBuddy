@@ -1344,6 +1344,11 @@ object LayoutThumbs {
             p.style = Paint.Style.FILL
         }
         val W = w.toFloat(); val H = h.toFloat()
+        if (id == 4) {
+            val st = L4State().apply { speedText = "0"; kw = 40f; soc = 68; rangeText = "312"; outsideText = "12 \u00B0C"; consText = "14.8"; tripText = "38.2"; gear = 4; ready = true; limitText = "60"; driveName = "EARTH"; day = false; accent = look.accent }
+            Layout4Art.draw(c, W, H, st)
+            return bmp
+        }
         if (id == 3) {
             arc(W * 0.27f, H * 0.42f, H * 0.33f, false)
             p.color = Color.parseColor("#2A3446"); c.drawRoundRect(RectF(W * 0.72f, H * 0.10f, W * 0.82f, H * 0.38f), 14f, 14f, p)
