@@ -4302,7 +4302,6 @@ class MainActivity : Activity() {
                 if (!bx.contains(ev.rawX, ev.rawY)) continue
                 val me = android.view.MotionEvent.obtain(ev); localToPager(pg, me)
                 val ok = pg.dispatchTouchEvent(me); me.recycle()
-                EventLog.add("touch at ${(ev.rawX / resources.displayMetrics.density).toInt()},${(ev.rawY / resources.displayMetrics.density).toInt()} was outside the swipe card's parent: handed to the card (taken=$ok)")
                 if (ok) { routePager = pg; return true }
             }
         }
