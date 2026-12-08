@@ -4285,16 +4285,36 @@ class MainActivity : Activity() {
         if (cardTouch(ev)) return true
         watchCarLongPress(ev)
         if (dashShown && !StatusStripView.dragging) swipe.onTouchEvent(ev)      // only watches: touches still reach the buttons
+        // a swipe card that has been moved or made bigger (a saved split-screen size) can be drawn outside its parent: Android gives such a part no touches,
+        // so a touch that nothing took but that lands on a swipe card is handed to that card here, for the whole touch
+        val rp = routePager
+        if (rp != null) {
+            val me = android.view.MotionEvent.obtain(ev); localToPager(rp, me)
+            rp.dispatchTouchEvent(me); me.recycle()
+            if (ev.actionMasked == android.view.MotionEvent.ACTION_UP || ev.actionMasked == android.view.MotionEvent.ACTION_CANCEL) routePager = null
+            return true
+        }
         val res = super.dispatchTouchEvent(ev)
-        if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN && dashShown) try {
-            // (temporary) where a touch landed, which cards are under it, and whether anything handled it
-            val k = resources.displayMetrics.density
-            val under = StringBuilder()
-            for ((name, v) in movableCards()) { val b = RectF(); cardScreenBox(v, b); if (b.contains(ev.x, ev.y)) under.append(name).append(if (cardShown(v)) "" else "(hidden)").append(' ') }
-            val cl = if (::climateView.isInitialized && climateView.isShown) { val cb = RectF(); cardScreenBox(climateView, cb); " Climate ${(cb.left / k).toInt()},${(cb.top / k).toInt()} to ${((cb.left + climateView.width) / k).toInt()},${((cb.top + climateView.height) / k).toInt()};" } else ""
-            EventLog.add("touch down at ${(ev.x / k).toInt()},${(ev.y / k).toInt()} (window ${(dashRoot.width / k).toInt()}x${(dashRoot.height / k).toInt()}); under:${under.toString().trim().let { if (it.isEmpty()) " nothing" else " $it" }};$cl handled=$res")
-        } catch (e: Exception) { }
+        if (!res && ev.actionMasked == android.view.MotionEvent.ACTION_DOWN && dashShown && l2Applied && ::leftPager.isInitialized && ::rightPager.isInitialized) {
+            for (pg in listOf(leftPager, rightPager)) {
+                if (!pg.isShown || pg.width == 0) continue
+                val loc = IntArray(2); pg.getLocationOnScreen(loc)
+                val bx = RectF(loc[0].toFloat(), loc[1].toFloat(), loc[0] + pg.width * pg.scaleX, loc[1] + pg.height * pg.scaleY)
+                if (!bx.contains(ev.rawX, ev.rawY)) continue
+                val me = android.view.MotionEvent.obtain(ev); localToPager(pg, me)
+                val ok = pg.dispatchTouchEvent(me); me.recycle()
+                EventLog.add("touch at ${(ev.rawX / resources.displayMetrics.density).toInt()},${(ev.rawY / resources.displayMetrics.density).toInt()} was outside the swipe card's parent: handed to the card (taken=$ok)")
+                if (ok) { routePager = pg; return true }
+            }
+        }
         return res
+    }
+    private var routePager: PagerCardView? = null
+    /** Rewrites a touch (in screen terms) into the pager's own coordinates, allowing for how far it is moved and scaled. */
+    private fun localToPager(pg: PagerCardView, me: android.view.MotionEvent) {
+        val loc = IntArray(2); pg.getLocationOnScreen(loc)
+        val sx = if (pg.scaleX != 0f) pg.scaleX else 1f; val sy = if (pg.scaleY != 0f) pg.scaleY else 1f
+        me.setLocation((me.rawX - loc[0]) / sx, (me.rawY - loc[1]) / sy)
     }
     private var layoutKey = ""
     private var compact = false
