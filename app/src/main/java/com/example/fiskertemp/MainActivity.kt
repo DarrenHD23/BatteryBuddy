@@ -13322,6 +13322,8 @@ class MediaCardView(ctx: Context) : View(ctx) {
         rNext.set(rPlay.right + gap, cy - bsz / 2, rPlay.right + gap + bsz, cy + bsz / 2)
         glass(c, rPrev); glass(c, rPlay); glass(c, rNext)
         icon(c, rPrev, 0); icon(c, rPlay, if (playing) 3 else 2); icon(c, rNext, 1)
+        // a swipe card too narrow to hold the four small buttons beside the round ones: they go in a row along the top instead
+        val topRow = small && fullBleed && onClose == null && (w - rNext.right) < dp(26f) + dp(16f)
 
         // title and artist on the other side
         val tx = if (small) dp(14f) else if (vz) colX else if (rhd) dp(20f) else rNext.right + dp(24f)
@@ -13329,6 +13331,7 @@ class MediaCardView(ctx: Context) : View(ctx) {
         val bleed = fullBleed && small && hasSession && !title.isNullOrEmpty()
         var y1 = if (bleed) h * 0.52f else if (small) h * 0.17f else if (vz) h * 0.25f else h * 0.38f; var y2 = if (bleed) h * 0.64f else if (small) h * 0.35f else if (vz) h * 0.45f else h * 0.64f
         val s1 = if (small) 15f else if (vz) 17f else 20f; val s2 = if (small) 12f else if (vz) 13f else 14f
+        if (topRow && !bleed) { y1 = maxOf(y1, dp(46f)); y2 = maxOf(y2, y1 + dp(20f)) }
         if (small) {
             // the text must stay above the three round buttons, whatever the card height (full-bleed art or a very short card)
             val artistRoom = !artist.isNullOrEmpty() && hasSession && !title.isNullOrEmpty()
@@ -13411,6 +13414,15 @@ class MediaCardView(ctx: Context) : View(ctx) {
                 p.alpha = 255
                 c.restore()
             }
+            drawSrcFav(c, bs)
+        } else if (topRow) {
+            val bs = dp(24f); val g = dp(6f)
+            val x0 = (w - (4 * bs + 3 * g)) / 2; val y0 = dp(8f)
+            favBtn.set(x0, y0, x0 + bs, y0 + bs)
+            vizBtn.set(x0 + (bs + g), y0, x0 + (bs + g) + bs, y0 + bs)
+            vizColBtn.set(x0 + 2 * (bs + g), y0, x0 + 2 * (bs + g) + bs, y0 + bs)
+            srcBtn.set(x0 + 3 * (bs + g), y0, x0 + 3 * (bs + g) + bs, y0 + bs)
+            drawVizBtns(c, bs)
             drawSrcFav(c, bs)
         } else if (small) {
             // a narrow card (split screen): the two buttons go on the right, in the free space beside the three round buttons; nothing else moves
