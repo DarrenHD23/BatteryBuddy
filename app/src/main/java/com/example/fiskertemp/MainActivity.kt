@@ -4153,7 +4153,6 @@ class MainActivity : Activity() {
                         if (b.contains(x, y) && !onChip && !(!noResize(sel) && cardGrip(b).contains(x, y))) {
                             cardMode = 1; cardName = selEntry.first; cardView = sel
                             cardDownX = x; cardDownY = y; cardLastX = x; cardLastY = y; cardDownTime = ev.downTime
-                            EventLog.add("touch at ${(x / dp(1)).toInt()},${(y / dp(1)).toInt()} taken by the selected card (${selEntry.first}), so the card under it gets nothing")
                             cardStartDrag()
                             return true
                         }
@@ -13187,11 +13186,10 @@ class MediaWatcher(private val ctx: Context, private val ui: Handler, private va
         am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
         am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
     }
-    fun prev() { val t = ctl?.transportControls; EventLog.add("media: previous -> " + (if (t != null) "sent to ${ctl?.packageName}" else "no session, sent the media key")); if (t != null) t.skipToPrevious() else key(KeyEvent.KEYCODE_MEDIA_PREVIOUS) }
-    fun next() { val t = ctl?.transportControls; EventLog.add("media: next -> " + (if (t != null) "sent to ${ctl?.packageName}" else "no session, sent the media key")); if (t != null) t.skipToNext() else key(KeyEvent.KEYCODE_MEDIA_NEXT) }
+    fun prev() { val t = ctl?.transportControls; if (t != null) t.skipToPrevious() else key(KeyEvent.KEYCODE_MEDIA_PREVIOUS) }
+    fun next() { val t = ctl?.transportControls; if (t != null) t.skipToNext() else key(KeyEvent.KEYCODE_MEDIA_NEXT) }
     fun toggle() {
         val t = ctl?.transportControls
-        EventLog.add("media: play/pause -> " + (if (t != null) "${if (playing) "pause" else "play"} sent to ${ctl?.packageName}" else "no session, sent the media key"))
         if (t != null) { if (playing) t.pause() else t.play() } else key(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
     }
 }
@@ -13540,10 +13538,8 @@ class MediaCardView(ctx: Context) : View(ctx) {
     }
 
     private var downBtn = 0; private var downX = 0f; private var downY = 0f
-    private fun tag() = "${(width / d).toInt()}x${(height / d).toInt()}dp" + (if (fullBleed) " swipe card" else "")
 
     override fun onTouchEvent(e: android.view.MotionEvent): Boolean {
-        if (e.action == android.view.MotionEvent.ACTION_DOWN || e.action == android.view.MotionEvent.ACTION_CANCEL || e.action == android.view.MotionEvent.ACTION_UP) EventLog.add("media card (${tag()}): touch ${when (e.action) { android.view.MotionEvent.ACTION_DOWN -> "down"; android.view.MotionEvent.ACTION_UP -> "up"; else -> "cancelled" }} at ${(e.x / d).toInt()},${(e.y / d).toInt()}")
         val bs0 = dp(10f)
         fun near(r: RectF) = e.x >= r.left - bs0 && e.x <= r.right + bs0 && e.y >= r.top - bs0 && e.y <= r.bottom + bs0
         if (e.action == android.view.MotionEvent.ACTION_DOWN) {
@@ -13553,7 +13549,6 @@ class MediaCardView(ctx: Context) : View(ctx) {
             if (downBtn != 0) parent?.requestDisallowInterceptTouchEvent(true)
         }
         if (e.action == android.view.MotionEvent.ACTION_CANCEL) {
-            if (downBtn != 0) EventLog.add("media card (${tag()}): a press on a button was cancelled")
             downBtn = 0
         }
         if (e.action == android.view.MotionEvent.ACTION_UP) {
@@ -13561,16 +13556,8 @@ class MediaCardView(ctx: Context) : View(ctx) {
             // started on a transport button and lifted within a finger's width of where it landed: that button, even if the finger slid a little
             val db = downBtn; downBtn = 0
             if (db != 0 && Math.hypot((e.x - downX).toDouble(), (e.y - downY).toDouble()) < dp(30f)) {
-                EventLog.add("media card (${tag()}): ${when (db) { 1 -> "previous"; 2 -> "play/pause"; else -> "next" }} pressed")
                 when (db) { 1 -> onPrev?.invoke(); 2 -> onToggle?.invoke(); else -> onNext?.invoke() }
                 return true
-            }
-            if (db != 0) EventLog.add("media card (${tag()}): a press on a button moved too far and was ignored")
-            else {
-                // a tap that hit no button: say where it landed and where the buttons are, so a mismatch shows up
-                fun f(r: RectF) = "${(r.left / d).toInt()},${(r.top / d).toInt()}-${(r.right / d).toInt()},${(r.bottom / d).toInt()}"
-                val loc = IntArray(2); getLocationOnScreen(loc)
-                EventLog.add("media card (${tag()}): tap at ${(e.x / d).toInt()},${(e.y / d).toInt()} hit no button; prev ${f(rPrev)} play ${f(rPlay)} next ${f(rNext)}; scale ${scaleX}x${scaleY}; on screen at ${(loc[0] / d).toInt()},${(loc[1] / d).toInt()}")
             }
             fun hit(r: RectF) = e.x >= r.left - s && e.x <= r.right + s && e.y >= r.top - s && e.y <= r.bottom + s
             when {
