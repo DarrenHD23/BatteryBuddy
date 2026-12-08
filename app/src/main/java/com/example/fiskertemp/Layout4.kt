@@ -100,9 +100,44 @@ object Layout4Art {
         return w
     }
 
+    const val M_WINGS = 1; const val M_ROAD = 2; const val M_GEAR = 4; const val M_TELL = 8; const val M_LIGHT = 16; const val M_SIGN = 32; const val M_SPEED = 64; const val M_RANGE = 128
+    const val M_READY = 256; const val M_SOC = 512; const val M_DRIVE = 1024; const val M_TEMP = 2048; const val M_SCALE = 4096; const val M_CONS = 8192; const val M_TRIP = 16384
+    const val M_ALL = 32767
+    /** The part of the design space each separately movable object takes. */
+    fun partRect(m: Int, rhd: Boolean): RectF = when (m) {
+        M_WINGS -> RectF(0f, 262f, DW, 490f)
+        M_ROAD -> RectF(440f, 250f, 1040f, 490f)
+        M_GEAR -> RectF(494f, 22f, 548f, 98f)
+        M_TELL -> RectF(812f, 30f, 1096f, 92f)
+        M_LIGHT -> RectF(696f, 0f, 784f, 130f)
+        M_SIGN -> if (rhd) RectF(DW - 610f, 304f, DW - 510f, 400f) else RectF(510f, 304f, 610f, 400f)
+        M_SPEED -> RectF(170f, 118f, 560f, 282f)
+        M_RANGE -> RectF(900f, 150f, 1334f, 282f)
+        M_READY -> RectF(30f, 506f, 184f, 542f)
+        M_SOC -> RectF(184f, 500f, 346f, 542f)
+        M_DRIVE -> RectF(352f, 508f, 440f, 542f)
+        M_TEMP -> RectF(440f, 500f, 530f, 542f)
+        M_SCALE -> RectF(552f, 506f, 930f, 548f)
+        M_CONS -> RectF(950f, 504f, 1200f, 542f)
+        else -> RectF(1230f, 500f, DW - 30f, 542f)      // M_TRIP
+    }
+    /** The whole cluster, in a W x H box (the thumbnails and the like). */
     fun draw(c: Canvas, W: Float, H: Float, s: L4State) {
         val k = minOf(W / DW, H / DH)
         c.save(); c.translate((W - DW * k) / 2f, 0f); c.scale(k, k)      // centred across, kept at the top
+        drawIn(c, s, M_ALL)
+        c.restore()
+    }
+    /** One object, drawn into a view of its own (the view is as big as the part, scaled by k). */
+    fun drawPart(c: Canvas, w: Float, h: Float, s: L4State, m: Int) {
+        val r = partRect(m, s.rhd)
+        val k = w / r.width()
+        c.save(); c.clipRect(0f, 0f, w, h); c.scale(k, k); c.translate(-r.left, -r.top)
+        drawIn(c, s, m)
+        c.restore()
+    }
+    /** Draws the objects in [m] in the 1480 x 560 design space. */
+    private fun drawIn(c: Canvas, s: L4State, m: Int) {
         val day = s.day
         val ink = if (day) Color.parseColor("#26313D") else Color.parseColor("#E8EEF5")
         val sub = if (day) Color.parseColor("#5B6876") else Color.parseColor("#9FB0C1")
@@ -114,6 +149,7 @@ object Layout4Art {
         val red = Color.parseColor("#D33A30")
         val green = if (day) Color.parseColor("#2E9E1F") else Color.parseColor("#7CFF3A")
 
+        if (m and M_WINGS != 0) {
         // side wings, with a fine dotted texture
         for (mirror in listOf(false, true)) {
             c.save(); if (mirror) { c.translate(DW, 0f); c.scale(-1f, 1f) }
@@ -142,7 +178,8 @@ object Layout4Art {
                 }
             }
         }
-
+        }
+        if (m and M_ROAD != 0) {
         // the road: faded at the horizon, lane edges, our lane
         p.reset(); p.isAntiAlias = true; p.style = Paint.Style.FILL
         p.shader = LinearGradient(0f, 262f, 0f, 484f, intArrayOf(Color.argb(0, 214, 221, 227), if (day) Color.parseColor("#D6DDE3") else Color.parseColor("#1A2530"), if (day) Color.parseColor("#C3CCD4") else Color.parseColor("#121B24")), floatArrayOf(0f, .25f, 1f), Shader.TileMode.CLAMP)
@@ -200,10 +237,11 @@ object Layout4Art {
         p.style = Paint.Style.FILL; p.color = if (day) Color.parseColor("#CFD7DE") else Color.parseColor("#6E7F90")
         c.drawRoundRect(RectF(676f, 406f, 702f, 415f), 4f, 4f, p); c.drawRoundRect(RectF(752f, 406f, 778f, 415f), 4f, 4f, p)
         }
-
+        }
         // top: speed limit, gear, telltales
-        run {
+        if (m and (M_GEAR or M_TELL) != 0) run {
             p.reset(); p.isAntiAlias = true
+            if (m and M_GEAR != 0) {
             // gear column: D N R above, P beside
             p.typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); p.textAlign = Paint.Align.LEFT
             val g = when (s.gear) { 1 -> 'P'; 2 -> 'N'; 3 -> 'R'; 4, 6, 7 -> 'D'; else -> ' ' }
@@ -211,6 +249,8 @@ object Layout4Art {
             for ((i, ch) in listOf('D', 'N', 'R').withIndex()) { p.color = if (ch == g) ink else sub; p.alpha = if (ch == g) 255 else 150; c.drawText(ch.toString(), 502f, 44f + i * 21f, p) }
             p.textSize = 36f; p.alpha = 255; p.color = if (g == 'P') ink else sub; if (g != 'P') p.alpha = 150
             c.drawText("P", 528f, 86f, p); p.alpha = 255
+            }
+            if (m and M_TELL != 0) {
             // telltales: lane lines, car, turn arrow, info (right of the traffic light)
             c.save(); c.translate(224f, 0f)
             p.style = Paint.Style.STROKE; p.strokeWidth = 4f; p.strokeCap = Paint.Cap.ROUND; p.strokeJoin = Paint.Join.ROUND; p.color = s.accent; p.typeface = Typeface.DEFAULT
@@ -224,10 +264,10 @@ object Layout4Art {
             p.color = green; c.drawLine(848f, 54f, 864f, 54f, p); c.drawLine(848f, 62f, 864f, 62f, p); c.drawLine(848f, 70f, 864f, 70f, p)
             t.reset(); t.moveTo(848f, 48f); t.quadTo(836f, 62f, 848f, 76f); c.drawPath(t, p)
             c.restore()
+            }
         }
-
         // traffic light, top centre
-        if (s.lightColor in 1..3) run {
+        if (m and M_LIGHT != 0 && s.lightColor in 1..3) run {
             p.reset(); p.isAntiAlias = true; p.style = Paint.Style.FILL
             val lx = 722f; val ly = 6f; val lw = 36f; val lh = 92f
             p.color = Color.argb(235, 18, 22, 30); c.drawRoundRect(RectF(lx, ly, lx + lw, ly + lh), 11f, 11f, p)
@@ -241,7 +281,7 @@ object Layout4Art {
             if (!d.isNullOrEmpty()) { p.color = sub; p.textAlign = Paint.Align.CENTER; p.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL); p.textSize = 20f; c.drawText(d, 740f, ly + lh + 22f, p) }
         }
         // speed limit sign, beside the road (left; right in right-hand drive)
-        s.limitText?.let { lim ->
+        if (m and M_SIGN != 0) s.limitText?.let { lim ->
             p.reset(); p.isAntiAlias = true
             val cx = if (s.rhd) DW - 560f else 560f; val cy = 352f
             p.textAlign = Paint.Align.CENTER; p.typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
@@ -259,8 +299,7 @@ object Layout4Art {
             }
         }
 
-        // speed (left) and range (right)
-        run {
+        if (m and M_SPEED != 0) run {
             p.reset(); p.isAntiAlias = true; p.style = Paint.Style.FILL; p.textAlign = Paint.Align.LEFT
             p.typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD); p.color = s.accent; p.textSize = 150f
             val sw = p.measureText(s.speedText)
@@ -268,6 +307,9 @@ object Layout4Art {
             p.typeface = Typeface.create("sans-serif", Typeface.NORMAL); p.color = sub; p.textSize = 28f
             c.drawText(s.unit, 176f + sw + 16f, 268f, p)
 
+        }
+        if (m and M_RANGE != 0) run {
+            p.reset(); p.isAntiAlias = true; p.style = Paint.Style.FILL; p.textAlign = Paint.Align.LEFT
             // range with a plug
             p.typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD); p.color = ink; p.textSize = 104f
             val rw = p.measureText(s.rangeText)
@@ -282,6 +324,9 @@ object Layout4Art {
             val px = x0 - 64f; val py = 190f
             path.reset(); path.moveTo(px, py); path.lineTo(px, py + 22f); path.quadTo(px, py + 34f, px + 12f, py + 34f); path.quadTo(px + 24f, py + 34f, px + 24f, py + 22f); path.lineTo(px + 24f, py)
             path.moveTo(px + 12f, py + 34f); path.lineTo(px + 12f, py + 56f); c.drawPath(path, p)
+        }
+        if (m and M_WINGS != 0) run {
+            p.reset(); p.isAntiAlias = true; p.textAlign = Paint.Align.LEFT
             p.style = Paint.Style.FILL; p.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL); p.color = sub; p.textSize = 20f; p.letterSpacing = 0.06f
             c.drawText("PWR", 1034f, 214f, p)
             p.textAlign = Paint.Align.RIGHT
@@ -289,17 +334,17 @@ object Layout4Art {
             c.drawText(if (kw != null && kw < -0.5f) "REGEN" else "", 1424f, 306f, p)
             p.letterSpacing = 0f
         }
-
-        // bottom strip
-        run {
+        val by = 530f
+        if (m and M_READY != 0 && s.ready) run {
             p.reset(); p.isAntiAlias = true; p.style = Paint.Style.FILL; p.textAlign = Paint.Align.LEFT
-            val by = 530f
-            var x = 36f
-            if (s.ready) { p.color = red; p.typeface = Typeface.create("sans-serif-black", Typeface.BOLD); p.textSize = 17f; p.letterSpacing = 0.1f; c.drawText("READY", x + 40f, by, p); p.letterSpacing = 0f
-                p.style = Paint.Style.STROKE; p.strokeWidth = 3.5f; p.strokeCap = Paint.Cap.ROUND; p.strokeJoin = Paint.Join.ROUND
-                val cr = Path(); cr.moveTo(x + 4f, by); cr.lineTo(x + 4f, by - 7f); cr.lineTo(x + 10f, by - 16f); cr.lineTo(x + 26f, by - 16f); cr.lineTo(x + 32f, by - 7f); cr.lineTo(x + 32f, by); cr.close(); c.drawPath(cr, p)
-                p.style = Paint.Style.FILL }
-            x += 152f
+            val x = 36f
+            p.color = red; p.typeface = Typeface.create("sans-serif-black", Typeface.BOLD); p.textSize = 17f; p.letterSpacing = 0.1f; c.drawText("READY", x + 40f, by, p); p.letterSpacing = 0f
+            p.style = Paint.Style.STROKE; p.strokeWidth = 3.5f; p.strokeCap = Paint.Cap.ROUND; p.strokeJoin = Paint.Join.ROUND
+            val cr = Path(); cr.moveTo(x + 4f, by); cr.lineTo(x + 4f, by - 7f); cr.lineTo(x + 10f, by - 16f); cr.lineTo(x + 26f, by - 16f); cr.lineTo(x + 32f, by - 7f); cr.lineTo(x + 32f, by); cr.close(); c.drawPath(cr, p)
+        }
+        if (m and M_SOC != 0) run {
+            p.reset(); p.isAntiAlias = true; p.style = Paint.Style.FILL; p.textAlign = Paint.Align.LEFT
+            val x = 188f
             p.typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); p.color = ink; p.textSize = 24f
             val soc = s.soc?.toString() ?: "--"; c.drawText(soc, x, by, p); val sw = p.measureText(soc)
             p.typeface = Typeface.DEFAULT; p.color = sub; p.textSize = 16f; c.drawText("%", x + sw + 3f, by, p)
@@ -307,28 +352,39 @@ object Layout4Art {
             p.style = Paint.Style.STROKE; p.strokeWidth = 2.5f; p.color = sub; c.drawRoundRect(RectF(bx, by - 18f, bx + 66f, by - 2f), 4f, 4f, p)
             p.style = Paint.Style.FILL; p.color = if ((s.soc ?: 100) <= 15) red else s.accent
             c.drawRect(bx + 3f, by - 15f, bx + 3f + 60f * ((s.soc ?: 0) / 100f), by - 5f, p)
-            // drive mode and outside temperature
+        }
+        if (m and M_DRIVE != 0 && s.driveName != null) run {
+            p.reset(); p.isAntiAlias = true; p.style = Paint.Style.FILL; p.textAlign = Paint.Align.LEFT
             p.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL); p.color = sub; p.textSize = 18f
-            if (s.driveName != null) c.drawText(s.driveName!!, 360f, by, p)
-            p.color = ink; p.textSize = 24f; p.textAlign = Paint.Align.RIGHT; c.drawText(s.outsideText, 520f, by, p); p.textAlign = Paint.Align.LEFT
-            // consumption scale
+            c.drawText(s.driveName!!, 360f, by, p)
+        }
+        if (m and M_TEMP != 0) run {
+            p.reset(); p.isAntiAlias = true; p.style = Paint.Style.FILL
+            p.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL); p.color = ink; p.textSize = 24f; p.textAlign = Paint.Align.RIGHT; c.drawText(s.outsideText, 520f, by, p)
+        }
+        if (m and M_SCALE != 0) run {
+            p.reset(); p.isAntiAlias = true; p.style = Paint.Style.FILL; p.textAlign = Paint.Align.LEFT
             val sx = 562f
             p.color = faint; c.drawRoundRect(RectF(sx, by - 19f, sx + 356f, by - 13f), 3f, 3f, p)
             val cons = s.consText.toFloatOrNull()
             if (cons != null) { p.color = s.accent; c.drawRoundRect(RectF(sx, by - 19f, sx + 356f * (cons / 60f).coerceIn(0f, 1f), by - 13f), 3f, 3f, p) }
             p.color = sub; p.textSize = 14f; p.typeface = Typeface.DEFAULT
             for ((i, t) in listOf("0", "20", "40", "60").withIndex()) { p.textAlign = if (i == 0) Paint.Align.LEFT else if (i == 3) Paint.Align.RIGHT else Paint.Align.CENTER; c.drawText(t, sx + i * 356f / 3f, by + 12f, p) }
-            p.textAlign = Paint.Align.LEFT
+        }
+        if (m and M_CONS != 0) run {
+            p.reset(); p.isAntiAlias = true; p.style = Paint.Style.FILL; p.textAlign = Paint.Align.LEFT
             p.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL); p.color = ink; p.textSize = 22f
             c.drawText(s.consText, 960f, by, p)
             val cw = p.measureText(s.consText); p.color = sub; p.textSize = 14f; c.drawText(s.consUnit, 960f + cw + 6f, by, p)
+        }
+        if (m and M_TRIP != 0) run {
+            p.reset(); p.isAntiAlias = true; p.style = Paint.Style.FILL
             p.textAlign = Paint.Align.RIGHT; p.color = ink; p.textSize = 24f; p.typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             val tu = " " + s.tripUnit
             p.textSize = 14f; val tw = p.measureText(tu); p.textSize = 24f
             c.drawText(s.tripText, DW - 36f - tw - 2f, by, p)
             p.textSize = 14f; p.color = sub; p.typeface = Typeface.DEFAULT; c.drawText(tu, DW - 36f, by, p)
         }
-        c.restore()
     }
 }
 
@@ -340,6 +396,7 @@ class Layout4View(ctx: Context) : View(ctx) {
     private val histT = ArrayList<Long>(); private val histH = ArrayList<Double>()
     private val ch = FloatArray(5); private var chN = 0; private var chI = 0; private var sm = 0f; private var lastNote = 0L; private var target = 0f
     var onBend: ((Float) -> Unit)? = null
+    var onTick: (() -> Unit)? = null
     fun noteBend(h: Double?, laneDeg: Float?, kmh: Float, on: Boolean) {
         val now = android.os.SystemClock.uptimeMillis()
         if (h == null) { histT.clear(); histH.clear() } else {
@@ -388,36 +445,98 @@ class Layout4View(ctx: Context) : View(ctx) {
         st.bend += (target - st.bend) * minOf(1f, dt * (if (Math.abs(target) < Math.abs(st.bend)) 8f else 4f))
         if (Math.abs(st.bend - target) < 0.05f) st.bend = target else anim = true
         onBend?.invoke(st.bend)
-        Layout4Art.draw(c, width.toFloat(), height.toFloat(), st)
+        Layout4Art.drawPart(c, width.toFloat(), height.toFloat(), st, Layout4Art.M_ROAD)
+        onTick?.invoke()
         if (anim) postInvalidateOnAnimation() else lastMs = 0L
     }
 }
 
 
-/** The Layout 4 card: the cluster picture with the real 3D car over it. Moves and resizes as one card. */
-class Layout4Box(ctx: Context) : android.widget.FrameLayout(ctx) {
+/** The road object: the road picture with the real 3D car over it. */
+class L4Road(ctx: Context) : android.widget.FrameLayout(ctx) {
     val view = Layout4View(ctx)
     var car: Car3dView? = null
     init { clipChildren = false; clipToPadding = false; addView(view, LayoutParams(-1, -1)); view.onBend = { b -> car?.setSteer(b) } }
     fun addCar(v: Car3dView) { car = v; v.visibility = View.INVISIBLE; addView(v, LayoutParams(1, 1)); placeCar() }
     fun dropCar() { car?.let { removeView(it); it.destroy() }; car = null; view.st.car3d = false }
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) { super.onLayout(changed, l, t, r, b); placeCar() }
-    /** The 3D page draws the car 38.9 u pixels per metre (u = a 150th of the square); u = 1.45 design pixels gives a car about as wide as the picture's own. */
+    /** The 3D page draws the car 38.9 u pixels per metre (u = a 150th of the square); 1.45 design pixels per u gives a car about as wide as the picture's own. */
     private fun placeCar() {
         val v = car ?: return
         val w = width; val h = height
         if (w <= 0 || h <= 0) return
-        val k = minOf(w / Layout4Art.DW, h / Layout4Art.DH)
-        val u = 1.45f * k / 150f * 150f          // pixels per u
+        val rc = Layout4Art.partRect(Layout4Art.M_ROAD, false)
+        val k = w / rc.width()
+        val u = 1.45f * k
         val side = (150f * u).toInt().coerceAtLeast(1)
         val extra = (120f * u).toInt()
         val pad = (side * 0.35f).toInt()
-        val cx = w / 2f
-        val bottom = (Layout4Art.CAR_Y + 32f * 1.45f) * k       // the car's rear wheels stand on row 428
+        val cx = (740f - rc.left) * k
+        val bottom = (Layout4Art.CAR_Y + 32f * 1.45f - rc.top) * k       // the car's rear wheels stand on row 428
         val lp = v.layoutParams as LayoutParams
         val nl = (cx - side / 2f - pad).toInt(); val nt = (bottom - side - extra).toInt()
         if (lp.width != side + 2 * pad || lp.height != side + extra || lp.leftMargin != nl || lp.topMargin != nt) {
             lp.width = side + 2 * pad; lp.height = side + extra; lp.leftMargin = nl; lp.topMargin = nt; lp.gravity = Gravity.TOP or Gravity.START; v.layoutParams = lp
+        }
+    }
+}
+
+/** One object of the cluster (a number, a sign, a bar ...): its own view, as big as the part it draws, so it moves and resizes alone. */
+class L4Part(ctx: Context, val mask: Int, val st: L4State) : View(ctx) {
+    override fun onDraw(c: Canvas) { Layout4Art.drawPart(c, width.toFloat(), height.toFloat(), st, mask) }
+}
+
+/** Layout 4: the objects of the instrument cluster, each a view of its own, laid out in the 1480 x 560 design space scaled to fit (centred across, at the top). */
+class Layout4Box(ctx: Context) : android.view.ViewGroup(ctx) {
+    val road = L4Road(ctx)
+    val view: Layout4View get() = road.view
+    val parts = ArrayList<L4Part>()
+    private val order = intArrayOf(Layout4Art.M_WINGS, -1, Layout4Art.M_SPEED, Layout4Art.M_RANGE, Layout4Art.M_GEAR, Layout4Art.M_TELL, Layout4Art.M_LIGHT, Layout4Art.M_SIGN,
+        Layout4Art.M_READY, Layout4Art.M_SOC, Layout4Art.M_DRIVE, Layout4Art.M_TEMP, Layout4Art.M_SCALE, Layout4Art.M_CONS, Layout4Art.M_TRIP)
+    private var rhdSeen = false
+    init {
+        clipChildren = false; clipToPadding = false
+        for (m in order) if (m < 0) addView(road) else { val v = L4Part(ctx, m, view.st); parts.add(v); addView(v) }
+        view.onTick = { refreshParts() }
+    }
+    fun partOf(m: Int): View = if (m == Layout4Art.M_ROAD) road else parts.first { it.mask == m }
+    /** Redraws the objects, and hides the ones with nothing to show (an empty object cannot be picked up by mistake). */
+    fun refreshParts() {
+        val s = view.st
+        if (s.rhd != rhdSeen) { rhdSeen = s.rhd; requestLayout() }
+        for (v in parts) {
+            val show = when (v.mask) {
+                Layout4Art.M_LIGHT -> s.lightColor in 1..3
+                Layout4Art.M_SIGN -> s.limitText != null
+                Layout4Art.M_READY -> s.ready
+                Layout4Art.M_DRIVE -> s.driveName != null
+                else -> true
+            }
+            val vis = if (show) View.VISIBLE else View.INVISIBLE
+            if (v.visibility != vis) v.visibility = vis
+            if (show) v.invalidate()
+        }
+    }
+    fun refresh() { view.invalidate(); refreshParts() }
+    override fun onMeasure(wSpec: Int, hSpec: Int) {
+        val w = MeasureSpec.getSize(wSpec); val h = MeasureSpec.getSize(hSpec)
+        setMeasuredDimension(w, h)
+        val k = minOf(w / Layout4Art.DW, h / Layout4Art.DH)
+        for (i in 0 until childCount) {
+            val ch = getChildAt(i); val m = if (ch === road) Layout4Art.M_ROAD else (ch as L4Part).mask
+            val r = Layout4Art.partRect(m, view.st.rhd)
+            ch.measure(MeasureSpec.makeMeasureSpec((r.width() * k).toInt().coerceAtLeast(1), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec((r.height() * k).toInt().coerceAtLeast(1), MeasureSpec.EXACTLY))
+        }
+    }
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        val w = r - l; val h = b - t
+        val k = minOf(w / Layout4Art.DW, h / Layout4Art.DH)
+        val ox = (w - Layout4Art.DW * k) / 2f
+        for (i in 0 until childCount) {
+            val ch = getChildAt(i); val m = if (ch === road) Layout4Art.M_ROAD else (ch as L4Part).mask
+            val rc = Layout4Art.partRect(m, view.st.rhd)
+            val x = (ox + rc.left * k).toInt(); val y = (rc.top * k).toInt()
+            ch.layout(x, y, x + ch.measuredWidth, y + ch.measuredHeight)
         }
     }
 }

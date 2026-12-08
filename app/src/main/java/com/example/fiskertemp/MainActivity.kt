@@ -3164,6 +3164,9 @@ class MainActivity : Activity() {
     private lateinit var l4View: Layout4View
     private lateinit var l4Box: Layout4Box
     private var l4CarFailed = false
+    private val L4_PARTS = listOf("l4wings" to Layout4Art.M_WINGS, "l4road" to Layout4Art.M_ROAD, "l4speed" to Layout4Art.M_SPEED, "l4range" to Layout4Art.M_RANGE, "l4gear" to Layout4Art.M_GEAR,
+        "l4tell" to Layout4Art.M_TELL, "l4light" to Layout4Art.M_LIGHT, "l4sign" to Layout4Art.M_SIGN, "l4ready" to Layout4Art.M_READY, "l4soc" to Layout4Art.M_SOC, "l4drive" to Layout4Art.M_DRIVE,
+        "l4temp" to Layout4Art.M_TEMP, "l4scale" to Layout4Art.M_SCALE, "l4cons" to Layout4Art.M_CONS, "l4trip" to Layout4Art.M_TRIP)
     private lateinit var lowerTabs: LinearLayout
     private lateinit var lowerAdd: TextView                     // the + just outside the scrolling strip: adds an app button
     private lateinit var lowerScroll: HorizontalScrollView      // the app buttons scroll sideways when they do not all fit
@@ -3432,7 +3435,9 @@ class MainActivity : Activity() {
     private fun movableCards(): List<Pair<String, View>> {
         val l = ArrayList<Pair<String, View>>()
         if (!::dashRoot.isInitialized) return l
-        if (curLayout4() && ::l4Box.isInitialized) l.add("cluster" to l4Box)      // Layout 4: the whole cluster moves and resizes as one card (listed first: the cards over it are picked first)
+        if (curLayout4() && ::l4Box.isInitialized) {      // Layout 4: every object of the cluster moves and resizes alone (the road and the wings first, the small items last so they are picked first)
+            for ((nm, mk) in L4_PARTS) l.add(nm to l4Box.partOf(mk))
+        }
         if (curLayout() == 3) {
             // Layout 3: the whole road and car column and the combined gauge move and resize like the cards (listed first, so the cards over them are picked first)
             if (::dashMid.isInitialized && !road3Closed()) l.add("road" to dashMid)
@@ -3472,7 +3477,7 @@ class MainActivity : Activity() {
     }
     /** Elements the layout code places itself: until they have been moved by hand it leaves them alone; a hand-placed one is put back to the layout's own place when its saved position goes. */
     private val cardCustomApplied = HashSet<View>()
-    private fun autoPlaced(v: View) = v === adasBar || v === dashClock || v === dashHeading || v === dashMode || v === dashReady || v === dashBrake ||
+    private fun autoPlaced(v: View) = v is L4Part || v is L4Road || v === adasBar || v === dashClock || v === dashHeading || v === dashMode || v === dashReady || v === dashBrake ||
         (::chargeBar.isInitialized && v === chargeBar) || (::mediaBtn.isInitialized && v === mediaBtn) || (::climateBtn.isInitialized && v === climateBtn) || (::l2FlyBtn.isInitialized && v === l2FlyBtn) ||
         (::testBtn.isInitialized && v === testBtn) || (::allBtn.isInitialized && v === allBtn) || (::dashSlot.isInitialized && v === dashSlot) || (::dashLight.isInitialized && v === dashLight) || (::dashCruise.isInitialized && v === dashCruise) || (::dashBatPct.isInitialized && (v === dashBatPct || v === dashRange)) || (::dashTurnL.isInitialized && (v === dashTurnL || v === dashTurnR)) || (::dashSpeedGauge.isInitialized && v === dashSpeedGauge && !dashSpeedGauge.combo) || (::dashPowerGauge.isInitialized && v === dashPowerGauge)
     private fun cardCls(): String {
@@ -3923,7 +3928,7 @@ class MainActivity : Activity() {
     private fun trashedNames(): LinkedHashSet<String> = LinkedHashSet((prefs().getString(trashKey(), "") ?: "").split(",").filter { it.isNotEmpty() })
     private fun saveTrashed(set: Set<String>) { prefs().edit().putString(trashKey(), set.joinToString(",")).apply() }
     private fun trashLabel(n: String) = when (n) {
-        "cluster" -> "Cluster"; "road" -> "Road and car"; "gauge" -> "Gauge"; "gaugeS" -> "Speed gauge"; "gaugeP" -> "Power gauge"; "trip" -> "Trip card"; "compass" -> "Compass card"
+        "l4wings" -> "Side panels"; "l4road" -> "Road and car"; "l4gear" -> "Gear P R N D"; "l4tell" -> "Warning symbols"; "l4light" -> "Traffic light"; "l4sign" -> "Speed sign"; "l4speed" -> "Speed"; "l4range" -> "Range"; "l4ready" -> "READY"; "l4soc" -> "Battery"; "l4drive" -> "Drive mode"; "l4temp" -> "Outside temperature"; "l4scale" -> "Consumption scale"; "l4cons" -> "Consumption"; "l4trip" -> "Trip distance"; "road" -> "Road and car"; "gauge" -> "Gauge"; "gaugeS" -> "Speed gauge"; "gaugeP" -> "Power gauge"; "trip" -> "Trip card"; "compass" -> "Compass card"
         "media" -> "Media card"; "climate" -> "Climate card"; "popup" -> "Media pop-up"; "clock" -> "Clock"; "heading" -> "Compass heading"; "mode" -> "Drive mode"
         "ready" -> "READY"; "brake" -> "Brake light note"; "charge" -> "Battery bar"; "mediaBtn" -> "Media button"; "climBtn" -> "Climate button"; "flyBtn" -> "Menu button"
         "testBtn" -> "Test button"; "allBtn" -> "All Objects button"; "sign" -> "Speed sign"; "light" -> "Traffic light"; "cruise" -> "Cruise symbol"; "hold" -> "Hold symbol"
@@ -7801,10 +7806,10 @@ class MainActivity : Activity() {
                 if (!prefs().getBoolean("curveLane", true) || rl == null || rl == 0.0 || System.currentTimeMillis() - s.laneAt > 1000) null else (-(45.0 / rl) * 180.0 / Math.PI).toFloat()
             }, v.speedKmh, prefs().getBoolean("roadCurve", true))
             // the 3D car, from behind at the same angle as the picture
-            if (wantLive3d() && !l4CarFailed && l4Box.car == null) {
-                l4Box.addCar(Car3dView(this) { ok -> runOnUiThread { if (ok) { l4Box.car?.visibility = View.VISIBLE; l4View.st.car3d = true; l4View.invalidate() } else { l4CarFailed = true; l4Box.dropCar(); l4View.invalidate() } } })
-            } else if (!wantLive3d() && l4Box.car != null) { l4Box.dropCar(); l4View.invalidate() }
-            l4Box.car?.let { cv ->
+            if (wantLive3d() && !l4CarFailed && l4Box.road.car == null) {
+                l4Box.road.addCar(Car3dView(this) { ok -> runOnUiThread { if (ok) { l4Box.road.car?.visibility = View.VISIBLE; l4View.st.car3d = true; l4Box.refresh() } else { l4CarFailed = true; l4Box.road.dropCar(); l4Box.refresh() } } })
+            } else if (!wantLive3d() && l4Box.road.car != null) { l4Box.road.dropCar(); l4Box.refresh() }
+            l4Box.road.car?.let { cv ->
                 carView.braking = (s.brakeBcm ?: s.brakeVcu ?: false); carView.headlights = (s.headlights == true); carView.beamsOn = (s.beamsOn == true); carView.highBeam = (s.highBeamOn == true)
                 carView.leftInd = s.leftInd; carView.rightInd = s.rightInd; carView.redInd = prefs().getString("signStyle", "us") != "eu"
                 cv.red = carView.redInd; cv.follow = prefs().getBoolean("l1CarFollow", true)
@@ -7817,7 +7822,7 @@ class MainActivity : Activity() {
                 val ld = s.lead
                 l4View.setTraffic(if (showObj) ld else null, if (showObj && !prefs().getBoolean("onlyLead", false)) s.others else emptyList())
             }
-            l4View.invalidate()
+            l4Box.refresh()
         }
         // the gear: P R N D with the current one lit (E and S are drive); nothing at all when the car does not report it
         run {
