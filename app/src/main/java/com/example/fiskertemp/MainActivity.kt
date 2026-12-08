@@ -4153,6 +4153,7 @@ class MainActivity : Activity() {
                         if (b.contains(x, y) && !onChip && !(!noResize(sel) && cardGrip(b).contains(x, y))) {
                             cardMode = 1; cardName = selEntry.first; cardView = sel
                             cardDownX = x; cardDownY = y; cardLastX = x; cardLastY = y; cardDownTime = ev.downTime
+                            EventLog.add("touch at ${(x / dp(1)).toInt()},${(y / dp(1)).toInt()} taken by the selected card (${selEntry.first}), so the card under it gets nothing")
                             cardStartDrag()
                             return true
                         }
@@ -13513,6 +13514,7 @@ class MediaCardView(ctx: Context) : View(ctx) {
     private fun tag() = "${(width / d).toInt()}x${(height / d).toInt()}dp" + (if (fullBleed) " swipe card" else "")
 
     override fun onTouchEvent(e: android.view.MotionEvent): Boolean {
+        if (e.action == android.view.MotionEvent.ACTION_DOWN || e.action == android.view.MotionEvent.ACTION_CANCEL || e.action == android.view.MotionEvent.ACTION_UP) EventLog.add("media card (${tag()}): touch ${when (e.action) { android.view.MotionEvent.ACTION_DOWN -> "down"; android.view.MotionEvent.ACTION_UP -> "up"; else -> "cancelled" }} at ${(e.x / d).toInt()},${(e.y / d).toInt()}")
         val bs0 = dp(10f)
         fun near(r: RectF) = e.x >= r.left - bs0 && e.x <= r.right + bs0 && e.y >= r.top - bs0 && e.y <= r.bottom + bs0
         if (e.action == android.view.MotionEvent.ACTION_DOWN) {
