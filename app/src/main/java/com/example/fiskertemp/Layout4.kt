@@ -4,6 +4,9 @@ import android.content.Context
 import android.graphics.*
 import android.view.View
 
+/** One other road user, already smoothed, ready to draw. gap = metres ahead of our front bumper, lat = metres right of our centre line. */
+class L4Obj(var gap: Float, var lat: Float, var w: Float, var cls: Int, var brake: Boolean, var onc: Boolean, var alpha: Float = 0f, var on: Boolean = true, var gapS: Float = gap, var latS: Float = lat)
+
 /** What Layout 4 shows. Everything is already in the unit the dashboard uses. */
 class L4State {
     var speedText = "--"; var unit = "km/h"
@@ -18,6 +21,9 @@ class L4State {
     var ready = false
     var limitText: String? = null; var limitMetric = true
     var driveName: String? = null
+    var speedKmh = 0f
+    var dashOff = 0f                         // how far the road markings have scrolled, in metres (0..period)
+    val objs = ArrayList<L4Obj>()            // the car ahead and the others around, smoothed
     var day = false
     var accent = Color.parseColor("#1F7FC4")
 }
@@ -30,6 +36,46 @@ object Layout4Art {
     const val DW = 1480f; const val DH = 560f
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private val path = Path()
+
+    const val PERIOD = 9f                                      // metres from one dash to the next
+    /** Screen row of a ground point z metres from the camera (z = 0 is the bottom of the road). */
+    fun rowAt(z: Float): Float = 262f + 222f / (1f + z / 6f)
+    /** Our own front bumper is about 10.2 m from the camera, which puts it at row 344, the top of our car. */
+    private fun rowOfGap(gap: Float): Float = rowAt(gap + 10.2f)
+
+    private fun drawOther(c: Canvas, o: L4Obj, day: Boolean) {
+        val gap = o.gapS.coerceIn(-4f, 60f)
+        val y = rowOfGap(gap)
+        val t = ((y - 262f) / 222f).coerceIn(0f, 1f)
+        val laneW = 2f * (12f + 92f * t)                      // our lane's width on screen at that row
+        val rel = when (o.cls) { 1, 8 -> if (o.w in 1.4f..3.2f) o.w / 1.85f else 1.35f; 2 -> 0.4f; 3, 4, 5 -> 0.3f; else -> if (o.w in 1.4f..3.2f) o.w / 1.85f else 1f }
+        val w = laneW * 0.62f * rel
+        val x = 740f + o.latS / 3.5f * laneW
+        val ends = minOf(((60f - gap) / 14f).coerceIn(0f, 1f), ((gap + 4f) / 2f).coerceIn(0f, 1f))
+        val a = (o.alpha * ends * 255f).toInt().coerceIn(0, 255)
+        if (a < 6 || w < 1.5f) return
+        p.reset(); p.isAntiAlias = true; p.style = Paint.Style.FILL
+        val body = if (o.onc) (if (day) Color.parseColor("#C9D2DA") else Color.parseColor("#4A5967")) else (if (day) Color.parseColor("#E9EEF2") else Color.parseColor("#B9C6D2"))
+        val h = w * when (o.cls) { 1, 8 -> 1.05f; 2 -> 1.2f; 3, 4, 5 -> 1.6f; else -> 0.78f }
+        when (o.cls) {
+            3, 4, 5 -> {        // a person: a head and a body
+                p.color = body; p.alpha = a
+                c.drawCircle(x, y - h, w * 0.32f, p); c.drawRoundRect(RectF(x - w * 0.34f, y - h * 0.72f, x + w * 0.34f, y), w * 0.2f, w * 0.2f, p)
+            }
+            else -> {
+                p.color = Color.argb(a * (if (day) 40 else 110) / 255, 0, 0, 0); c.drawOval(RectF(x - w * 0.55f, y - h * 0.10f, x + w * 0.55f, y + h * 0.10f), p)
+                p.color = body; p.alpha = a
+                c.drawRoundRect(RectF(x - w / 2f, y - h, x + w / 2f, y), w * 0.16f, w * 0.16f, p)
+                p.color = Color.parseColor("#26323F"); p.alpha = a
+                c.drawRoundRect(RectF(x - w * 0.40f, y - h * 0.90f, x + w * 0.40f, y - h * 0.52f), w * 0.10f, w * 0.10f, p)
+                // the rear lights, bright when braking (a car coming toward us shows its headlights instead)
+                p.color = if (o.onc) Color.parseColor("#FFF2B0") else if (o.brake) Color.parseColor("#FF3B30") else Color.parseColor("#8E2B27"); p.alpha = a
+                val ly = y - h * 0.30f; val lw = w * 0.22f; val lh = maxOf(h * 0.10f, 1.5f)
+                c.drawRoundRect(RectF(x - w * 0.44f, ly, x - w * 0.44f + lw, ly + lh), 1.5f, 1.5f, p)
+                c.drawRoundRect(RectF(x + w * 0.44f - lw, ly, x + w * 0.44f, ly + lh), 1.5f, 1.5f, p)
+            }
+        }
+    }
 
     private fun wingPath(): Path {
         val w = Path()
@@ -90,8 +136,35 @@ object Layout4Art {
         c.drawLine(714f, 262f, 548f, 484f, p); c.drawLine(766f, 262f, 932f, 484f, p)
         p.strokeWidth = 5f; p.color = if (day) Color.parseColor("#34506B") else s.accent
         c.drawLine(728f, 262f, 636f, 484f, p); c.drawLine(752f, 262f, 844f, 484f, p)
-        p.strokeWidth = 3f; p.strokeCap = Paint.Cap.BUTT; p.color = if (day) Color.parseColor("#A9B5C0") else Color.parseColor("#3A4C5E")
-        p.pathEffect = DashPathEffect(floatArrayOf(16f, 22f), 0f); c.drawLine(740f, 262f, 740f, 484f, p); p.pathEffect = null
+        // road markings that scroll toward us with the car's speed: ground distance z (metres from the camera) maps to the screen row with 1 / (1 + z / 6)
+        run {
+            p.reset(); p.isAntiAlias = true; p.style = Paint.Style.FILL
+            p.color = if (day) Color.parseColor("#A9B5C0") else Color.parseColor("#3A4C5E")
+            val per = PERIOD; var z = -s.dashOff
+            while (z < 70f) {
+                val z1 = z + 3.2f
+                if (z1 > 0.3f) {
+                    val za = maxOf(z, 0.3f)
+                    val ya = rowAt(za); val yb = rowAt(z1)
+                    val ta = (ya - 262f) / 222f; val tb = (yb - 262f) / 222f
+                    // centre dash
+                    path.reset(); path.moveTo(740f - (1f + 3f * ta), ya); path.lineTo(740f + (1f + 3f * ta), ya); path.lineTo(740f + (1f + 3f * tb), yb); path.lineTo(740f - (1f + 3f * tb), yb); path.close()
+                    if (ya > 262f) c.drawPath(path, p)
+                    // the two outer lane lines, dashed the same way
+                    for (sd in intArrayOf(-1, 1)) {
+                        val xa = 740f + sd * (26f + 140f * ta); val xb = 740f + sd * (26f + 140f * tb)
+                        path.reset(); path.moveTo(xa - (1.2f + 3f * ta), ya); path.lineTo(xa + (1.2f + 3f * ta), ya); path.lineTo(xb + (1.2f + 3f * tb), yb); path.lineTo(xb - (1.2f + 3f * tb), yb); path.close()
+                        if (ya > 262f) c.drawPath(path, p)
+                    }
+                }
+                z += per
+            }
+        }
+        // the other road users, farthest first, behind our own car
+        run {
+            val list = s.objs.sortedBy { it.gapS }.asReversed()
+            for (o in list) drawOther(c, o, day)
+        }
 
         // the car, from behind
         p.reset(); p.isAntiAlias = true; p.style = Paint.Style.FILL
@@ -209,5 +282,38 @@ object Layout4Art {
 
 class Layout4View(ctx: Context) : View(ctx) {
     val st = L4State()
-    override fun onDraw(c: Canvas) { Layout4Art.draw(c, width.toFloat(), height.toFloat(), st) }
+    private val known = HashMap<Int, L4Obj>()
+    private var lastMs = 0L
+    /** The car ahead and the other objects, as the car reports them (call with empty lists when they are not wanted). */
+    fun setTraffic(lead: LeadCar?, others: List<LeadCar>) {
+        for (o in known.values) o.on = false
+        val all = ArrayList<LeadCar>(); if (lead != null) all.add(lead); all.addAll(others)
+        for (l in all) {
+            val o = known.getOrPut(l.id) { L4Obj(l.gapM.toFloat(), l.latM.toFloat(), l.widthM.toFloat(), l.cls, l.brake, l.oncoming) }
+            o.gap = l.gapM.toFloat(); o.lat = l.latM.toFloat(); o.w = l.widthM.toFloat(); o.cls = l.cls; o.brake = l.brake; o.onc = l.oncoming; o.on = true
+        }
+        invalidate()
+    }
+    override fun onDraw(c: Canvas) {
+        val now = android.os.SystemClock.uptimeMillis()
+        val dt = if (lastMs == 0L) 0f else ((now - lastMs) / 1000f).coerceIn(0f, 0.1f)
+        lastMs = now
+        // the markings scroll at the car's real speed
+        val v = st.speedKmh / 3.6f
+        if (v > 0.3f) st.dashOff = (st.dashOff + v * dt) % Layout4Art.PERIOD
+        var anim = v > 0.3f
+        val it = known.values.iterator()
+        st.objs.clear()
+        while (it.hasNext()) {
+            val o = it.next()
+            val k = minOf(1f, dt * 4f)
+            o.gapS += (o.gap - o.gapS) * k; o.latS += (o.lat - o.latS) * k
+            o.alpha += ((if (o.on) 1f else 0f) - o.alpha) * k
+            if (!o.on && o.alpha < 0.02f) { it.remove(); continue }
+            if (!o.on || o.alpha < 0.98f || Math.abs(o.gap - o.gapS) > 0.05f || Math.abs(o.lat - o.latS) > 0.01f) anim = true
+            st.objs.add(o)
+        }
+        Layout4Art.draw(c, width.toFloat(), height.toFloat(), st)
+        if (anim) postInvalidateOnAnimation() else lastMs = 0L
+    }
 }

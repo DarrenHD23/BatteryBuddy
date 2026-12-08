@@ -7787,6 +7787,14 @@ class MainActivity : Activity() {
             v.limitText = signText.takeIf { dashSign.alpha > 0.5f && s.limit != null }
             v.driveName = dashMode.text.toString().takeIf { dashMode.visibility == View.VISIBLE }
             v.day = dashDay
+            v.speedKmh = (s.speedKmh ?: 0.0).toFloat()
+            run {
+                val nowL = System.currentTimeMillis()
+                val alerts = prefs().getBoolean("l2Alerts", true)
+                val showObj = prefs().getBoolean("showObjects", alerts) && nowL - s.leadAt < 1500       // the same ADAS options as the other layouts
+                val ld = s.lead
+                l4View.setTraffic(if (showObj) ld else null, if (showObj && !prefs().getBoolean("onlyLead", false)) s.others else emptyList())
+            }
             l4View.invalidate()
         }
         // the gear: P R N D with the current one lit (E and S are drive); nothing at all when the car does not report it
