@@ -3458,6 +3458,7 @@ class MainActivity : Activity() {
         if (::dashClock.isInitialized) l.add("clock" to dashClock)
         if (::dashHeading.isInitialized) { (dashHeading.parent as? ViewGroup)?.clipChildren = false; (dashHeading.parent as? ViewGroup)?.clipToPadding = false; l.add("heading" to dashHeading) }
         if (::dashMode.isInitialized) l.add("mode" to dashMode)
+        if (::dashGear.isInitialized) { (dashGear.parent as? ViewGroup)?.clipChildren = false; (dashGear.parent as? ViewGroup)?.clipToPadding = false; l.add("gear" to dashGear) }      // P R N D, one object
         if (::dashReady.isInitialized) l.add("ready" to dashReady)
         if (::dashBrake.isInitialized) l.add("brake" to dashBrake)
         if (::chargeBar.isInitialized) l.add("charge" to chargeBar)
@@ -3477,7 +3478,7 @@ class MainActivity : Activity() {
     }
     /** Elements the layout code places itself: until they have been moved by hand it leaves them alone; a hand-placed one is put back to the layout's own place when its saved position goes. */
     private val cardCustomApplied = HashSet<View>()
-    private fun autoPlaced(v: View) = v is L4Part || v is L4Road || v === adasBar || v === dashClock || v === dashHeading || v === dashMode || v === dashReady || v === dashBrake ||
+    private fun autoPlaced(v: View) = (::dashGear.isInitialized && v === dashGear) || v is L4Part || v is L4Road || v === adasBar || v === dashClock || v === dashHeading || v === dashMode || v === dashReady || v === dashBrake ||
         (::chargeBar.isInitialized && v === chargeBar) || (::mediaBtn.isInitialized && v === mediaBtn) || (::climateBtn.isInitialized && v === climateBtn) || (::l2FlyBtn.isInitialized && v === l2FlyBtn) ||
         (::testBtn.isInitialized && v === testBtn) || (::allBtn.isInitialized && v === allBtn) || (::dashSlot.isInitialized && v === dashSlot) || (::dashLight.isInitialized && v === dashLight) || (::dashCruise.isInitialized && v === dashCruise) || (::dashBatPct.isInitialized && (v === dashBatPct || v === dashRange)) || (::dashTurnL.isInitialized && (v === dashTurnL || v === dashTurnR)) || (::dashSpeedGauge.isInitialized && v === dashSpeedGauge && !dashSpeedGauge.combo) || (::dashPowerGauge.isInitialized && v === dashPowerGauge)
     private fun cardCls(): String {
@@ -3929,7 +3930,7 @@ class MainActivity : Activity() {
     private fun saveTrashed(set: Set<String>) { prefs().edit().putString(trashKey(), set.joinToString(",")).apply() }
     private fun trashLabel(n: String) = when (n) {
         "l4wings" -> "Side panels"; "l4road" -> "Road and car"; "l4gear" -> "Gear P R N D"; "l4tell" -> "Warning symbols"; "l4light" -> "Traffic light"; "l4sign" -> "Speed sign"; "l4speed" -> "Speed"; "l4range" -> "Range"; "l4ready" -> "READY"; "l4soc" -> "Battery"; "l4drive" -> "Drive mode"; "l4temp" -> "Outside temperature"; "l4scale" -> "Consumption scale"; "l4cons" -> "Consumption"; "l4trip" -> "Trip distance"; "road" -> "Road and car"; "gauge" -> "Gauge"; "gaugeS" -> "Speed gauge"; "gaugeP" -> "Power gauge"; "trip" -> "Trip card"; "compass" -> "Compass card"
-        "media" -> "Media card"; "climate" -> "Climate card"; "popup" -> "Media pop-up"; "clock" -> "Clock"; "heading" -> "Compass heading"; "mode" -> "Drive mode"
+        "media" -> "Media card"; "climate" -> "Climate card"; "popup" -> "Media pop-up"; "clock" -> "Clock"; "heading" -> "Compass heading"; "mode" -> "Drive mode"; "gear" -> "Gear P R N D"
         "ready" -> "READY"; "brake" -> "Brake light note"; "charge" -> "Battery bar"; "mediaBtn" -> "Media button"; "climBtn" -> "Climate button"; "flyBtn" -> "Menu button"
         "testBtn" -> "Test button"; "allBtn" -> "All Objects button"; "sign" -> "Speed sign"; "light" -> "Traffic light"; "cruise" -> "Cruise symbol"; "hold" -> "Hold symbol"
         "turnL" -> "Left turn arrow"; "turnR" -> "Right turn arrow"; "adasbtn" -> "ADAS View button"; else -> n
