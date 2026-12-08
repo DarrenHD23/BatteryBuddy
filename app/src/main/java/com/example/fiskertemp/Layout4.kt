@@ -49,6 +49,8 @@ object Layout4Art {
     /** Our own front bumper is about 10.2 m from the camera, which puts it at row 344, the top of our car. */
     private fun rowOfGap(gap: Float): Float = rowAt(gap + 10.2f)
     const val CAR_Y = 428f
+    private fun blendC(a: Int, b: Int, f: Float): Int { val g = f.coerceIn(0f, 1f); return Color.rgb((Color.red(a) + (Color.red(b) - Color.red(a)) * g).toInt(), (Color.green(a) + (Color.green(b) - Color.green(a)) * g).toInt(), (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * g).toInt()) }
+    private fun withA(c: Int, a: Int) = Color.argb(a, Color.red(c), Color.green(c), Color.blue(c))
     /** How far the road ahead is pushed sideways at screen row y: nothing at and below our car, most at the horizon. */
     fun shiftAt(y: Float, bend: Float): Float { val u = ((CAR_Y - y) / (CAR_Y - 262f)).coerceAtLeast(0f); return bend / 30f * 190f * u * u }
     /** A line down the road, from x0 at the horizon (row 262) to x1 at the bottom (row 484), following the bend. */
@@ -163,18 +165,42 @@ object Layout4Art {
             c.restore()
         }
 
-        // power sweep on the right wing: from the centre line, drawing to the right, regen to the left, 0 at the middle
+        // the side panels fill with a gradient as the level rises: speed on the left, power on the right
         run {
-            val kw = s.kw
-            p.reset(); p.isAntiAlias = true; p.style = Paint.Style.STROKE; p.strokeCap = Paint.Cap.ROUND; p.strokeWidth = 6f
-            p.color = faint
-            path.reset(); path.moveTo(820f, 404f); path.quadTo(1000f, 396f, 1230f, 330f); path.lineTo(1330f, 300f)
-            c.drawPath(path, p)
-            if (kw != null) {
-                val f = if (kw >= 0f) Math.sqrt((kw / 250.0).coerceIn(0.0, 1.0)).toFloat() else Math.sqrt((-kw / 80.0).coerceIn(0.0, 1.0)).toFloat()
-                if (f > 0.01f) {
-                    p.color = if (kw >= 0f) s.accent else Color.parseColor("#3FD29A")
-                    val pm = PathMeasure(path, false); val seg = Path(); pm.getSegment(0f, pm.length * f, seg, true); c.drawPath(seg, p)
+            val amber = Color.parseColor("#F5A623"); val hot = Color.parseColor("#E5483B"); val regenC = Color.parseColor("#3FD29A")
+            fun lvl(f: Float): Int = if (f < 0.6f) blendC(s.accent, amber, f / 0.6f) else blendC(amber, hot, ((f - 0.6f) / 0.4f).coerceIn(0f, 1f))
+            val alpha = if (day) 215 else 235
+            // left: speed, filling from the road side outward (0 to 180 km/h, 0 to 112 mph)
+            run {
+                val f = (s.speedKmh / 180f).coerceIn(0f, 1f)
+                if (f > 0.004f) {
+                    val x1 = 666f; val x0 = x1 - 666f * f
+                    c.save(); c.clipPath(wingPath())
+                    p.reset(); p.isAntiAlias = true; p.style = Paint.Style.FILL
+                    p.shader = LinearGradient(x1, 0f, x0, 0f, Color.argb(30, Color.red(s.accent), Color.green(s.accent), Color.blue(s.accent)), withA(lvl(f), alpha), Shader.TileMode.CLAMP)
+                    c.drawRect(x0, 250f, x1 + 4f, 490f, p); p.shader = null
+                    c.restore()
+                }
+            }
+            // right: power drawn fills toward the road side (PWR), power given back fills toward the outer edge (CHG); zero is at x = 1290
+            run {
+                val kw = s.kw
+                if (kw != null && Math.abs(kw) > 0.3f) {
+                    c.save(); c.translate(DW, 0f); c.scale(-1f, 1f); c.clipPath(wingPath())      // (mirrored: x' = DW - x, zero at x' = 190)
+                    p.reset(); p.isAntiAlias = true; p.style = Paint.Style.FILL
+                    if (kw > 0f) {
+                        val f = Math.sqrt((kw / 250.0).coerceIn(0.0, 1.0)).toFloat()
+                        val a = 190f; val b = 190f + 476f * f
+                        p.shader = LinearGradient(a, 0f, b, 0f, Color.argb(30, Color.red(s.accent), Color.green(s.accent), Color.blue(s.accent)), withA(lvl(f), alpha), Shader.TileMode.CLAMP)
+                        c.drawRect(a - 2f, 250f, b, 490f, p)
+                    } else {
+                        val f = Math.sqrt((-kw / 80.0).coerceIn(0.0, 1.0)).toFloat()
+                        val a = 190f; val b = 190f - 190f * f
+                        p.shader = LinearGradient(a, 0f, b, 0f, Color.argb(30, Color.red(regenC), Color.green(regenC), Color.blue(regenC)), withA(regenC, alpha), Shader.TileMode.CLAMP)
+                        c.drawRect(b, 250f, a + 2f, 490f, p)
+                    }
+                    p.shader = null
+                    c.restore()
                 }
             }
         }
