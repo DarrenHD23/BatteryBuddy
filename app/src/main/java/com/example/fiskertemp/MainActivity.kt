@@ -4286,10 +4286,13 @@ class MainActivity : Activity() {
         watchCarLongPress(ev)
         if (dashShown && !StatusStripView.dragging) swipe.onTouchEvent(ev)      // only watches: touches still reach the buttons
         val res = super.dispatchTouchEvent(ev)
-        if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN && dashShown && ::climateView.isInitialized && climateView.isShown) try {
-            // (temporary) where a touch landed and where the Climate screen is, to find what takes touches meant for the media card
-            val cb = RectF(); cardScreenBox(climateView, cb); val k = resources.displayMetrics.density
-            EventLog.add("touch down at ${(ev.x / k).toInt()},${(ev.y / k).toInt()}; Climate screen ${(cb.left / k).toInt()},${(cb.top / k).toInt()} to ${((cb.left + climateView.width) / k).toInt()},${((cb.top + climateView.height) / k).toInt()}; handled=$res")
+        if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN && dashShown) try {
+            // (temporary) where a touch landed, which cards are under it, and whether anything handled it
+            val k = resources.displayMetrics.density
+            val under = StringBuilder()
+            for ((name, v) in movableCards()) { val b = RectF(); cardScreenBox(v, b); if (b.contains(ev.x, ev.y)) under.append(name).append(if (cardShown(v)) "" else "(hidden)").append(' ') }
+            val cl = if (::climateView.isInitialized && climateView.isShown) { val cb = RectF(); cardScreenBox(climateView, cb); " Climate ${(cb.left / k).toInt()},${(cb.top / k).toInt()} to ${((cb.left + climateView.width) / k).toInt()},${((cb.top + climateView.height) / k).toInt()};" } else ""
+            EventLog.add("touch down at ${(ev.x / k).toInt()},${(ev.y / k).toInt()} (window ${(dashRoot.width / k).toInt()}x${(dashRoot.height / k).toInt()}); under:${under.toString().trim().let { if (it.isEmpty()) " nothing" else " $it" }};$cl handled=$res")
         } catch (e: Exception) { }
         return res
     }
