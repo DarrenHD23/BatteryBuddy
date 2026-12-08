@@ -2,6 +2,7 @@ package com.example.fiskertemp
 
 import android.content.Context
 import android.graphics.*
+import android.view.Gravity
 import android.view.View
 
 /** One other road user, already smoothed, ready to draw. gap = metres ahead of our front bumper, lat = metres right of our centre line. */
@@ -26,6 +27,11 @@ class L4State {
     val objs = ArrayList<L4Obj>()            // the car ahead and the others around, smoothed
     var day = false
     var accent = Color.parseColor("#1F7FC4")
+    var bend = 0f                            // the road ahead: degrees, + = bends right (about +-30 at most)
+    var rhd = false                          // right-hand drive: the speed sign sits right of the road
+    var lightColor = 0                       // traffic light ahead: 1 red, 2 amber, 3 green, 0 none
+    var lightDist: String? = null
+    var car3d = false                        // the real 3D car is drawn over the picture (so the drawn car is left out)
 }
 
 /**
@@ -42,15 +48,25 @@ object Layout4Art {
     fun rowAt(z: Float): Float = 262f + 222f / (1f + z / 6f)
     /** Our own front bumper is about 10.2 m from the camera, which puts it at row 344, the top of our car. */
     private fun rowOfGap(gap: Float): Float = rowAt(gap + 10.2f)
+    const val CAR_Y = 428f
+    /** How far the road ahead is pushed sideways at screen row y: nothing at and below our car, most at the horizon. */
+    fun shiftAt(y: Float, bend: Float): Float { val u = ((CAR_Y - y) / (CAR_Y - 262f)).coerceAtLeast(0f); return bend / 30f * 190f * u * u }
+    /** A line down the road, from x0 at the horizon (row 262) to x1 at the bottom (row 484), following the bend. */
+    private fun bentLine(c: Canvas, x0: Float, x1: Float, bend: Float) {
+        path.reset()
+        val n = 14
+        for (i in 0..n) { val tt = i / n.toFloat(); val y = 262f + 222f * tt; val x = x0 + (x1 - x0) * tt + shiftAt(y, bend); if (i == 0) path.moveTo(x, y) else path.lineTo(x, y) }
+        c.drawPath(path, p)
+    }
 
-    private fun drawOther(c: Canvas, o: L4Obj, day: Boolean) {
+    private fun drawOther(c: Canvas, o: L4Obj, day: Boolean, bend: Float) {
         val gap = o.gapS.coerceIn(-4f, 60f)
         val y = rowOfGap(gap)
         val t = ((y - 262f) / 222f).coerceIn(0f, 1f)
         val laneW = 2f * (12f + 92f * t)                      // our lane's width on screen at that row
         val rel = when (o.cls) { 1, 8 -> if (o.w in 1.4f..3.2f) o.w / 1.85f else 1.35f; 2 -> 0.4f; 3, 4, 5 -> 0.3f; else -> if (o.w in 1.4f..3.2f) o.w / 1.85f else 1f }
         val w = laneW * 0.62f * rel
-        val x = 740f + o.latS / 3.5f * laneW
+        val x = 740f + o.latS / 3.5f * laneW + shiftAt(y, bend)
         val ends = minOf(((60f - gap) / 14f).coerceIn(0f, 1f), ((gap + 4f) / 2f).coerceIn(0f, 1f))
         val a = (o.alpha * ends * 255f).toInt().coerceIn(0, 255)
         if (a < 6 || w < 1.5f) return
@@ -130,12 +146,15 @@ object Layout4Art {
         // the road: faded at the horizon, lane edges, our lane
         p.reset(); p.isAntiAlias = true; p.style = Paint.Style.FILL
         p.shader = LinearGradient(0f, 262f, 0f, 484f, intArrayOf(Color.argb(0, 214, 221, 227), if (day) Color.parseColor("#D6DDE3") else Color.parseColor("#1A2530"), if (day) Color.parseColor("#C3CCD4") else Color.parseColor("#121B24")), floatArrayOf(0f, .25f, 1f), Shader.TileMode.CLAMP)
-        path.reset(); path.moveTo(712f, 262f); path.lineTo(768f, 262f); path.lineTo(984f, 484f); path.lineTo(496f, 484f); path.close(); c.drawPath(path, p); p.shader = null
+        path.reset()
+        run { val n = 14; for (i in 0..n) { val tt = i / n.toFloat(); val y = 262f + 222f * tt; val x = 712f - 216f * tt + shiftAt(y, s.bend); if (i == 0) path.moveTo(x, y) else path.lineTo(x, y) }
+            for (i in n downTo 0) { val tt = i / n.toFloat(); val y = 262f + 222f * tt; path.lineTo(768f + 216f * tt + shiftAt(y, s.bend), y) }; path.close() }
+        c.drawPath(path, p); p.shader = null
         p.style = Paint.Style.STROKE; p.strokeCap = Paint.Cap.ROUND
         p.strokeWidth = 3f; p.color = if (day) Color.parseColor("#B5C0CA") else Color.parseColor("#33465A")
-        c.drawLine(714f, 262f, 548f, 484f, p); c.drawLine(766f, 262f, 932f, 484f, p)
+        bentLine(c, 714f, 548f, s.bend); bentLine(c, 766f, 932f, s.bend)
         p.strokeWidth = 5f; p.color = if (day) Color.parseColor("#34506B") else s.accent
-        c.drawLine(728f, 262f, 636f, 484f, p); c.drawLine(752f, 262f, 844f, 484f, p)
+        bentLine(c, 728f, 636f, s.bend); bentLine(c, 752f, 844f, s.bend)
         // road markings that scroll toward us with the car's speed: ground distance z (metres from the camera) maps to the screen row with 1 / (1 + z / 6)
         run {
             p.reset(); p.isAntiAlias = true; p.style = Paint.Style.FILL
@@ -148,11 +167,12 @@ object Layout4Art {
                     val ya = rowAt(za); val yb = rowAt(z1)
                     val ta = (ya - 262f) / 222f; val tb = (yb - 262f) / 222f
                     // centre dash
-                    path.reset(); path.moveTo(740f - (1f + 3f * ta), ya); path.lineTo(740f + (1f + 3f * ta), ya); path.lineTo(740f + (1f + 3f * tb), yb); path.lineTo(740f - (1f + 3f * tb), yb); path.close()
+                    val sa = shiftAt(ya, s.bend); val sb = shiftAt(yb, s.bend)
+                    path.reset(); path.moveTo(740f + sa - (1f + 3f * ta), ya); path.lineTo(740f + sa + (1f + 3f * ta), ya); path.lineTo(740f + sb + (1f + 3f * tb), yb); path.lineTo(740f + sb - (1f + 3f * tb), yb); path.close()
                     if (ya > 262f) c.drawPath(path, p)
                     // the two outer lane lines, dashed the same way
                     for (sd in intArrayOf(-1, 1)) {
-                        val xa = 740f + sd * (26f + 140f * ta); val xb = 740f + sd * (26f + 140f * tb)
+                        val xa = 740f + sa + sd * (26f + 140f * ta); val xb = 740f + sb + sd * (26f + 140f * tb)
                         path.reset(); path.moveTo(xa - (1.2f + 3f * ta), ya); path.lineTo(xa + (1.2f + 3f * ta), ya); path.lineTo(xb + (1.2f + 3f * tb), yb); path.lineTo(xb - (1.2f + 3f * tb), yb); path.close()
                         if (ya > 262f) c.drawPath(path, p)
                     }
@@ -163,12 +183,13 @@ object Layout4Art {
         // the other road users, farthest first, behind our own car
         run {
             val list = s.objs.sortedBy { it.gapS }.asReversed()
-            for (o in list) drawOther(c, o, day)
+            for (o in list) drawOther(c, o, day, s.bend)
         }
 
         // the car, from behind
         p.reset(); p.isAntiAlias = true; p.style = Paint.Style.FILL
         p.color = Color.argb(if (day) 46 else 120, 0, 0, 0); c.drawOval(RectF(649f, 414f, 805f, 438f), p)
+        if (!s.car3d) {
         val car = Path(); car.moveTo(668f, 420f); car.lineTo(666f, 372f); car.quadTo(668f, 350f, 690f, 344f); car.lineTo(764f, 344f); car.quadTo(786f, 350f, 788f, 372f); car.lineTo(786f, 420f); car.quadTo(786f, 428f, 778f, 428f); car.lineTo(676f, 428f); car.quadTo(668f, 428f, 668f, 420f); car.close()
         p.color = if (day) Color.parseColor("#F7F9FA") else Color.parseColor("#D8E1EA"); c.drawPath(car, p)
         p.style = Paint.Style.STROKE; p.strokeWidth = 2f; p.color = if (day) Color.parseColor("#B9C3CC") else Color.parseColor("#8CA0B3"); c.drawPath(car, p)
@@ -178,16 +199,11 @@ object Layout4Art {
         p.color = if (s.ready || s.gear == 3) Color.parseColor("#E8473B") else Color.parseColor("#9B3A34"); c.drawLine(674f, 386f, 782f, 386f, p)
         p.style = Paint.Style.FILL; p.color = if (day) Color.parseColor("#CFD7DE") else Color.parseColor("#6E7F90")
         c.drawRoundRect(RectF(676f, 406f, 702f, 415f), 4f, 4f, p); c.drawRoundRect(RectF(752f, 406f, 778f, 415f), 4f, 4f, p)
+        }
 
         // top: speed limit, gear, telltales
         run {
             p.reset(); p.isAntiAlias = true
-            val lim = s.limitText
-            p.style = Paint.Style.FILL; p.color = Color.WHITE; c.drawCircle(453f, 47f, 33f, p)
-            p.style = Paint.Style.STROKE; p.strokeWidth = 6f; p.color = red; c.drawCircle(453f, 47f, 30f, p)
-            p.style = Paint.Style.FILL; p.color = Color.parseColor("#26313D"); p.textAlign = Paint.Align.CENTER; p.typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
-            p.textSize = if (lim != null && lim.length > 2) 26f else 32f
-            c.drawText(lim ?: "--", 453f, 47f + (if (lim != null && lim.length > 2) 9f else 11f), p)
             // gear column: D N R above, P beside
             p.typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); p.textAlign = Paint.Align.LEFT
             val g = when (s.gear) { 1 -> 'P'; 2 -> 'N'; 3 -> 'R'; 4, 6, 7 -> 'D'; else -> ' ' }
@@ -195,7 +211,8 @@ object Layout4Art {
             for ((i, ch) in listOf('D', 'N', 'R').withIndex()) { p.color = if (ch == g) ink else sub; p.alpha = if (ch == g) 255 else 150; c.drawText(ch.toString(), 502f, 44f + i * 21f, p) }
             p.textSize = 36f; p.alpha = 255; p.color = if (g == 'P') ink else sub; if (g != 'P') p.alpha = 150
             c.drawText("P", 528f, 86f, p); p.alpha = 255
-            // telltales: lane lines, car, turn arrow, info
+            // telltales: lane lines, car, turn arrow, info (right of the traffic light)
+            c.save(); c.translate(224f, 0f)
             p.style = Paint.Style.STROKE; p.strokeWidth = 4f; p.strokeCap = Paint.Cap.ROUND; p.strokeJoin = Paint.Join.ROUND; p.color = s.accent; p.typeface = Typeface.DEFAULT
             val t = Path()
             t.moveTo(596f, 76f); t.lineTo(604f, 42f); t.lineTo(628f, 42f); t.lineTo(636f, 76f); t.close(); c.drawPath(t, p); c.drawLine(606f, 56f, 626f, 56f, p)
@@ -206,6 +223,40 @@ object Layout4Art {
             // lights
             p.color = green; c.drawLine(848f, 54f, 864f, 54f, p); c.drawLine(848f, 62f, 864f, 62f, p); c.drawLine(848f, 70f, 864f, 70f, p)
             t.reset(); t.moveTo(848f, 48f); t.quadTo(836f, 62f, 848f, 76f); c.drawPath(t, p)
+            c.restore()
+        }
+
+        // traffic light, top centre
+        if (s.lightColor in 1..3) run {
+            p.reset(); p.isAntiAlias = true; p.style = Paint.Style.FILL
+            val lx = 722f; val ly = 6f; val lw = 36f; val lh = 92f
+            p.color = Color.argb(235, 18, 22, 30); c.drawRoundRect(RectF(lx, ly, lx + lw, ly + lh), 11f, 11f, p)
+            val cols = intArrayOf(Color.parseColor("#FF3B3B"), Color.parseColor("#FFB020"), Color.parseColor("#2ECC71"))
+            for (i in 0..2) {
+                val cy = ly + lh * (0.19f + 0.31f * i); val on = s.lightColor == i + 1
+                if (on) { p.color = Color.argb(70, Color.red(cols[i]), Color.green(cols[i]), Color.blue(cols[i])); c.drawCircle(lx + lw / 2f, cy, 16f, p) }
+                p.color = if (on) cols[i] else Color.argb(60, Color.red(cols[i]), Color.green(cols[i]), Color.blue(cols[i])); c.drawCircle(lx + lw / 2f, cy, 10.5f, p)
+            }
+            val d = s.lightDist
+            if (!d.isNullOrEmpty()) { p.color = sub; p.textAlign = Paint.Align.CENTER; p.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL); p.textSize = 20f; c.drawText(d, 740f, ly + lh + 22f, p) }
+        }
+        // speed limit sign, beside the road (left; right in right-hand drive)
+        s.limitText?.let { lim ->
+            p.reset(); p.isAntiAlias = true
+            val cx = if (s.rhd) DW - 560f else 560f; val cy = 352f
+            p.textAlign = Paint.Align.CENTER; p.typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+            if (s.limitMetric) {
+                p.style = Paint.Style.FILL; p.color = Color.WHITE; c.drawCircle(cx, cy, 42f, p)
+                p.style = Paint.Style.STROKE; p.strokeWidth = 8f; p.color = red; c.drawCircle(cx, cy, 38f, p)
+                p.style = Paint.Style.FILL; p.color = Color.parseColor("#26313D"); p.textSize = if (lim.length > 2) 34f else 42f
+                c.drawText(lim, cx, cy + (if (lim.length > 2) 12f else 15f), p)
+            } else {
+                val r = RectF(cx - 34f, cy - 44f, cx + 34f, cy + 44f)
+                p.style = Paint.Style.FILL; p.color = Color.WHITE; c.drawRoundRect(r, 8f, 8f, p)
+                p.style = Paint.Style.STROKE; p.strokeWidth = 3f; p.color = Color.parseColor("#26313D"); c.drawRoundRect(RectF(r.left + 3f, r.top + 3f, r.right - 3f, r.bottom - 3f), 6f, 6f, p)
+                p.style = Paint.Style.FILL; p.color = Color.parseColor("#26313D"); p.textSize = 13f; c.drawText("SPEED", cx, cy - 22f, p); c.drawText("LIMIT", cx, cy - 8f, p)
+                p.textSize = 40f; c.drawText(lim, cx, cy + 30f, p)
+            }
         }
 
         // speed (left) and range (right)
@@ -258,18 +309,19 @@ object Layout4Art {
             c.drawRect(bx + 3f, by - 15f, bx + 3f + 60f * ((s.soc ?: 0) / 100f), by - 5f, p)
             // drive mode and outside temperature
             p.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL); p.color = sub; p.textSize = 18f
-            if (s.driveName != null) c.drawText(s.driveName!!, 430f, by, p)
-            p.color = ink; p.textSize = 24f; c.drawText(s.outsideText, 560f, by, p)
+            if (s.driveName != null) c.drawText(s.driveName!!, 360f, by, p)
+            p.color = ink; p.textSize = 24f; p.textAlign = Paint.Align.RIGHT; c.drawText(s.outsideText, 520f, by, p); p.textAlign = Paint.Align.LEFT
             // consumption scale
-            val sx = 700f
-            p.color = faint; c.drawRoundRect(RectF(sx, by - 19f, sx + 300f, by - 13f), 3f, 3f, p)
+            val sx = 562f
+            p.color = faint; c.drawRoundRect(RectF(sx, by - 19f, sx + 356f, by - 13f), 3f, 3f, p)
             val cons = s.consText.toFloatOrNull()
-            if (cons != null) { p.color = s.accent; c.drawRoundRect(RectF(sx, by - 19f, sx + 300f * (cons / 40f).coerceIn(0f, 1f), by - 13f), 3f, 3f, p) }
+            if (cons != null) { p.color = s.accent; c.drawRoundRect(RectF(sx, by - 19f, sx + 356f * (cons / 60f).coerceIn(0f, 1f), by - 13f), 3f, 3f, p) }
             p.color = sub; p.textSize = 14f; p.typeface = Typeface.DEFAULT
-            for ((i, t) in listOf("0", "10", "20", "30", "40").withIndex()) c.drawText(t, sx + i * 75f - (if (i == 0) 0f else 5f), by + 12f, p)
+            for ((i, t) in listOf("0", "20", "40", "60").withIndex()) { p.textAlign = if (i == 0) Paint.Align.LEFT else if (i == 3) Paint.Align.RIGHT else Paint.Align.CENTER; c.drawText(t, sx + i * 356f / 3f, by + 12f, p) }
+            p.textAlign = Paint.Align.LEFT
             p.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL); p.color = ink; p.textSize = 22f
-            c.drawText(s.consText, 1030f, by, p)
-            val cw = p.measureText(s.consText); p.color = sub; p.textSize = 14f; c.drawText(s.consUnit, 1030f + cw + 6f, by, p)
+            c.drawText(s.consText, 960f, by, p)
+            val cw = p.measureText(s.consText); p.color = sub; p.textSize = 14f; c.drawText(s.consUnit, 960f + cw + 6f, by, p)
             p.textAlign = Paint.Align.RIGHT; p.color = ink; p.textSize = 24f; p.typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             val tu = " " + s.tripUnit
             p.textSize = 14f; val tw = p.measureText(tu); p.textSize = 24f
@@ -284,6 +336,26 @@ class Layout4View(ctx: Context) : View(ctx) {
     val st = L4State()
     private val known = HashMap<Int, L4Obj>()
     private var lastMs = 0L
+    // the bend of the road: the lane camera's curve when it sees our lane, else the change of the compass / GPS heading over the last 1.6 s (scaled to 3 s)
+    private val histT = ArrayList<Long>(); private val histH = ArrayList<Double>()
+    private val ch = FloatArray(5); private var chN = 0; private var chI = 0; private var sm = 0f; private var lastNote = 0L; private var target = 0f
+    var onBend: ((Float) -> Unit)? = null
+    fun noteBend(h: Double?, laneDeg: Float?, kmh: Float, on: Boolean) {
+        val now = android.os.SystemClock.uptimeMillis()
+        if (h == null) { histT.clear(); histH.clear() } else {
+            histT.add(now); histH.add(h)
+            while (histT.size > 1 && now - histT[0] > 1600) { histT.removeAt(0); histH.removeAt(0) }
+        }
+        var d = if (h != null && histH.isNotEmpty()) (h - histH[0]) * (3000.0 / 1600.0) else 0.0
+        if (d > 180) d -= 360; if (d < -180) d += 360
+        val raw = if (on && kmh >= 5f) (laneDeg ?: d.toFloat()).coerceIn(-30f, 30f) else 0f
+        ch[chI] = raw; chI = (chI + 1) % ch.size; if (chN < ch.size) chN++
+        val srt = ch.copyOf(chN); java.util.Arrays.sort(srt)
+        val dtn = if (lastNote == 0L) 0.2f else ((now - lastNote) / 1000f).coerceIn(0f, 0.5f); lastNote = now
+        sm += (srt[chN / 2] - sm) * minOf(1f, dtn / 0.45f)
+        target = if (Math.abs(sm) < 0.8f) 0f else sm - Math.signum(sm) * 0.8f
+        if (st.bend != target) postInvalidateOnAnimation()
+    }
     /** The car ahead and the other objects, as the car reports them (call with empty lists when they are not wanted). */
     fun setTraffic(lead: LeadCar?, others: List<LeadCar>) {
         for (o in known.values) o.on = false
@@ -313,7 +385,39 @@ class Layout4View(ctx: Context) : View(ctx) {
             if (!o.on || o.alpha < 0.98f || Math.abs(o.gap - o.gapS) > 0.05f || Math.abs(o.lat - o.latS) > 0.01f) anim = true
             st.objs.add(o)
         }
+        st.bend += (target - st.bend) * minOf(1f, dt * (if (Math.abs(target) < Math.abs(st.bend)) 8f else 4f))
+        if (Math.abs(st.bend - target) < 0.05f) st.bend = target else anim = true
+        onBend?.invoke(st.bend)
         Layout4Art.draw(c, width.toFloat(), height.toFloat(), st)
         if (anim) postInvalidateOnAnimation() else lastMs = 0L
+    }
+}
+
+
+/** The Layout 4 card: the cluster picture with the real 3D car over it. Moves and resizes as one card. */
+class Layout4Box(ctx: Context) : android.widget.FrameLayout(ctx) {
+    val view = Layout4View(ctx)
+    var car: Car3dView? = null
+    init { clipChildren = false; clipToPadding = false; addView(view, LayoutParams(-1, -1)); view.onBend = { b -> car?.setSteer(b) } }
+    fun addCar(v: Car3dView) { car = v; v.visibility = View.INVISIBLE; addView(v, LayoutParams(1, 1)); placeCar() }
+    fun dropCar() { car?.let { removeView(it); it.destroy() }; car = null; view.st.car3d = false }
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) { super.onLayout(changed, l, t, r, b); placeCar() }
+    /** The 3D page draws the car 38.9 u pixels per metre (u = a 150th of the square); u = 1.45 design pixels gives a car about as wide as the picture's own. */
+    private fun placeCar() {
+        val v = car ?: return
+        val w = width; val h = height
+        if (w <= 0 || h <= 0) return
+        val k = minOf(w / Layout4Art.DW, h / Layout4Art.DH)
+        val u = 1.45f * k / 150f * 150f          // pixels per u
+        val side = (150f * u).toInt().coerceAtLeast(1)
+        val extra = (120f * u).toInt()
+        val pad = (side * 0.35f).toInt()
+        val cx = w / 2f
+        val bottom = (Layout4Art.CAR_Y + 32f * 1.45f) * k       // the car's rear wheels stand on row 428
+        val lp = v.layoutParams as LayoutParams
+        val nl = (cx - side / 2f - pad).toInt(); val nt = (bottom - side - extra).toInt()
+        if (lp.width != side + 2 * pad || lp.height != side + extra || lp.leftMargin != nl || lp.topMargin != nt) {
+            lp.width = side + 2 * pad; lp.height = side + extra; lp.leftMargin = nl; lp.topMargin = nt; lp.gravity = Gravity.TOP or Gravity.START; v.layoutParams = lp
+        }
     }
 }

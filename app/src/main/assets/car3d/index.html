@@ -293,7 +293,7 @@ function loop(now){
   requestAnimationFrame(loop);
   if(now-lastDraw<33)return;                          // about 30 fps
   const dt=Math.min(.1,(now-last)/1000);last=now;lastDraw=now;
-  const g=smooth(Math.min(1,st.speed/10));
+  const g=st.rear?1:smooth(Math.min(1,st.speed/10));
   const w=wheelPre?wheelPre.radius_m:TWIN_RADIUS;
   const wantYaw=!st.follow?0:Math.max(-YAW_MAX,Math.min(YAW_MAX,st.turn*YAW_K));       // the car body turns toward the road bend (positive = right here)
   const moving=st.speed>.5,settling=Math.abs(tilt-g)>.003||Math.abs(yaw-wantYaw)>.02||Math.abs(steer-st.turn)>.05,blinking=false;
@@ -310,7 +310,7 @@ function loop(now){
   applyBody();openings(dt,false);lamps();
   if(VIEWER){if(orb.auto)orb.th+=dt*.6;const sp=Math.sin(orb.ph);pcam.aspect=cv.clientWidth/Math.max(1,cv.clientHeight);pcam.updateProjectionMatrix();
     pcam.position.set(vt.x+orb.d*sp*Math.sin(orb.th),vt.y+orb.d*Math.cos(orb.ph),vt.z+orb.d*sp*Math.cos(orb.th));pcam.lookAt(vt);renderer.render(scene,pcam);dirty=false;return}
-  const pitch=90+(24-90)*tilt,H=(7.4+(5.0-7.4)*tilt)*150/162/1.2,rad=pitch*Math.PI/180;
+  const pitch=st.rear&&st.pitch>0?st.pitch:90+(24-90)*tilt,H=(7.4+(5.0-7.4)*tilt)*150/162/1.2,rad=pitch*Math.PI/180;
   const wr=cv.clientWidth/(cv.clientHeight*150/270)||1;cam.left=-H/2*wr;cam.right=H/2*wr;     // the view is wider than the car square, so the headlight beams are not cut off at its sides
   cam.top=H/2+H*120/150;cam.bottom=-H/2;cam.updateProjectionMatrix();
   cam.position.set(0,target.y+14*Math.sin(rad),14*Math.cos(rad));cam.lookAt(target);

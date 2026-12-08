@@ -3162,6 +3162,8 @@ class MainActivity : Activity() {
     private var poolKey = ""
     private lateinit var dashGaugeRow: LinearLayout
     private lateinit var l4View: Layout4View
+    private lateinit var l4Box: Layout4Box
+    private var l4CarFailed = false
     private lateinit var lowerTabs: LinearLayout
     private lateinit var lowerAdd: TextView                     // the + just outside the scrolling strip: adds an app button
     private lateinit var lowerScroll: HorizontalScrollView      // the app buttons scroll sideways when they do not all fit
@@ -3430,6 +3432,7 @@ class MainActivity : Activity() {
     private fun movableCards(): List<Pair<String, View>> {
         val l = ArrayList<Pair<String, View>>()
         if (!::dashRoot.isInitialized) return l
+        if (curLayout4() && ::l4Box.isInitialized) l.add("cluster" to l4Box)      // Layout 4: the whole cluster moves and resizes as one card (listed first: the cards over it are picked first)
         if (curLayout() == 3) {
             // Layout 3: the whole road and car column and the combined gauge move and resize like the cards (listed first, so the cards over them are picked first)
             if (::dashMid.isInitialized && !road3Closed()) l.add("road" to dashMid)
@@ -3920,7 +3923,7 @@ class MainActivity : Activity() {
     private fun trashedNames(): LinkedHashSet<String> = LinkedHashSet((prefs().getString(trashKey(), "") ?: "").split(",").filter { it.isNotEmpty() })
     private fun saveTrashed(set: Set<String>) { prefs().edit().putString(trashKey(), set.joinToString(",")).apply() }
     private fun trashLabel(n: String) = when (n) {
-        "road" -> "Road and car"; "gauge" -> "Gauge"; "gaugeS" -> "Speed gauge"; "gaugeP" -> "Power gauge"; "trip" -> "Trip card"; "compass" -> "Compass card"
+        "cluster" -> "Cluster"; "road" -> "Road and car"; "gauge" -> "Gauge"; "gaugeS" -> "Speed gauge"; "gaugeP" -> "Power gauge"; "trip" -> "Trip card"; "compass" -> "Compass card"
         "media" -> "Media card"; "climate" -> "Climate card"; "popup" -> "Media pop-up"; "clock" -> "Clock"; "heading" -> "Compass heading"; "mode" -> "Drive mode"
         "ready" -> "READY"; "brake" -> "Brake light note"; "charge" -> "Battery bar"; "mediaBtn" -> "Media button"; "climBtn" -> "Climate button"; "flyBtn" -> "Menu button"
         "testBtn" -> "Test button"; "allBtn" -> "All Objects button"; "sign" -> "Speed sign"; "light" -> "Traffic light"; "cruise" -> "Cruise symbol"; "hold" -> "Hold symbol"
@@ -5520,9 +5523,9 @@ class MainActivity : Activity() {
         applyGaugeSides()
         f.addView(row, FrameLayout.LayoutParams(-1, -1).apply { setMargins(dp(8), dp(8), dp(8), dp(114)) })
         // Layout 4: the instrument cluster picture is drawn over the same area, in place of the gauges
-        l4View = Layout4View(this)
-        f.addView(l4View, FrameLayout.LayoutParams(-1, -1).apply { setMargins(dp(8), dp(8), dp(8), dp(114)) })
-        if (curLayout4()) row.visibility = View.GONE else l4View.visibility = View.GONE
+        l4Box = Layout4Box(this); l4View = l4Box.view
+        f.addView(l4Box, FrameLayout.LayoutParams(-1, -1).apply { setMargins(dp(8), dp(8), dp(8), dp(114)) })
+        if (curLayout4()) row.visibility = View.GONE else l4Box.visibility = View.GONE
         dashStrip = StatusStripView(this).apply {
             maxCount = 7
             showPlus = true
@@ -7788,6 +7791,25 @@ class MainActivity : Activity() {
             v.driveName = dashMode.text.toString().takeIf { dashMode.visibility == View.VISIBLE }
             v.day = dashDay
             v.speedKmh = (s.speedKmh ?: 0.0).toFloat()
+            v.limitMetric = !speedMph()
+            v.rhd = prefs().getBoolean("rhd", false)
+            v.lightColor = if (lightShown) lightColor else 0
+            v.lightDist = dashLightDist.text.toString().takeIf { lightShown && it.isNotEmpty() }
+            // the road bends with the lane camera or the compass, as in the other layouts
+            l4View.noteBend(s.headingDeg ?: gpsHeadingNow(), run {
+                val rl = s.laneRadiusM
+                if (!prefs().getBoolean("curveLane", true) || rl == null || rl == 0.0 || System.currentTimeMillis() - s.laneAt > 1000) null else (-(45.0 / rl) * 180.0 / Math.PI).toFloat()
+            }, v.speedKmh, prefs().getBoolean("roadCurve", true))
+            // the 3D car, from behind at the same angle as the picture
+            if (wantLive3d() && !l4CarFailed && l4Box.car == null) {
+                l4Box.addCar(Car3dView(this) { ok -> runOnUiThread { if (ok) { l4Box.car?.visibility = View.VISIBLE; l4View.st.car3d = true; l4View.invalidate() } else { l4CarFailed = true; l4Box.dropCar(); l4View.invalidate() } } })
+            } else if (!wantLive3d() && l4Box.car != null) { l4Box.dropCar(); l4View.invalidate() }
+            l4Box.car?.let { cv ->
+                carView.braking = (s.brakeBcm ?: s.brakeVcu ?: false); carView.headlights = (s.headlights == true); carView.beamsOn = (s.beamsOn == true); carView.highBeam = (s.highBeamOn == true)
+                carView.leftInd = s.leftInd; carView.rightInd = s.rightInd; carView.redInd = prefs().getString("signStyle", "us") != "eu"
+                cv.red = carView.redInd; cv.follow = prefs().getBoolean("l1CarFollow", true)
+                cv.ensureRear(14f); feed3d(cv, s)
+            }
             run {
                 val nowL = System.currentTimeMillis()
                 val alerts = prefs().getBoolean("l2Alerts", true)

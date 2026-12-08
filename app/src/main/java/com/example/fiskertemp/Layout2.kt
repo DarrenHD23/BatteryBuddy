@@ -1592,6 +1592,9 @@ class Car3dView(ctx: Context, private val viewer: Boolean = false, private val o
         if (wheelId != null) parts.add("wheel:'$wheelId'")
         if (parts.isNotEmpty()) evaluateJavascript("window.car3d&&car3d.set({" + parts.joinToString(",") + "})", null)
     }
+    /** Layout 4: the car is always seen from behind at a fixed low angle (the angle the other layouts reach while driving). Sent once the page is up. */
+    private var rearSent = false
+    fun ensureRear(pitchDeg: Float) { if (!live || rearSent) return; rearSent = true; evaluateJavascript("window.car3d&&car3d.set({rear:true,pitch:$pitchDeg})", null) }
     var red = false         // USA / Canada: red turn signals
     var follow = true       // Settings: turn the car body toward the road bend
     var wheel = "F3A_22"    // Settings: wheel design (the model's six presets)
