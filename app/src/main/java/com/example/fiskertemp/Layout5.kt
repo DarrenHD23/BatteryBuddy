@@ -488,7 +488,7 @@ class L5Climate(ctx: Context) : View(ctx) {
         val acts = arrayOf<() -> Unit>({ onSeats() }, { onButton(0) }, { onButton(1) }, { onRear(snap.rearDefrost != true) }, { onButton(2) }, { onButton(3) }, { onButton(4) })
         for (i in 0 until 7) {
             val x = pad + i * (cw + g)
-            labelled(c, RectF(x, y3, x + cw, y3 + rowC), defs[i], names[i], on[i], tint[i], acts[i])
+            labelled(c, RectF(x, y3, x + cw, y3 + rowC), defs[i], names[i], on[i], tint[i], true, acts[i])
         }
     }
 
