@@ -1486,6 +1486,7 @@ class MainActivity : Activity() {
                 val v = when (checkedId) { rb1.id -> 1; rb2.id -> 2; else -> 0 }
                 prefs().edit().putInt("climBtn", v).apply()
                 if (::climateView.isInitialized) { climateView.btnMode = v; climateView.invalidate() }
+                if (::l5Climate.isInitialized) { l5Climate.btnMode = v; l5Climate.invalidate() }
             }
             box.add(rg, 6)
         }
@@ -2921,7 +2922,7 @@ class MainActivity : Activity() {
         p.flipPower = prefs().getBoolean("flipPower", false)
         if (s.avgTempC != lastTempC) { lastTempC = s.avgTempC; showTemp(s.avgTempC, useFahrenheit) }
         if (::climateView.isInitialized && climateView.visibility == View.VISIBLE) { climateView.fahrenheit = useFahrenheit; climateView.snap = if (simOn) simSnap else s }
-        if (::l5Climate.isInitialized && curLayout5()) { l5Climate.fahrenheit = useFahrenheit; l5Climate.snap = if (simOn) simSnap else s; l5Climate.invalidate() }
+        if (::l5Climate.isInitialized && curLayout5()) { l5Climate.btnMode = prefs().getInt("climBtn", 0); l5Climate.fahrenheit = useFahrenheit; l5Climate.snap = if (simOn) simSnap else s; l5Climate.invalidate() }
         // the dashboard covers the status text, heat-pump lines and statistics below: skip building them while it is on screen
         // (they are refreshed within half a second of leaving the dashboard)
         if (dashShown && ::dashRoot.isInitialized && dashRoot.isShown) return
@@ -5553,6 +5554,7 @@ class MainActivity : Activity() {
             onMode = { m -> climateView.onMode?.invoke(m) }
             onSeats = { climateView.snap = if (simOn) simSnap else canSnap; climateView.fahrenheit = useFahrenheit; climateView.showSeatsOnly() }      // the same heated seat pop-up as the Climate screen
             rhd = prefs().getBoolean("rhd", false)
+            btnMode = prefs().getInt("climBtn", 0)
         }
         f.addView(roadView, FrameLayout.LayoutParams(-1, -1))
         val blue = Color.parseColor("#1E90FF")

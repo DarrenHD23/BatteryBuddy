@@ -315,6 +315,7 @@ class L5Climate(ctx: Context) : View(ctx) {
     }
 
     var rhd = false
+    var btnMode = 0      // the Minimal screen's Settings choice: 0 icon + text, 1 icon only (larger), 2 text only
     var onMode: (Int) -> Unit = {}
     var onSeats: () -> Unit = {}
     private var downX = -1f; private var downY = -1f; private var isDown = false
@@ -375,9 +376,10 @@ class L5Climate(ctx: Context) : View(ctx) {
         val r = if (pressed) RectF(r0.left, r0.top + 3f * d, r0.right, r0.bottom + 3f * d) else RectF(r0)
         p.style = Paint.Style.FILL; p.shader = null
         if (!pressed) {
-            p.color = Color.parseColor("#0E1116"); c.drawRoundRect(RectF(r.left, r.top + 3f * d, r.right, r.bottom + 3f * d), rad, rad, p)
+            p.color = Color.parseColor("#0A0C10"); c.drawRoundRect(RectF(r.left, r.top + 3f * d, r.right, r.bottom + 3f * d), rad, rad, p)
             p.color = Color.argb(90, 0, 0, 0); c.drawRoundRect(RectF(r.left - d, r.top + 5f * d, r.right + d, r.bottom + 7f * d), rad, rad, p)
-            p.shader = LinearGradient(0f, r.top, 0f, r.bottom, intArrayOf(Color.parseColor("#4A525F"), Color.parseColor("#2D333C"), Color.parseColor("#262B33")), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
+            p.color = Color.parseColor("#454D59"); c.drawRoundRect(r, rad, rad, p)      // solid gunmetal first, the gradient over it
+            p.shader = LinearGradient(0f, r.top, 0f, r.bottom, intArrayOf(Color.parseColor("#6B7482"), Color.parseColor("#47505C"), Color.parseColor("#363D47")), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
             c.drawRoundRect(r, rad, rad, p); p.shader = null
             p.style = Paint.Style.STROKE; p.strokeWidth = d; p.color = Color.argb(55, 255, 255, 255)
             c.save(); c.clipRect(r.left, r.top, r.right, r.top + 3f * d); c.drawRoundRect(RectF(r.left + d / 2, r.top + d / 2, r.right - d / 2, r.bottom - d / 2), rad, rad, p); c.restore()
@@ -393,6 +395,8 @@ class L5Climate(ctx: Context) : View(ctx) {
     }
     private fun labelled(c: Canvas, r0: RectF, def: String, label: String, on: Boolean, tint: Int, act: () -> Unit) {
         val r = key(c, r0, 12f * d, on)
+        if (btnMode == 1) { icon(c, def, r.centerX(), r.centerY(), minOf(r.height() * 0.62f, r.width() * 0.5f, 46f * d), if (on) tint else cOff, on); hits.add(Hit(RectF(r0)) { if (enabled()) act() else blocked() }); return }
+        if (btnMode == 2) { text(c, label.uppercase(), r.centerX(), r.centerY() + minOf(r.height() * 0.3f, 20f * d) * 0.35f, minOf(r.height() * 0.3f, 20f * d), if (on) tint else cOff, Paint.Align.CENTER, true, r.width() - 10f * d); hits.add(Hit(RectF(r0)) { if (enabled()) act() else blocked() }); return }
         val ls = minOf(r.height() * 0.22f, 17f * d)
         val isz = minOf(r.height() * 0.42f, 30f * d)
         val total = isz + 5f * d + ls
@@ -423,6 +427,10 @@ class L5Climate(ctx: Context) : View(ctx) {
         hits.clear()
         val w = width.toFloat(); val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
+        // the plate's own dark recess: the keys stand on it
+        p.style = Paint.Style.FILL; p.shader = null; p.color = Color.parseColor("#14171C"); c.drawRoundRect(RectF(0f, 0f, w, h), 14f * d, 14f * d, p)
+        p.shader = LinearGradient(0f, 0f, 0f, 12f * d, Color.argb(200, 0, 0, 0), Color.TRANSPARENT, Shader.TileMode.CLAMP)
+        c.save(); c.clipRect(0f, 0f, w, 12f * d); c.drawRoundRect(RectF(0f, 0f, w, h), 14f * d, 14f * d, p); c.restore(); p.shader = null
         val pad = 10f * d; val g = 8f * d
         val iw = w - 2 * pad; val ih = h - 2 * pad
         val rowA = (ih - 2 * g) * 0.38f; val rowB = (ih - 2 * g) * 0.26f; val rowC = (ih - 2 * g) - rowA - rowB
