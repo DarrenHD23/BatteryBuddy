@@ -377,7 +377,7 @@ class L5Climate(ctx: Context) : View(ctx) {
         val free = h - pad - (segTop + segH + 14f * d) - (2 * bh + 10f * d)
         val top = segTop + segH + 14f * d + free / 2f
         val labels = arrayOf("AUTO", "A/C", "RECIRC", "FRONT DEFROST", "REAR DEFROST", "HEATED WHEEL")
-        val lit = booleanArrayOf(snap.climAuto, snap.climAc, !snap.climOuterAir && snap.climSeen, snap.climMaxDefrost, snap.rearDefrost == true, snap.wheelHeat == true)
+        val lit = booleanArrayOf(snap.climAuto, snap.climAc, !snap.climOuterAir && snap.climSeen, snap.climMaxDefrost, snap.rearDefrost == true, WheelPending.on(snap.wheelHeat))
         val acts = arrayOf<() -> Unit>({ onButton(4) }, { onButton(0) }, { onButton(2) }, { onButton(1) }, { onRear(snap.rearDefrost != true) }, { onWheel() })
         for (i in 0 until 6) {
             val col = i % 3; val row = i / 3

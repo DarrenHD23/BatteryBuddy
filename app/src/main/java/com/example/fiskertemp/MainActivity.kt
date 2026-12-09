@@ -856,7 +856,14 @@ class MainActivity : Activity() {
             }
             onWheel = {
                 if (simOn) simApply { it.copy(wheelHeat = it.wheelHeat != true) }
-                else { val msg = pulse?.sendWheelHeat() ?: "CAN reader is not running"; if (!msg.contains(" on IBUS")) toast(msg) }      // only a failure is worth a message
+                else {
+                    val cur = canSnap.wheelHeat
+                    if (cur != null) WheelPending.ask(!WheelPending.on(cur))      // the icon follows the press at once (red when it is going on)
+                    pulse?.onWheelFail = { this@MainActivity.runOnUiThread { WheelPending.clear(); Toast.makeText(this@MainActivity, "Please try again, the car did not respond to your button press", Toast.LENGTH_SHORT).show() } }
+                    val msg = pulse?.sendWheelHeat() ?: "CAN reader is not running"
+                    if (!msg.contains(" on IBUS")) { WheelPending.clear(); toast(msg) }      // only a failure is worth a message
+                }
+                climateView.invalidate(); if (::l5Climate.isInitialized) l5Climate.invalidate()
             }
             onSeat = { who, lvl ->
                 if (simOn) simApply { when (who) { 0 -> it.copy(seatDrv = lvl); 1 -> it.copy(seatPass = lvl); 2 -> it.copy(seatRL = lvl); else -> it.copy(seatRR = lvl) } }
@@ -2193,7 +2200,7 @@ class MainActivity : Activity() {
 
     // ------------------------------------------------------- Layout 2 presets (up to 6)
     /** Settings that belong to the car, the install or the user's data rather than to how the screen looks: a preset leaves them alone. */
-    private val presetSkip = setOf("firstRunDone", "currentPreset", "startupPreset", "presets", "presetsL2", "presetsL1", "devToken", "betaOn", "betaUnlocked", "extUpdate", "updDeferred", "source", "legacyCan", "canSafe", "testNoCan", "testNoReader", "testOldIds", "testCruise", "testChgB1", "testChgB2", "testTx610", "climateTx", "radioFavs", "reopenSettings", "reopenDash", "adasRestore", "adasOn", "spdAdjMph", "spdAdjKmh", "packKwh", "disclaimerOk", "disclaimerAt", "disclaimerVer", "carName", "carPaint", "carWheel", "solarDay", "solarDayMin", "solarDayMax", "lastDriveMode", "simSlider", "simSolarSlider", "presetAutoSave", "climLast", "lastElapsed", "lastElapsedWall", "lastV12", "lastV12At", "minV12", "supplyScanVer", "panicLoggedBoot", "exitLogged", "guardianVer", "logSendOk", "installId")
+    private val presetSkip = setOf("firstRunDone", "vizOn", "vizStyle", "vizPal", "currentPreset", "startupPreset", "presets", "presetsL2", "presetsL1", "devToken", "betaOn", "betaUnlocked", "extUpdate", "updDeferred", "source", "legacyCan", "canSafe", "testNoCan", "testNoReader", "testOldIds", "testCruise", "testChgB1", "testChgB2", "testTx610", "climateTx", "radioFavs", "reopenSettings", "reopenDash", "adasRestore", "adasOn", "spdAdjMph", "spdAdjKmh", "packKwh", "disclaimerOk", "disclaimerAt", "disclaimerVer", "carName", "carPaint", "carWheel", "solarDay", "solarDayMin", "solarDayMax", "lastDriveMode", "simSlider", "simSolarSlider", "presetAutoSave", "climLast", "lastElapsed", "lastElapsedWall", "lastV12", "lastV12At", "minV12", "supplyScanVer", "panicLoggedBoot", "exitLogged", "guardianVer", "logSendOk", "installId")
 
     private fun curLayout() = prefs().getInt("layout", 1).let { if (it == 2) 2 else if (it == 3 || it == 5) 3 else 1 }
     /** Layout 5 (the gunmetal plates) is Layout 3 underneath, with its own saved card positions and the chrome view behind the cards. */
@@ -4955,18 +4962,18 @@ class MainActivity : Activity() {
      */
     private var l5ArrangeKey = 0L
     private var l5ArrangeAt = 0L
-    private fun l5Arrange() {
+    private fun l5Arrange(force: Boolean = false) {
         if (layoutRecreating || !::l5Chrome.isInitialized || !::l5Climate.isInitialized || !::dashRoot.isInitialized || dashRoot.width <= 0 || dashRoot.height <= 0 || !curLayout5()) return
         // the sections only move when the screen changes: unchanged, the full pass runs at most about once a second (to put back anything the other layouts' code reset)
         val key = dashRoot.width * 100003L + dashRoot.height
         val nowMs = android.os.SystemClock.uptimeMillis()
-        if (key == l5ArrangeKey && nowMs - l5ArrangeAt < 1000L) return
+        if (!force && key == l5ArrangeKey && nowMs - l5ArrangeAt < 1000L) return
         l5ArrangeKey = key; l5ArrangeAt = nowMs
         dashTop.visibility = View.GONE; dashClock.visibility = View.GONE; dashReady.visibility = View.INVISIBLE      // the status bar draws these itself
         dashStrip.l5 = true; dashRow.l5 = true; tripPanel.l5 = true
         if (dashRow.visibility != View.GONE) dashRow.visibility = View.GONE      // its readouts are in the one scrolling row
         if (dashStrip.visibility != View.GONE) dashStrip.visibility = View.GONE      // the trip cells' row slides through these statistics instead
-        if (dashSpeedGauge.fill != 0.86f) dashSpeedGauge.fill = 0.86f
+        if (dashSpeedGauge.fill != 0.92f) dashSpeedGauge.fill = 0.92f
         if (::poolBar.isInitialized && poolBar.visibility == View.VISIBLE) togglePool()
         if (::climateView.isInitialized && climateView.visibility == View.VISIBLE && !climateView.maximized) { climateView.allowHide = true; climateView.visibility = View.GONE; climateView.allowHide = false }
         val W = dashRoot.width; val H = dashRoot.height
@@ -4996,7 +5003,7 @@ class MainActivity : Activity() {
             if (rl.topMargin != rowTop || rl.bottomMargin != bm || rl.leftMargin != side || rl.rightMargin != side) { rl.setMargins(side, rowTop, side, bm); dashGaugeRow.layoutParams = rl }
             val rhd = prefs().getBoolean("rhd", false)
             val gi = if (rhd) 2 else 0; val zi = if (rhd) 0 else 2
-            fun set(v: View, w: Float, l: Int, r: Int) { val lp = v.layoutParams as LinearLayout.LayoutParams; if (lp.weight != w || lp.leftMargin != l || lp.rightMargin != r || lp.topMargin != 0 || lp.bottomMargin != 0) { lp.weight = w; lp.width = 0; lp.setMargins(l, 0, r, 0); v.layoutParams = lp } }
+            fun set(v: View, w: Float, l: Int, r: Int) { val lp = v.layoutParams as LinearLayout.LayoutParams; if (lp.weight != w || lp.height != s || lp.leftMargin != l || lp.rightMargin != r || lp.topMargin != 0 || lp.bottomMargin != 0) { lp.weight = w; lp.width = 0; lp.height = s; lp.setMargins(l, 0, r, 0); v.layoutParams = lp } }
             set(dashGaugeRow.getChildAt(gi), 1f, 0, 0); set(dashGaugeRow.getChildAt(1), 1f, if (rhd) 0 else wc, if (rhd) wc else 0); set(dashGaugeRow.getChildAt(zi), 0f, 0, 0)
             (tripSpacer.layoutParams as LinearLayout.LayoutParams).let { if (it.height != 0) { it.height = 0; it.weight = 0f; tripSpacer.layoutParams = it } }
         }
@@ -5011,9 +5018,13 @@ class MainActivity : Activity() {
                 val lightH = (colH * 0.34f).toInt(); val lightW = minOf((lightH * 0.47f).toInt(), iw.toInt())
                 val distH = dp(20)
                 val signS = minOf(iw * 0.9f, colH * 0.25f)
-                val cruiseH = colH - lightH - distH - signS - 3 * g4
-                val cz = minOf(cruiseH / 1.55f, iw * 0.7f).coerceAtLeast(dp(18).toFloat()).toInt()
-                val lightTop = colTop; val distTop = lightTop + lightH; val signTop = distTop + distH + g4; val cruiseTop = signTop + signS + g4
+                val lightTop = colTop; val distTop = lightTop + lightH; val signTop = distTop + distH + g4
+                val nominal = if (dashSign.width > 0) dashSign.width.toFloat() else dp(64).toFloat()
+                val sc = (signS / nominal).coerceIn(0.2f, 1.6f)
+                val slotBottom = signTop + (if (dashSlot.height > 0) dashSlot.height * sc else signS * 1.3f)      // the source label under the sign is part of the slot
+                val cruiseAvail = (box.bottom - dp(6) - (slotBottom + g4)).coerceAtLeast(dp(30).toFloat())
+                val cz = minOf(cruiseAvail / 1.55f, iw * 0.7f).coerceAtLeast(dp(18).toFloat()).toInt()
+                val cruiseTop = slotBottom + g4 + (cruiseAvail - cz * 1.55f).coerceAtLeast(0f) * 0.6f      // lower in the column, a little
                 (dashLight.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
                     if (lp.width != lightW || lp.height != lightH || lp.gravity != (Gravity.TOP or Gravity.START) || lp.leftMargin != 0 || lp.topMargin != 0) { lp.width = lightW; lp.height = lightH; lp.gravity = Gravity.TOP or Gravity.START; lp.setMargins(0, 0, 0, 0); dashLight.layoutParams = lp }
                     dashLight.scaleX = 1f; dashLight.scaleY = 1f
@@ -5024,8 +5035,6 @@ class MainActivity : Activity() {
                     dashLightDist.translationX = cx - iw / 2f; dashLightDist.translationY = distTop
                 }
                 if (dashSlot.width > 0) {
-                    val nominal = if (dashSign.width > 0) dashSign.width.toFloat() else dp(64).toFloat()
-                    val sc = (signS / nominal).coerceIn(0.2f, 1.6f)
                     dashSlot.pivotX = dashSlot.width / 2f; dashSlot.pivotY = 0f
                     dashSlot.scaleX = sc; dashSlot.scaleY = sc
                     dashSlot.translationX = cx - dashSlot.width / 2f; dashSlot.translationY = signTop
@@ -5077,7 +5086,7 @@ class MainActivity : Activity() {
                 tripPanel.translationY = gy.toFloat() + dp(3)
             }
         }
-        l5Arrange()
+        l5Arrange(true)
         if (curLayout5()) return      // Layout 5 places the sign, the light and the cruise symbol itself, in the middle column
         val g = dashSpeedGauge
         if (g.width <= 0 || carView.width <= 0 || dashSlot.width <= 0) return
@@ -8485,12 +8494,12 @@ class MainActivity : Activity() {
         val ro = IntArray(2); dashRoot.getLocationInWindow(ro)
         val gw = b.width(); val gh = b.height()
         val l5 = curLayout5()      // Layout 5: a little smaller and further into the corners, so they sit inside the window either side of the gauge
-        val sz = gw * (if (l5) 38f else 46f) / 640f
-        for ((v, fx) in listOf(dashBatPct to (if (l5) 108f else 140f) / 640f, dashRange to (if (l5) 532f else 500f) / 640f)) {
+        val sz = gw * (if (l5) 48f else 46f) / 640f
+        for ((v, fx) in listOf(dashBatPct to (if (l5) 104f else 140f) / 640f, dashRange to (if (l5) 536f else 500f) / 640f)) {
             v.sz = sz
             val w = (gw * 0.27f).toInt().coerceAtLeast(dp(60)); val h = (sz * 1.75f).toInt().coerceAtLeast(dp(30))
             val lp = v.layoutParams as FrameLayout.LayoutParams
-            val lm = (b.left + gw * fx - w / 2f - ro[0]).toInt(); val tm = (b.top + gh * 546f / 640f - sz * 0.95f - ro[1]).toInt()
+            val lm = (b.left + gw * fx - w / 2f - ro[0]).toInt(); val tm = (if (l5) b.top + gh * 0.985f - h - ro[1] else b.top + gh * 546f / 640f - sz * 0.95f - ro[1]).toInt()
             if (lp.width != w || lp.height != h || lp.leftMargin != lm || lp.topMargin != tm) { lp.width = w; lp.height = h; lp.leftMargin = lm; lp.topMargin = tm; v.layoutParams = lp }
         }
     }
@@ -12889,7 +12898,7 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         if (paintOpen) paintPopup()
     }
 
-    private fun CanSnapshot.climWheelOn() = wheelHeat == true
+    private fun CanSnapshot.climWheelOn() = WheelPending.on(wheelHeat)
 
     /** The header bar of the smaller and Minimal climate screens: close, outside / cabin readings, power and title, maximize / restore. */
     private fun drawSmallHeader(w: Float, pad: Float, hdrH: Float, m: Float, s: CanSnapshot) {

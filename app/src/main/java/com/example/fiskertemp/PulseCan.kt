@@ -483,6 +483,9 @@ class PulseCan(
      * requests cleared ("not change") and only ICC_SWH_Req = 1 set, sent a few times on the bus where 0x528 was seen.
      * The request only has an "on" value, so it probably acts like the button press: watch 0x386 for the result.
      */
+    /** Called (from a background thread) when the car never confirmed the heated wheel after the resends. */
+    var onWheelFail: (() -> Unit)? = null
+
     fun sendWheelHeat(): String {
         val msg = sendOn528()
         if (!msg.contains(" on IBUS")) return msg
@@ -497,7 +500,7 @@ class PulseCan(
                     Thread.sleep(1500)
                     val now = snap.wheelHeat ?: return@Thread
                     if (now == want) { if (attempt > 1) onStatus("Heated wheel: confirmed by the car after ${attempt - 1} resend(s)"); return@Thread }
-                    if (attempt == 3) { onStatus("Heated wheel: the car did not confirm - tap again"); return@Thread }
+                    if (attempt == 3) { onStatus("Heated wheel: the car did not confirm - tap again"); onWheelFail?.invoke(); return@Thread }
                     onStatus("Heated wheel: not confirmed yet, sending again")
                     sendOn528()
                 }
@@ -1313,5 +1316,22 @@ object TripKeep {
         } catch (e: Throwable) {}
         try { ctx.getSharedPreferences("tripkeep", Context.MODE_PRIVATE).edit().clear().apply() } catch (e: Throwable) {}
         return if (d != null && System.currentTimeMillis() - d.savedAt < WINDOW) d else null
+    }
+}
+
+
+/** The heated wheel button shows what was asked for (red) straight away, while the car's own status (0x386) is awaited; it falls back to the car's status after a few seconds or on a failure. */
+object WheelPending {
+    @Volatile var want: Boolean? = null
+    @Volatile var at = 0L
+    fun ask(w: Boolean) { want = w; at = android.os.SystemClock.uptimeMillis() }
+    fun clear() { want = null }
+    fun on(actual: Boolean?): Boolean {
+        val w = want
+        if (w != null) {
+            if (android.os.SystemClock.uptimeMillis() - at < 7000L && actual != w) return w
+            want = null
+        }
+        return actual == true
     }
 }
