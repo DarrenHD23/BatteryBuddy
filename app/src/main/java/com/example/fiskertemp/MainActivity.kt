@@ -4957,30 +4957,29 @@ class MainActivity : Activity() {
         dashTop.visibility = View.GONE; dashClock.visibility = View.GONE; dashReady.visibility = View.INVISIBLE      // the status bar draws these itself
         dashStrip.l5 = true; dashRow.l5 = true; tripPanel.l5 = true
         if (dashRow.visibility != View.GONE) dashRow.visibility = View.GONE      // its readouts are in the one scrolling row
-        dashStrip.l5Titles = (dashRow.shownTitles() + dashStrip.shownTitles()).distinct()
-        if (dashStrip.visibility != View.VISIBLE) dashStrip.visibility = View.VISIBLE
+        if (dashStrip.visibility != View.GONE) dashStrip.visibility = View.GONE      // the trip cells' row slides through these statistics instead
+        if (dashSpeedGauge.fill != 0.86f) dashSpeedGauge.fill = 0.86f
         if (::poolBar.isInitialized && poolBar.visibility == View.VISIBLE) togglePool()
         if (::climateView.isInitialized && climateView.visibility == View.VISIBLE && !climateView.maximized) { climateView.allowHide = true; climateView.visibility = View.GONE; climateView.allowHide = false }
         val W = dashRoot.width; val H = dashRoot.height
         val side = dp(14); val rowW = W - 2 * side
-        val rowTop = dp(62); val sg = dp(18)
-        val tripH = dp(64); val stripH = dp(56); val mediaH = dp(112); val climMin = dp(150); val climMax = dp(215)
+        val rowTop = dp(62); val sg = dp(22)
+        val tripH = dp(72); val mediaH = dp(124); val climMin = dp(150); val climMax = dp(340)
         val bottomLimit = H - dp(80)      // the recessed strip with the buttons starts 66 dp from the bottom
         val avail = bottomLimit - rowTop
         var s = ((rowW * 0.81f) / 2f).toInt()      // the side of each square: the middle column takes 19% of the width
-        fun need(sq: Int, m: Boolean, c: Boolean) = sq + sg + tripH + sg + stripH + (if (m) sg + mediaH else 0) + (if (c) sg + climMin else 0)
+        fun need(sq: Int, m: Boolean, c: Boolean) = sq + sg + tripH + (if (m) sg + mediaH else 0) + (if (c) sg + climMin else 0)
         var showMedia = true; var showClim = true
         if (need(s, true, true) > avail) showClim = false
         if (need(s, true, false) > avail) showMedia = false
-        if (need(s, false, false) > avail) s = (avail - (sg + tripH + sg + stripH)).coerceIn(dp(110), s)
+        if (need(s, false, false) > avail) s = (avail - (sg + tripH)).coerceIn(dp(110), s)
         val wc = rowW - 2 * s      // the middle column
         val climH = if (showClim) (avail - need(s, showMedia, false) - sg).coerceIn(climMin, climMax) else 0
         val used = need(s, showMedia, false) + (if (showClim) sg + climH else 0)
-        val gaps = 2 + (if (showMedia) 1 else 0) + (if (showClim) 1 else 0)
+        val gaps = 1 + (if (showMedia) 1 else 0) + (if (showClim) 1 else 0)
         val g2 = sg + ((avail - used).coerceAtLeast(0) / gaps).coerceAtMost(dp(10))      // spare room goes into the gaps, a little
         val tripTop = rowTop + s + g2
-        val stripTop = tripTop + tripH + g2
-        val mediaTop = stripTop + stripH + g2
+        val mediaTop = tripTop + tripH + g2
         val climTop = mediaTop + mediaH + g2
         // the gauge and the road: equal squares, the same height
         run {
@@ -5035,13 +5034,6 @@ class MainActivity : Activity() {
             val lp = tripPanel.layoutParams as FrameLayout.LayoutParams
             if (lp.width != rowW || lp.height != tripH) { lp.width = rowW; lp.height = tripH; tripPanel.layoutParams = lp }
             if (!cardHasCustom(tripPanel)) { tripPanel.translationX = side.toFloat(); tripPanel.translationY = tripTop.toFloat() }
-        }
-        // the one scrolling row of statistics, right under the trip cells
-        run {
-            val lp = dashStrip.layoutParams as FrameLayout.LayoutParams
-            if (lp.height != stripH || lp.width != -1 || lp.gravity != (Gravity.TOP or Gravity.START) || lp.topMargin != stripTop || lp.leftMargin != side || lp.rightMargin != side || lp.bottomMargin != 0) {
-                lp.height = stripH; lp.width = -1; lp.gravity = Gravity.TOP or Gravity.START; lp.setMargins(side, stripTop, side, 0); dashStrip.layoutParams = lp
-            }
         }
         // media
         if (::mediaCard.isInitialized && !cardHasCustom(mediaCard)) {
@@ -8108,6 +8100,16 @@ class MainActivity : Activity() {
         val everything = canStats(s)
         dashStrip.setItems(everything)
         dashRow.setItems(everything)
+        if (curLayout5()) {
+            // one row that slides up and down every five seconds: the trip, then the other statistics five at a time
+            val by = everything.associate { it.first to it.second }
+            val names = listOf("Efficiency", "Distance", "Avg speed", "Energy", "Time", "Regen")
+            val trip = tripCells(s, true).take(6).mapIndexed { i, c -> c.copy(label = names.getOrElse(i) { c.label }) }
+            val more = (dashRow.shownTitles() + dashStrip.shownTitles()).distinct().filter { it != "Regen" }.mapNotNull { t ->
+                by[t]?.let { v -> val sp = v.indexOf(' '); TripCell(0, if (t == "HV Cap") "HV Cap Rem" else t, if (sp > 0) v.substring(0, sp) else v, if (sp > 0) v.substring(sp + 1) else "") }
+            }
+            tripPanel.l5Pages = listOf(trip) + more.chunked(5)
+        }
         tripPanel.bevel = curLayout() == 3
         if (::mediaCard.isInitialized) { mediaCard.l3 = curLayout() == 3; mediaCard.xSel = true; mediaCard.cardSelected = (cardSel === mediaCard) }
         if (::mediaPopup.isInitialized) mediaPopup.cardSelected = (cardSel === mediaPopup)
@@ -8476,7 +8478,7 @@ class MainActivity : Activity() {
         val gw = b.width(); val gh = b.height()
         val l5 = curLayout5()      // Layout 5: a little smaller and further into the corners, so they sit inside the window either side of the gauge
         val sz = gw * (if (l5) 38f else 46f) / 640f
-        for ((v, fx) in listOf(dashBatPct to (if (l5) 118f else 140f) / 640f, dashRange to (if (l5) 522f else 500f) / 640f)) {
+        for ((v, fx) in listOf(dashBatPct to (if (l5) 108f else 140f) / 640f, dashRange to (if (l5) 532f else 500f) / 640f)) {
             v.sz = sz
             val w = (gw * 0.27f).toInt().coerceAtLeast(dp(60)); val h = (sz * 1.75f).toInt().coerceAtLeast(dp(30))
             val lp = v.layoutParams as FrameLayout.LayoutParams
@@ -9395,10 +9397,13 @@ class ArcGaugeView(ctx: Context, var mirrored: Boolean, private val zeroFrac: Fl
         for (i in 1 until st.size) if (k <= st[i]) return cMix(co[i - 1], co[i], (k - st[i - 1]) / (st[i] - st[i - 1]))
         return co[co.size - 1]
     }
+    /** Layout 5: draw the dial a little smaller, up at the top, so the battery and the range have the bottom corners to themselves. */
+    var fill = 1f
+        set(v) { if (field != v) { field = v; invalidate() } }
     private fun drawCombo(c: Canvas, w: Float, h: Float) {
-        val s = minOf(w, h)
+        val s = minOf(w, h) * fill
         c.save()
-        c.translate((w - s) / 2f, (h - s) / 2f)
+        c.translate((w - s) / 2f, if (fill < 1f) minOf(w, h) * 0.03f else (h - s) / 2f)
         c.scale(s / 640f, s / 640f)
         val mphU = unit.contains("mph", true)
         val kmin = if (swap) 0f else -60f; val kmax = if (swap) (if (mphU) 120f else 200f) else 160f; val a0 = -135f; val span = 270f      // zero is exactly horizontal (9 o'clock): 45 degrees of dial for the 60 kW of regen, 225 degrees for 0 to 160 kW
@@ -10925,6 +10930,25 @@ class TripPanelView(ctx: Context) : View(ctx) {
     var bevel = false                                 // Layout 3: a bevelled, raised edge like the media card
         set(v) { if (field != v) { field = v; invalidate() } }
     private var cells: List<TripCell> = emptyList()
+    /** Layout 5: pages of cells (the trip, then the other statistics); the row slides up to the next page every five seconds, or on a tap. */
+    var l5Pages: List<List<TripCell>> = emptyList()
+        set(v) { if (v != field) { field = v; if (l5Page >= v.size) l5Page = 0; invalidate() } }
+    private var l5Page = 0
+    private var l5Prev = -1
+    private var l5Start = 0L
+    private val l5Flip: Runnable = object : Runnable {
+        override fun run() { if (l5 && isShown && l5Pages.size > 1) l5Advance(); postDelayed(this, 5000L) }
+    }
+    private fun l5Advance() {
+        l5Prev = l5Page; l5Page = (l5Page + 1) % l5Pages.size; l5Start = android.os.SystemClock.uptimeMillis(); postInvalidateOnAnimation()
+    }
+    override fun onAttachedToWindow() { super.onAttachedToWindow(); removeCallbacks(l5Flip); postDelayed(l5Flip, 5000L) }
+    override fun onDetachedFromWindow() { removeCallbacks(l5Flip); super.onDetachedFromWindow() }
+    private fun l5DrawPage(c: Canvas, page: List<TripCell>) {
+        if (page.isEmpty() || width <= 0) return
+        val d = resources.displayMetrics.density; val gap = 6f * d; val n = page.size; val cw = (width - gap * (n - 1)) / n
+        for ((i, cl) in page.withIndex()) L5Draw.cell(c, RectF(i * (cw + gap), 0f, i * (cw + gap) + cw, height - 2f * d), cl.label, cl.value, cl.unit, d, if (cl.label.lowercase().startsWith("regen")) Color.parseColor("#3FD29A") else Color.parseColor("#F1F4F7"))
+    }
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val glassMask = Paint().apply { xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN) }
@@ -10936,6 +10960,10 @@ class TripPanelView(ctx: Context) : View(ctx) {
     private val taps = android.view.GestureDetector(ctx, object : android.view.GestureDetector.SimpleOnGestureListener() {
         override fun onDown(e: android.view.MotionEvent) = true
         override fun onDoubleTap(e: android.view.MotionEvent): Boolean { onReset?.invoke(); return true }
+        override fun onSingleTapConfirmed(e: android.view.MotionEvent): Boolean {
+            if (l5 && l5Pages.size > 1) { l5Advance(); removeCallbacks(l5Flip); postDelayed(l5Flip, 5000L) }
+            return true
+        }
     })
 
     fun setCells(list: List<TripCell>) { if (list != cells) { cells = list; invalidate() } }
@@ -11035,6 +11063,19 @@ class TripPanelView(ctx: Context) : View(ctx) {
     }
 
     override fun onDraw(c: Canvas) {
+        if (l5 && l5Pages.isNotEmpty()) {
+            val h = height.toFloat()
+            val raw = if (l5Prev >= 0) ((android.os.SystemClock.uptimeMillis() - l5Start) / 450f).coerceIn(0f, 1f) else 1f
+            val t = raw * raw * (3f - 2f * raw)
+            c.save(); c.clipRect(0f, 0f, width.toFloat(), h)
+            if (raw < 1f && l5Prev in l5Pages.indices) {
+                c.save(); c.translate(0f, -h * t); l5DrawPage(c, l5Pages[l5Prev]); c.restore()
+                c.save(); c.translate(0f, h * (1f - t)); l5DrawPage(c, l5Pages[l5Page.coerceIn(0, l5Pages.size - 1)]); c.restore()
+                postInvalidateOnAnimation()
+            } else l5DrawPage(c, l5Pages[l5Page.coerceIn(0, l5Pages.size - 1)])
+            c.restore()
+            return
+        }
         if (l5) {
             if (cells.isEmpty() || width <= 0) return
             val d = resources.displayMetrics.density; val gap = 6f * d; val n = cells.size; val cw = (width - gap * (n - 1)) / n
