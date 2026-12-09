@@ -2821,6 +2821,7 @@ class MainActivity : Activity() {
      */
     private fun chooseLayout(id: Int, backToSettings: Boolean = false) {
         if (prefs().getInt("layout", 1) == id) return
+        EventLog.add("layout: switching from ${prefs().getInt("layout", 1)} to $id")
         prefs().edit().putInt("layout", id).putBoolean("reopenSettings", backToSettings).apply()
         layoutRecreating = true
         recreate()
@@ -4952,8 +4953,15 @@ class MainActivity : Activity() {
      * the trip cells, one scrolling row of the other statistics, the media card and the climate plate. Not movable: the gauge, the road and what belongs to them.
      * When the screen is short the climate plate goes first, then the media card, then the squares shrink.
      */
+    private var l5ArrangeKey = 0L
+    private var l5ArrangeAt = 0L
     private fun l5Arrange() {
-        if (!curLayout5() || !::l5Chrome.isInitialized || !::l5Climate.isInitialized || !::dashRoot.isInitialized || dashRoot.width <= 0 || dashRoot.height <= 0) return
+        if (layoutRecreating || !::l5Chrome.isInitialized || !::l5Climate.isInitialized || !::dashRoot.isInitialized || dashRoot.width <= 0 || dashRoot.height <= 0 || !curLayout5()) return
+        // the sections only move when the screen changes: unchanged, the full pass runs at most about once a second (to put back anything the other layouts' code reset)
+        val key = dashRoot.width * 100003L + dashRoot.height
+        val nowMs = android.os.SystemClock.uptimeMillis()
+        if (key == l5ArrangeKey && nowMs - l5ArrangeAt < 1000L) return
+        l5ArrangeKey = key; l5ArrangeAt = nowMs
         dashTop.visibility = View.GONE; dashClock.visibility = View.GONE; dashReady.visibility = View.INVISIBLE      // the status bar draws these itself
         dashStrip.l5 = true; dashRow.l5 = true; tripPanel.l5 = true
         if (dashRow.visibility != View.GONE) dashRow.visibility = View.GONE      // its readouts are in the one scrolling row

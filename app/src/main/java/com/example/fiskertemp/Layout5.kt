@@ -32,6 +32,7 @@ class Layout5Chrome(ctx: Context) : View(ctx) {
     private val d = ctx.resources.displayMetrics.density
     private fun dp(x: Float) = x * d
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val condTf = arrayOf(Typeface.create("sans-serif-condensed", Typeface.NORMAL), Typeface.create("sans-serif-condensed", Typeface.BOLD), Typeface.create("sans-serif-condensed", Typeface.ITALIC), Typeface.create("sans-serif-condensed", Typeface.BOLD_ITALIC))
     private val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD_ITALIC); letterSpacing = 0.05f }
     private val rects = ArrayList<RectF>()
     private var sig = 0L
@@ -175,7 +176,7 @@ class Layout5Chrome(ctx: Context) : View(ctx) {
         c.save(); c.clipRect(l, t, r, t + dp(7f)); c.drawRoundRect(RectF(l, t, r, b), dp(9f), dp(9f), fp); c.restore(); fp.shader = null
     }
     private fun txt(c: Canvas, s: String, x: Float, y: Float, sizeDp: Float, color: Int, bold: Boolean = true, italic: Boolean = false, align: Paint.Align = Paint.Align.LEFT, spacing: Float = 0.04f) {
-        tp.typeface = Typeface.create("sans-serif-condensed", if (bold && italic) Typeface.BOLD_ITALIC else if (bold) Typeface.BOLD else if (italic) Typeface.ITALIC else Typeface.NORMAL)
+        tp.typeface = condTf[(if (bold) 1 else 0) + (if (italic) 2 else 0)]
         tp.textSize = dp(sizeDp); tp.color = color; tp.textAlign = align; tp.letterSpacing = spacing; c.drawText(s, x, y, tp)
     }
 
@@ -220,33 +221,44 @@ class Layout5Chrome(ctx: Context) : View(ctx) {
 /** Shared drawing for Layout 5's recessed readout cells (trip and statistics): a dark inset box, a small grey caption, a big white value and a small unit. */
 object L5Draw {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    // made once: creating typefaces and shaders for every cell on every redraw is wasteful
+    private val tfMedium: Typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    private val tfCond: Typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+    val condBold: Typeface get() = tfCond
+    val condNormal: Typeface = Typeface.create("sans-serif-condensed", Typeface.NORMAL)
+    private val cInk = Color.parseColor("#A9B3BE")
+    private val cFill = Color.parseColor("#2B3239")
+    private var shade: LinearGradient? = null
+    private var shadeH = 0f
     fun cell(c: Canvas, r: RectF, label: String, value: String, unit: String, d: Float, valueColor: Int = Color.parseColor("#F1F4F7")) {
         val rad = 10f * d
-        p.style = Paint.Style.FILL; p.shader = null; p.color = Color.parseColor("#2B3239"); c.drawRoundRect(r, rad, rad, p)
-        p.shader = LinearGradient(0f, r.top, 0f, r.top + 8f * d, Color.argb(190, 0, 0, 0), Color.TRANSPARENT, Shader.TileMode.CLAMP)
-        c.save(); c.clipRect(r.left, r.top, r.right, r.top + 8f * d); c.drawRoundRect(r, rad, rad, p); c.restore(); p.shader = null
+        p.style = Paint.Style.FILL; p.shader = null; p.color = cFill; c.drawRoundRect(r, rad, rad, p)
+        if (shade == null || shadeH != 8f * d) { shadeH = 8f * d; shade = LinearGradient(0f, 0f, 0f, shadeH, Color.argb(190, 0, 0, 0), Color.TRANSPARENT, Shader.TileMode.CLAMP) }
+        p.shader = shade
+        c.save(); c.clipRect(r.left, r.top, r.right, r.top + 8f * d); c.translate(0f, r.top)
+        c.drawRoundRect(RectF(r.left, 0f, r.right, r.height()), rad, rad, p); c.restore(); p.shader = null
         p.style = Paint.Style.STROKE; p.strokeWidth = d; p.color = Color.argb(40, 255, 255, 255)
         c.drawLine(r.left + rad, r.bottom + d, r.right - rad, r.bottom + d, p)
         p.style = Paint.Style.FILL
         val pad = 9f * d; val maxW = r.width() - 2 * pad
         // caption, shrunk to fit
-        p.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL); p.textAlign = Paint.Align.LEFT; p.letterSpacing = 0.06f
+        p.typeface = tfMedium; p.textAlign = Paint.Align.LEFT; p.letterSpacing = 0.06f
         var cs = minOf(10.5f * d, r.height() * 0.2f); p.textSize = cs
         val cap = label.uppercase(); val cw = p.measureText(cap); if (cw > maxW) { cs *= maxW / cw; p.textSize = cs }
-        p.color = Color.parseColor("#A9B3BE"); c.drawText(cap, r.left + pad, r.top + pad * 0.4f + cs, p)
+        p.color = cInk; c.drawText(cap, r.left + pad, r.top + pad * 0.4f + cs, p)
         // value then unit on the baseline
         p.letterSpacing = 0f
         var vs = minOf(r.height() * 0.46f, 30f * d)
-        p.typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD); p.textSize = vs
+        p.typeface = tfCond; p.textSize = vs
         var vw = p.measureText(value)
         val us = vs * 0.42f
-        p.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL); p.textSize = us
+        p.typeface = tfMedium; p.textSize = us
         val uw = if (unit.isEmpty()) 0f else p.measureText(unit) + 4f * d
         if (vw + uw > maxW) { val k = maxW / (vw + uw); vs *= k; vw *= k }
         val base = r.bottom - pad * 0.8f
-        p.typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD); p.textSize = vs; p.color = valueColor
+        p.typeface = tfCond; p.textSize = vs; p.color = valueColor
         c.drawText(value, r.left + pad, base, p)
-        if (unit.isNotEmpty()) { p.typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL); p.textSize = us * (if (vw + uw > maxW) maxW / (vw + uw) else 1f); p.color = Color.parseColor("#A9B3BE"); c.drawText(unit, r.left + pad + vw + 4f * d, base, p) }
+        if (unit.isNotEmpty()) { p.typeface = tfMedium; p.textSize = us * (if (vw + uw > maxW) maxW / (vw + uw) else 1f); p.color = Color.parseColor("#A9B3BE"); c.drawText(unit, r.left + pad + vw + 4f * d, base, p) }
     }
 }
 
@@ -296,7 +308,7 @@ class L5Climate(ctx: Context) : View(ctx) {
         if (glyph > 0) c.drawLine(cx, cy - g, cx, cy + g, p)
     }
     private fun text(c: Canvas, s: String, x: Float, y: Float, size: Float, color: Int, align: Paint.Align, bold: Boolean = true, maxW: Float = 0f) {
-        p.style = Paint.Style.FILL; p.typeface = Typeface.create("sans-serif-condensed", if (bold) Typeface.BOLD else Typeface.NORMAL)
+        p.style = Paint.Style.FILL; p.typeface = if (bold) L5Draw.condBold else L5Draw.condNormal
         p.textAlign = align; p.color = color; p.letterSpacing = 0.04f; p.textSize = size
         if (maxW > 0f) { val w = p.measureText(s); if (w > maxW) p.textSize = size * maxW / w }
         c.drawText(s, x, y, p)
