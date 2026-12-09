@@ -393,16 +393,25 @@ class L5Climate(ctx: Context) : View(ctx) {
         }
         return r
     }
-    private fun labelled(c: Canvas, r0: RectF, def: String, label: String, on: Boolean, tint: Int, act: () -> Unit) {
+    /** The Minimal screen's own icons (the bitmaps it draws), set by the activity; the vector drawings above are only the fallback. */
+    var glyph: ((Canvas, String, RectF, Float, Float, Float, Int, Boolean) -> Unit)? = null
+    private val vec = mapOf("wheel" to I_WHEEL, "face" to I_FACE, "facefeet" to I_FACEFEET, "feet" to I_FEET, "feetscreen" to I_FEETSCREEN, "seats" to I_SEAT, "ac" to I_AC,
+        "defrost" to I_DEFROST, "rear" to I_REAR, "recirc" to I_RECIRC, "sync" to I_SYNC, "auto" to I_AUTO)
+    private fun drawGlyph(c: Canvas, name: String, r: RectF, cx: Float, cy: Float, bw: Float, bh: Float, color: Int, glow: Boolean, tag: Boolean) {
+        val g = glyph
+        if (g != null) g(c, name, r, cy, bw, bh, color, tag) else icon(c, vec[name] ?: I_AUTO, cx, cy, minOf(bw, bh), color, glow)
+    }
+    private fun labelled(c: Canvas, r0: RectF, name: String, label: String, on: Boolean, tint: Int, tag: Boolean = true, act: () -> Unit) {
         val r = key(c, r0, 12f * d, on)
-        if (btnMode == 1) { icon(c, def, r.centerX(), r.centerY(), minOf(r.height() * 0.62f, r.width() * 0.5f, 46f * d), if (on) tint else cOff, on); hits.add(Hit(RectF(r0)) { if (enabled()) act() else blocked() }); return }
+        val col = if (on) tint else cOff
+        val gs = if (name == "recirc") 1.28f else if (name == "sync") 1.15f else 1f
+        if (btnMode == 1) { drawGlyph(c, name, r, r.centerX(), r.centerY(), minOf(r.width() * 0.62f * gs, r.width() * 0.86f), r.height() * 0.58f, col, on, tag); hits.add(Hit(RectF(r0)) { if (enabled()) act() else blocked() }); return }
         if (btnMode == 2) { text(c, label.uppercase(), r.centerX(), r.centerY() + minOf(r.height() * 0.3f, 20f * d) * 0.35f, minOf(r.height() * 0.3f, 20f * d), if (on) tint else cOff, Paint.Align.CENTER, true, r.width() - 10f * d); hits.add(Hit(RectF(r0)) { if (enabled()) act() else blocked() }); return }
         val ls = minOf(r.height() * 0.22f, 17f * d)
-        val isz = minOf(r.height() * 0.42f, 30f * d)
-        val total = isz + 5f * d + ls
-        val top = r.centerY() - total / 2f
-        icon(c, def, r.centerX(), top + isz / 2f, isz, if (on) tint else cOff, on)
-        text(c, label.uppercase(), r.centerX(), top + isz + 5f * d + ls * 0.85f, ls, if (on) cOn else cOff, Paint.Align.CENTER, true, r.width() - 10f * d)
+        val iconBox = r.height() - ls - 14f * d
+        val cyI = r.top + 5f * d + iconBox / 2f
+        drawGlyph(c, name, r, r.centerX(), cyI, minOf(r.width() * 0.56f * gs, r.width() * 0.84f), iconBox * 0.9f, col, on, tag)
+        text(c, label.uppercase(), r.centerX(), r.bottom - 8f * d, ls, if (on) cOn else cOff, Paint.Align.CENTER, true, r.width() - 10f * d)
         hits.add(Hit(RectF(r0)) { if (enabled()) act() else blocked() })
     }
     private fun glyphKey(c: Canvas, r0: RectF, def: String, act: () -> Unit) {
@@ -460,19 +469,19 @@ class L5Climate(ctx: Context) : View(ctx) {
         val wf = (iw - 5 * g)
         val sw = minOf(wf / 7f, 160f * d); val mw = (iw - 2 * sw - 5 * g) / 4f
         val md = if (snap.climSeen) snap.climDrvMode else -1
-        labelled(c, RectF(pad, y2, pad + sw, y2 + rowB), I_WHEEL, "Heated wheel", WheelPending.on(snap.wheelHeat), cRed) { onWheel() }
-        val modeDef = arrayOf(I_FACE, I_FACEFEET, I_FEET, I_FEETSCREEN)
+        labelled(c, RectF(pad, y2, pad + sw, y2 + rowB), "wheel", "Heated wheel", WheelPending.on(snap.wheelHeat), cRed) { onWheel() }
+        val modeDef = arrayOf("face", "facefeet", "feet", "feetscreen")
         val modeName = arrayOf("Face", "Face + Feet", "Feet", "Feet + Screen")
         for (i in 0 until 4) {
             val x = pad + sw + g + i * (mw + g)
-            labelled(c, RectF(x, y2, x + mw, y2 + rowB), modeDef[i], modeName[i], md == i + 1, Color.parseColor("#F5A623")) { onMode(i + 1) }
+            labelled(c, RectF(x, y2, x + mw, y2 + rowB), modeDef[i], modeName[i], md == i + 1, Color.parseColor("#F5A623"), false) { onMode(i + 1) }
         }
-        labelled(c, RectF(w - pad - sw, y2, w - pad, y2 + rowB), I_SCREEN, "Screen", md == 5, Color.parseColor("#F5A623")) { onMode(5) }
+        labelled(c, RectF(w - pad - sw, y2, w - pad, y2 + rowB), "defrost", "Screen", md == 5, Color.parseColor("#F5A623"), false) { onMode(5) }
         // row 3: seats, A/C, defrost, rear defrost, recirc, sync, auto
         val cw = (iw - 6 * g) / 7f
         val amber = Color.parseColor("#F5A623")
         val seatsOn = lvl(0) > 0 || lvl(1) > 0 || (snap.seatRL ?: 0) > 0 || (snap.seatRR ?: 0) > 0
-        val defs = arrayOf(I_SEAT, I_AC, I_DEFROST, I_REAR, I_RECIRC, I_SYNC, I_AUTO)
+        val defs = arrayOf("seats", "ac", "defrost", "rear", "recirc", "sync", "auto")
         val names = arrayOf("Seats", "A/C", "Defrost", "Rear defrost", "Recirc", "Sync", "Auto")
         val on = booleanArrayOf(seatsOn, snap.climAc, snap.climMaxDefrost, snap.rearDefrost == true, !snap.climOuterAir && snap.climSeen, snap.climSync, snap.climAuto)
         val tint = intArrayOf(cRed, cBlue, amber, amber, amber, amber, amber)

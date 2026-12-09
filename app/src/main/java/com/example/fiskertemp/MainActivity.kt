@@ -2634,7 +2634,7 @@ class MainActivity : Activity() {
         val now = android.os.SystemClock.uptimeMillis()
         if (!prefs().getBoolean("presetAutoSave", false)) return
         // not while the app is starting up or a preset is being put in place: those writes are not changes by the user
-        if (now - autoSaveStart < 12000 || now < autoSaveHoldUntil) { scheduleAutoSave(4000); return }
+        if (now < autoSaveHoldUntil) { scheduleAutoSave(4000); return }      // (only while a preset is being put in place)
         val cur = prefs().getString("currentPreset", null) ?: return
         val list = readPresets()
         val i = list.indexOfFirst { it.first.equals(cur, true) }
@@ -5555,6 +5555,7 @@ class MainActivity : Activity() {
             onSeats = { climateView.snap = if (simOn) simSnap else canSnap; climateView.fahrenheit = useFahrenheit; climateView.showSeatsOnly() }      // the same heated seat pop-up as the Climate screen
             rhd = prefs().getBoolean("rhd", false)
             btnMode = prefs().getInt("climBtn", 0)
+            glyph = { c, g, r, cy, bw, bh, col, tag -> climateView.l5Glyph(c, g, r, cy, bw, bh, col, tag) }      // the Minimal screen's own icons
         }
         f.addView(roadView, FrameLayout.LayoutParams(-1, -1))
         val blue = Color.parseColor("#1E90FF")
@@ -13037,6 +13038,13 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
     }
 
     /** The word MAX under the Defrost windshield (the icon itself keeps its place, in line with the others). */
+    /** Layout 5's climate keys draw the Minimal screen's icons through this: the glyph in the box (bw x bh) centred on (r.centerX, cy), plus the MAX / SYNC wording where the Minimal screen has it. */
+    fun l5Glyph(c: Canvas, glyph: String, r: RectF, cy: Float, bw: Float, bh: Float, col: Int, tag: Boolean) {
+        canvas = c; d = baseD
+        val (fw, fh) = dfBox(glyph, bw, bh)
+        mgDraw(glyph, r.centerX(), cy, fw, fh, col, 0, false)
+        if (tag) maxTag(r, glyph, cy, fw, fh, col, minOf(bw, bh))
+    }
     private fun maxTag(r: RectF, glyph: String, cy: Float, bw: Float, bh: Float, fg: Int, autoSide: Float = 0f) {
         if (glyph == "sync") {                                  // the Sync icon is just the ring, the word goes in the middle: the same bold condensed lettering and size as AUTO in the next button
             val sb = mgBmp(glyph) ?: return
