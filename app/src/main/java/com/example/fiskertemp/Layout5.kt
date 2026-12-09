@@ -62,6 +62,19 @@ class Layout5Chrome(ctx: Context) : View(ctx) {
         c.drawRoundRect(r, rad, rad, p); p.shader = null
     }
 
+    /** A card's window: cut into the metal. A dark inset with a shadow along the top and left edges and a light bevel along the bottom and right. */
+    private fun window(c: Canvas, r: RectF, rad: Float) {
+        p.style = Paint.Style.FILL; p.shader = null
+        p.color = Color.argb(150, 255, 255, 255); c.drawRoundRect(RectF(r.left, r.top + dp(1.5f), r.right, r.bottom + dp(1.5f)), rad, rad, p)      // the lit lower lip
+        p.shader = LinearGradient(0f, r.top, 0f, r.bottom, Color.parseColor("#171A1E"), Color.parseColor("#20252A"), Shader.TileMode.CLAMP)
+        c.drawRoundRect(r, rad, rad, p); p.shader = null
+        c.save(); c.clipPath(Path().apply { addRoundRect(r, rad, rad, Path.Direction.CW) })
+        p.shader = LinearGradient(0f, r.top, 0f, r.top + dp(14f), Color.argb(200, 0, 0, 0), Color.TRANSPARENT, Shader.TileMode.CLAMP); c.drawRect(r.left, r.top, r.right, r.top + dp(14f), p)
+        p.shader = LinearGradient(r.left, 0f, r.left + dp(10f), 0f, Color.argb(150, 0, 0, 0), Color.TRANSPARENT, Shader.TileMode.CLAMP); c.drawRect(r.left, r.top, r.left + dp(10f), r.bottom, p)
+        p.shader = null; c.restore()
+        p.style = Paint.Style.STROKE; p.strokeWidth = dp(1.2f); p.color = Color.argb(210, 0, 0, 0); c.drawRoundRect(r, rad, rad, p)
+    }
+
     private fun raised(c: Canvas, r: RectF, rad: Float) {
         p.style = Paint.Style.FILL; p.color = Color.argb(110, 0, 0, 0)
         c.drawRoundRect(RectF(r.left, r.top + dp(3f), r.right, r.bottom + dp(4f)), rad, rad, p)
@@ -86,8 +99,8 @@ class Layout5Chrome(ctx: Context) : View(ctx) {
     private fun label(c: Canvas, r: RectF, title: String, tag: String?, h: Float) {
         val top = r.top; val bot = r.top + h
         c.save()
-        val clip = Path().apply { addRoundRect(RectF(r.left, top, r.right, bot + dp(6f)), floatArrayOf(dp(16f), dp(16f), dp(16f), dp(16f), 0f, 0f, 0f, 0f), Path.Direction.CW) }
-        c.clipPath(clip)
+        p.style = Paint.Style.FILL; p.color = Color.argb(120, 0, 0, 0); c.drawRoundRect(RectF(r.left, top + dp(2f), r.right, bot + dp(3f)), dp(8f), dp(8f), p)
+        c.clipPath(Path().apply { addRoundRect(RectF(r.left, top, r.right, bot), dp(8f), dp(8f), Path.Direction.CW) })
         p.style = Paint.Style.FILL
         p.shader = LinearGradient(r.left, 0f, r.right, 0f, Color.parseColor("#56606C"), Color.parseColor("#2F363E"), Shader.TileMode.CLAMP)
         c.drawRect(r.left, top, r.right, bot, p); p.shader = null
@@ -112,9 +125,9 @@ class Layout5Chrome(ctx: Context) : View(ctx) {
         if (w <= 0f) return
         // the brushed gunmetal ground
         p.style = Paint.Style.FILL
-        p.shader = LinearGradient(0f, 0f, 0f, h, Color.parseColor("#2D3339"), Color.parseColor("#22272C"), Shader.TileMode.CLAMP)
+        p.shader = LinearGradient(0f, 0f, 0f, h, Color.parseColor("#454D56"), Color.parseColor("#353C43"), Shader.TileMode.CLAMP)
         c.drawRect(0f, 0f, w, h, p); p.shader = null
-        p.color = Color.argb(10, 255, 255, 255); p.strokeWidth = 1f
+        p.color = Color.argb(14, 255, 255, 255); p.strokeWidth = 1f
         var x = 0f; while (x < w) { c.drawLine(x, 0f, x, h, p); x += dp(3f) }
         if (showBar) { recessed(c, RectF(dp(6f), dp(3f), w - dp(6f), dp(3f + barH)), dp(14f)); status()?.let { drawStatus(c, w, it) } }
         if (showStrip) recessed(c, RectF(dp(6f), h - dp(stripH.toFloat()), w - dp(6f), h - dp(6f)), dp(20f))
@@ -133,12 +146,11 @@ class Layout5Chrome(ctx: Context) : View(ctx) {
             var room = true
             for ((j, o) in rects.withIndex()) {
                 if (j == i) continue
-                if (o.bottom > r.top - lh - dp(2f) && o.bottom <= r.top + dp(1f) && o.right > r.left && o.left < r.right) room = false
-                if (barVisibleOverlap(r.top - lh)) room = false
+                if (o.bottom > r.top - lh - dp(7f) && o.bottom <= r.top + dp(1f) && o.right > r.left && o.left < r.right) room = false
+                if (barVisibleOverlap(r.top - lh - dp(5f))) room = false
             }
-            val full = RectF(r); if (room) full.top = r.top - lh
-            raised(c, full, dp(16f))
-            if (room) label(c, full, pl.title, pl.tag, lh)
+            window(c, r, dp(14f))
+            if (room) label(c, RectF(r.left, r.top - lh - dp(5f), r.right, r.top - dp(5f)).let { RectF(it.left, it.top, it.right, it.bottom) }, pl.title, pl.tag, lh)
         }
     }
 
@@ -196,7 +208,7 @@ object L5Draw {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     fun cell(c: Canvas, r: RectF, label: String, value: String, unit: String, d: Float, valueColor: Int = Color.parseColor("#F1F4F7")) {
         val rad = 10f * d
-        p.style = Paint.Style.FILL; p.shader = null; p.color = Color.parseColor("#1B1F24"); c.drawRoundRect(r, rad, rad, p)
+        p.style = Paint.Style.FILL; p.shader = null; p.color = Color.parseColor("#2B3239"); c.drawRoundRect(r, rad, rad, p)
         p.shader = LinearGradient(0f, r.top, 0f, r.top + 8f * d, Color.argb(190, 0, 0, 0), Color.TRANSPARENT, Shader.TileMode.CLAMP)
         c.save(); c.clipRect(r.left, r.top, r.right, r.top + 8f * d); c.drawRoundRect(r, rad, rad, p); c.restore(); p.shader = null
         p.style = Paint.Style.STROKE; p.strokeWidth = d; p.color = Color.argb(40, 255, 255, 255)
@@ -255,7 +267,7 @@ class L5Climate(ctx: Context) : View(ctx) {
     private fun tempText(t: Double?): String = if (t == null) "--" else if (fahrenheit) String.format("%.0f°", t * 9.0 / 5.0 + 32.0) else String.format("%.1f°", t)
 
     private fun recess(c: Canvas, r: RectF, rad: Float) {
-        p.style = Paint.Style.FILL; p.shader = null; p.color = Color.parseColor("#1B1F24"); c.drawRoundRect(r, rad, rad, p)
+        p.style = Paint.Style.FILL; p.shader = null; p.color = Color.parseColor("#2B3239"); c.drawRoundRect(r, rad, rad, p)
         p.shader = LinearGradient(0f, r.top, 0f, r.top + 9f * d, Color.argb(190, 0, 0, 0), Color.TRANSPARENT, Shader.TileMode.CLAMP)
         c.save(); c.clipRect(r.left, r.top, r.right, r.top + 9f * d); c.drawRoundRect(r, rad, rad, p); c.restore(); p.shader = null
     }
