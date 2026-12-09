@@ -112,7 +112,7 @@ class Layout5Chrome(ctx: Context) : View(ctx) {
         p.color = Color.argb(10, 255, 255, 255); p.strokeWidth = 1f
         var x = 0f; while (x < w) { c.drawLine(x, 0f, x, h, p); x += dp(3f) }
         if (showBar) recessed(c, RectF(dp(6f), dp(3f), w - dp(6f), dp(3f + barH)), dp(14f))
-        if (showStrip) recessed(c, RectF(dp(6f), h - dp(stripH), w - dp(6f), h - dp(6f)), dp(20f))
+        if (showStrip) recessed(c, RectF(dp(6f), h - dp(stripH.toFloat()), w - dp(6f), h - dp(6f)), dp(20f))
         getLocationInWindow(loc); val ox = loc[0]; val oy = loc[1]
         val list = plates().filter { it.v.isShown && it.v.width > 0 && it.v.height > 0 }
         rects.clear()
