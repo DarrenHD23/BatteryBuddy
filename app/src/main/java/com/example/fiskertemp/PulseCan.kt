@@ -191,12 +191,12 @@ class PulseCan(
 
     // the trip counters survive the screen being rebuilt for a layout change (kept in memory for a minute)
     init {
-        TripKeep.take()?.let { k ->
+        TripKeep.take(context)?.let { k ->
             regenWh = k.regenWh; tripKm = k.tripKm; tripWh = k.tripWh; tripMoveSecs = k.moveSecs; tripStartMs = k.startMs
             snap = snap.copy(regenKwh = regenWh / 1000.0, tripKm = tripKm, tripKwh = tripWh / 1000.0, tripMoveSecs = tripMoveSecs, tripStartMs = tripStartMs)
         }
     }
-    fun saveTrip() { TripKeep.put(TripKeep.Data(regenWh, tripKm, tripWh, tripMoveSecs, tripStartMs, System.currentTimeMillis())) }
+    fun saveTrip() { TripKeep.put(context, TripKeep.Data(regenWh, tripKm, tripWh, tripMoveSecs, tripStartMs, System.currentTimeMillis())) }
 
     /** Start the trip again from zero: regen, distance, energy and time. */
     fun resetDrive() {
@@ -1288,10 +1288,30 @@ object CanDiag {
     }
 }
 
-/** Holds the trip counters for a moment while the activity is rebuilt (a layout change), so efficiency does not start again. */
+/**
+ * Holds the trip counters for a moment while the screen is rebuilt (a layout change, or the screen size being switched), so the trip and efficiency do not start
+ * again. Kept in memory, and also in a small preferences file in case the whole app is restarted by the system; used only if saved within the last two minutes.
+ */
 object TripKeep {
     class Data(val regenWh: Double, val tripKm: Double, val tripWh: Double, val moveSecs: Double, val startMs: Long, val savedAt: Long)
     @Volatile private var kept: Data? = null
-    fun put(d: Data) { kept = d }
-    fun take(): Data? { val d = kept; kept = null; return if (d != null && System.currentTimeMillis() - d.savedAt < 60_000L) d else null }
+    private const val WINDOW = 120_000L
+    fun put(ctx: Context, d: Data) {
+        kept = d
+        try {
+            ctx.getSharedPreferences("tripkeep", Context.MODE_PRIVATE).edit()
+                .putString("regenWh", d.regenWh.toString()).putString("tripKm", d.tripKm.toString()).putString("tripWh", d.tripWh.toString())
+                .putString("moveSecs", d.moveSecs.toString()).putLong("startMs", d.startMs).putLong("savedAt", d.savedAt).commit()
+        } catch (e: Throwable) {}
+    }
+    fun take(ctx: Context): Data? {
+        var d = kept; kept = null
+        if (d == null) try {
+            val sp = ctx.getSharedPreferences("tripkeep", Context.MODE_PRIVATE)
+            if (sp.contains("savedAt")) d = Data(sp.getString("regenWh", "0")!!.toDouble(), sp.getString("tripKm", "0")!!.toDouble(), sp.getString("tripWh", "0")!!.toDouble(),
+                sp.getString("moveSecs", "0")!!.toDouble(), sp.getLong("startMs", 0L), sp.getLong("savedAt", 0L))
+        } catch (e: Throwable) {}
+        try { ctx.getSharedPreferences("tripkeep", Context.MODE_PRIVATE).edit().clear().apply() } catch (e: Throwable) {}
+        return if (d != null && System.currentTimeMillis() - d.savedAt < WINDOW) d else null
+    }
 }

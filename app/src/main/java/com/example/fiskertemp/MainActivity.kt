@@ -7677,6 +7677,7 @@ class MainActivity : Activity() {
     private fun toggleScreenSize() {
         val target = if (screenH == 1784) 1920 else 1784
         EventLog.add("screen size -> 1080x$target")
+        pulse?.saveTrip()      // the screen is rebuilt by the size change: the trip carries on
         Thread {
             val bad = rootCheck()
             if (bad != null) { ui.post { toast(bad) }; return@Thread }
@@ -8935,7 +8936,7 @@ class MainActivity : Activity() {
         }
     }
 
-    override fun onDestroy() { EventLog.add("app stopped"); heartbeat?.interrupt(); stallWatch?.interrupt(); try { gpsListener?.let { (getSystemService(LOCATION_SERVICE) as android.location.LocationManager).removeUpdates(it) } } catch (e: Exception) { }; InApp.useExternal(); if (layoutRecreating) pulse?.saveTrip(); mediaWatcher?.stop(); try { btReceiver?.let { unregisterReceiver(it) } } catch (e: Exception) { }; pulse?.stop(); ui.removeCallbacksAndMessages(null); close(); super.onDestroy() }
+    override fun onDestroy() { EventLog.add("app stopped"); heartbeat?.interrupt(); stallWatch?.interrupt(); try { gpsListener?.let { (getSystemService(LOCATION_SERVICE) as android.location.LocationManager).removeUpdates(it) } } catch (e: Exception) { }; InApp.useExternal(); pulse?.saveTrip(); mediaWatcher?.stop(); try { btReceiver?.let { unregisterReceiver(it) } } catch (e: Exception) { }; pulse?.stop(); ui.removeCallbacksAndMessages(null); close(); super.onDestroy() }
 
     /** Send an AT or OBD command; read until the ELM '>' prompt (3 s timeout). */
     @Synchronized
