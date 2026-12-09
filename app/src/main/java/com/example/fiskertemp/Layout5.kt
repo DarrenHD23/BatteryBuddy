@@ -25,6 +25,9 @@ class Layout5Chrome(ctx: Context) : View(ctx) {
     var stripH = 66        // dp, the recessed strip along the bottom
     var showBar = true
     var showStrip = true
+    var showLabels = false      // the raised striped label strips over the windows (off: the windows sit directly in the metal)
+    /** Extra windows that are not a view (boxes in window pixels), e.g. the one between the gauge and the road. */
+    var extras: () -> List<RectF> = { emptyList() }
 
     private val d = ctx.resources.displayMetrics.density
     private fun dp(x: Float) = x * d
@@ -63,6 +66,7 @@ class Layout5Chrome(ctx: Context) : View(ctx) {
             h = h * 31 + (loc[0] - ox); h = h * 31 + (loc[1] - oy)
             h = h * 31 + (v.width * v.scaleX).toInt(); h = h * 31 + (v.height * v.scaleY).toInt()
         }
+        for (r in extras()) { h = h * 31 + r.left.toInt(); h = h * 31 + r.top.toInt(); h = h * 31 + r.width().toInt(); h = h * 31 + r.height().toInt() }
         return h * 31 + width * 7 + height + (if (showBar) 1 else 0) + (if (showStrip) 2 else 0)
     }
 
@@ -159,8 +163,9 @@ class Layout5Chrome(ctx: Context) : View(ctx) {
                 if (barVisibleOverlap(r.top - lh - dp(5f))) room = false
             }
             window(c, r, dp(14f))
-            if (room) label(c, RectF(r.left, r.top - lh - dp(5f), r.right, r.top - dp(5f)).let { RectF(it.left, it.top, it.right, it.bottom) }, pl.title, pl.tag, lh)
+            if (room && showLabels) label(c, RectF(r.left, r.top - lh - dp(5f), r.right, r.top - dp(5f)).let { RectF(it.left, it.top, it.right, it.bottom) }, pl.title, pl.tag, lh)
         }
+        for (e in extras()) { val r = RectF(e.left - ox, e.top - oy, e.right - ox, e.bottom - oy); r.inset(-pad, -pad); window(c, r, dp(14f)) }
     }
 
     private val fp = Paint(Paint.ANTI_ALIAS_FLAG)

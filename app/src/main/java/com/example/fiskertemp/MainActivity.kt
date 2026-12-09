@@ -3481,6 +3481,12 @@ class MainActivity : Activity() {
         if (::dashBatPct.isInitialized && dashBatPct.visibility == View.VISIBLE) { l.add("batPct" to dashBatPct); l.add("rangeStat" to dashRange) }
         if (::dashTurnL.isInitialized) { l.add("turnL" to dashTurnL); l.add("turnR" to dashTurnR) }
         adasBar?.let { l.add("adasbtn" to it) }
+        if (curLayout5()) {      // Layout 5: the gauge, the road and everything that belongs to them are fixed (equal squares with the signs between them)
+            val fixed = listOfNotNull<View>(if (::dashMid.isInitialized) dashMid else null, if (::dashSpeedGauge.isInitialized) dashSpeedGauge else null, if (::dashSlot.isInitialized) dashSlot else null,
+                if (::dashLight.isInitialized) dashLight else null, if (::dashCruise.isInitialized) dashCruise else null, if (::dashBatPct.isInitialized) dashBatPct else null,
+                if (::dashRange.isInitialized) dashRange else null, if (::dashHold.isInitialized) dashHold else null, adasBar)
+            l.removeAll { it.second in fixed }
+        }
         return l
     }
     /** Elements the layout code places itself: until they have been moved by hand it leaves them alone; a hand-placed one is put back to the layout's own place when its saved position goes. */
@@ -4635,7 +4641,7 @@ class MainActivity : Activity() {
 
     /** The transparent ADAS View On/Off button at the very top, just left of the road (right of it in right-hand drive); full screen, Layouts 1 and 2. */
     private fun placeAdasBar(root: FrameLayout) {
-        val show = (l1cApplied || l2Applied) && isFullWindow() && carView.width > 0 && dashMid.width > 0
+        val show = !curLayout5() && (l1cApplied || l2Applied) && isFullWindow() && carView.width > 0 && dashMid.width > 0      // (Layout 5 has no ADAS view)
         var b = adasBar as? TextView
         if (b == null) {
             if (!show) return
@@ -4937,57 +4943,120 @@ class MainActivity : Activity() {
     private fun adasClockBottom(): Float =
         if (adasMode && prefs().getBoolean("adasHideGauges", false) && ::adasClockBox.isInitialized && adasClockBox.height > 0) (dp(8) + adasClockBox.height).toFloat() else 0f
 
+    /** The box between the gauge and the road (dashboard coordinates) that holds the traffic light, the speed sign and the cruise symbol; null when not in Layout 5. */
+    private var l5MidBox: RectF? = null
+
     /**
-     * Layout 5 places its own sections from the size of the screen, one under the other with even gaps (each gap holds a window's label strip):
-     * the gauge and the road side by side at equal size, the trip plate, the media card, the climate plate, and the statistics and buttons below.
+     * Layout 5 places its own sections from the size of the screen, one under the other:
+     * the gauge and the road as two equal squares with a narrow column between them (traffic light, speed sign, cruise symbol),
+     * the trip cells, one scrolling row of the other statistics, the media card and the climate plate. Not movable: the gauge, the road and what belongs to them.
+     * When the screen is short the climate plate goes first, then the media card, then the squares shrink.
      */
     private fun l5Arrange() {
         if (!curLayout5() || !::l5Chrome.isInitialized || !::l5Climate.isInitialized || !::dashRoot.isInitialized || dashRoot.width <= 0 || dashRoot.height <= 0) return
         dashTop.visibility = View.GONE; dashClock.visibility = View.GONE; dashReady.visibility = View.INVISIBLE      // the status bar draws these itself
         dashStrip.l5 = true; dashRow.l5 = true; tripPanel.l5 = true
+        if (dashRow.visibility != View.GONE) dashRow.visibility = View.GONE      // its readouts are in the one scrolling row
+        dashStrip.l5Titles = (dashRow.shownTitles() + dashStrip.shownTitles()).distinct()
+        if (dashStrip.visibility != View.VISIBLE) dashStrip.visibility = View.VISIBLE
+        if (::poolBar.isInitialized && poolBar.visibility == View.VISIBLE) togglePool()
         if (::climateView.isInitialized && climateView.visibility == View.VISIBLE && !climateView.maximized) { climateView.allowHide = true; climateView.visibility = View.GONE; climateView.allowHide = false }
-        val low = listOf<View>(dashRow, dashStrip).filter { it.visibility == View.VISIBLE && it.height > 0 }.minOfOrNull { it.top } ?: (dashRoot.height - dp(130))
-        val rowTop = dp(84); val sg = dp(36)
-        val avail = low - dp(10) - rowTop
-        val tripH = dp(64); val mediaH = dp(112)
-        val fixed = tripH + mediaH + 3 * sg
-        val climH = (avail - fixed - dp(250)).coerceIn(dp(150), dp(215))
-        val rowH = (avail - fixed - climH).coerceAtLeast(dp(160))
-        val tripTop = rowTop + rowH + sg
-        val mediaTop = tripTop + tripH + sg
-        val climTop = mediaTop + mediaH + sg
-        val side = dp(14)
-        // the gauge and the road: equal halves, the same height, centred in their windows
+        val W = dashRoot.width; val H = dashRoot.height
+        val side = dp(14); val rowW = W - 2 * side
+        val rowTop = dp(62); val sg = dp(18)
+        val tripH = dp(64); val stripH = dp(56); val mediaH = dp(112); val climMin = dp(150); val climMax = dp(215)
+        val bottomLimit = H - dp(80)      // the recessed strip with the buttons starts 66 dp from the bottom
+        val avail = bottomLimit - rowTop
+        var s = ((rowW * 0.81f) / 2f).toInt()      // the side of each square: the middle column takes 19% of the width
+        fun need(sq: Int, m: Boolean, c: Boolean) = sq + sg + tripH + sg + stripH + (if (m) sg + mediaH else 0) + (if (c) sg + climMin else 0)
+        var showMedia = true; var showClim = true
+        if (need(s, true, true) > avail) showClim = false
+        if (need(s, true, false) > avail) showMedia = false
+        if (need(s, false, false) > avail) s = (avail - (sg + tripH + sg + stripH)).coerceIn(dp(110), s)
+        val wc = rowW - 2 * s      // the middle column
+        val climH = if (showClim) (avail - need(s, showMedia, false) - sg).coerceIn(climMin, climMax) else 0
+        val used = need(s, showMedia, false) + (if (showClim) sg + climH else 0)
+        val gaps = 2 + (if (showMedia) 1 else 0) + (if (showClim) 1 else 0)
+        val g2 = sg + ((avail - used).coerceAtLeast(0) / gaps).coerceAtMost(dp(10))      // spare room goes into the gaps, a little
+        val tripTop = rowTop + s + g2
+        val stripTop = tripTop + tripH + g2
+        val mediaTop = stripTop + stripH + g2
+        val climTop = mediaTop + mediaH + g2
+        // the gauge and the road: equal squares, the same height
         run {
             val rl = dashGaugeRow.layoutParams as FrameLayout.LayoutParams
-            val bm = dashRoot.height - (rowTop + rowH)
+            val bm = H - (rowTop + s)
             if (rl.topMargin != rowTop || rl.bottomMargin != bm || rl.leftMargin != side || rl.rightMargin != side) { rl.setMargins(side, rowTop, side, bm); dashGaugeRow.layoutParams = rl }
             val rhd = prefs().getBoolean("rhd", false)
             val gi = if (rhd) 2 else 0; val zi = if (rhd) 0 else 2
             fun set(v: View, w: Float, l: Int, r: Int) { val lp = v.layoutParams as LinearLayout.LayoutParams; if (lp.weight != w || lp.leftMargin != l || lp.rightMargin != r || lp.topMargin != 0 || lp.bottomMargin != 0) { lp.weight = w; lp.width = 0; lp.setMargins(l, 0, r, 0); v.layoutParams = lp } }
-            set(dashGaugeRow.getChildAt(gi), 1f, 0, dp(6)); set(dashGaugeRow.getChildAt(1), 1f, dp(6), 0); set(dashGaugeRow.getChildAt(zi), 0f, 0, 0)
+            set(dashGaugeRow.getChildAt(gi), 1f, 0, 0); set(dashGaugeRow.getChildAt(1), 1f, if (rhd) 0 else wc, if (rhd) wc else 0); set(dashGaugeRow.getChildAt(zi), 0f, 0, 0)
             (tripSpacer.layoutParams as LinearLayout.LayoutParams).let { if (it.height != 0) { it.height = 0; it.weight = 0f; tripSpacer.layoutParams = it } }
         }
-        // trip, full width
+        // the middle column: the window, and the three symbols stacked in it
+        run {
+            val inset = dp(17)
+            val box = RectF((side + s + inset).toFloat(), rowTop.toFloat(), (side + s + wc - inset).toFloat(), (rowTop + s).toFloat())
+            l5MidBox = if (box.width() > dp(30)) box else null
+            if (box.width() > dp(30)) {
+                val cx = (box.left + box.right) / 2f; val iw = box.width(); val g4 = dp(4).toFloat()
+                val colTop = box.top + dp(8); val colH = box.height() - dp(16)
+                val lightH = (colH * 0.34f).toInt(); val lightW = minOf((lightH * 0.47f).toInt(), iw.toInt())
+                val distH = dp(20)
+                val signS = minOf(iw * 0.9f, colH * 0.25f)
+                val cruiseH = colH - lightH - distH - signS - 3 * g4
+                val cz = minOf(cruiseH / 1.55f, iw * 0.7f).coerceAtLeast(dp(18).toFloat()).toInt()
+                val lightTop = colTop; val distTop = lightTop + lightH; val signTop = distTop + distH + g4; val cruiseTop = signTop + signS + g4
+                (dashLight.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
+                    if (lp.width != lightW || lp.height != lightH || lp.gravity != (Gravity.TOP or Gravity.START) || lp.leftMargin != 0 || lp.topMargin != 0) { lp.width = lightW; lp.height = lightH; lp.gravity = Gravity.TOP or Gravity.START; lp.setMargins(0, 0, 0, 0); dashLight.layoutParams = lp }
+                    dashLight.scaleX = 1f; dashLight.scaleY = 1f
+                    dashLight.translationX = cx - lightW / 2f; dashLight.translationY = lightTop
+                }
+                (dashLightDist.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
+                    if (lp.width != iw.toInt() || lp.gravity != (Gravity.TOP or Gravity.START) || lp.leftMargin != 0 || lp.topMargin != 0) { lp.width = iw.toInt(); lp.gravity = Gravity.TOP or Gravity.START; lp.setMargins(0, 0, 0, 0); dashLightDist.layoutParams = lp }
+                    dashLightDist.translationX = cx - iw / 2f; dashLightDist.translationY = distTop
+                }
+                if (dashSlot.width > 0) {
+                    val nominal = if (dashSign.width > 0) dashSign.width.toFloat() else dp(64).toFloat()
+                    val sc = (signS / nominal).coerceIn(0.2f, 1.6f)
+                    dashSlot.pivotX = dashSlot.width / 2f; dashSlot.pivotY = 0f
+                    dashSlot.scaleX = sc; dashSlot.scaleY = sc
+                    dashSlot.translationX = cx - dashSlot.width / 2f; dashSlot.translationY = signTop
+                }
+                (dashCruise.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
+                    val ch = (cz * 1.55f).toInt()
+                    if (lp.width != cz || lp.height != ch) { lp.width = cz; lp.height = ch; dashCruise.layoutParams = lp }
+                    dashCruise.translationX = cx - cz / 2f; dashCruise.translationY = cruiseTop
+                }
+            }
+        }
+        // trip cells, full width
         if (tripPanel.parent === dashRoot) {
             val lp = tripPanel.layoutParams as FrameLayout.LayoutParams
-            val w = dashRoot.width - 2 * side
-            if (lp.width != w || lp.height != tripH) { lp.width = w; lp.height = tripH; tripPanel.layoutParams = lp }
+            if (lp.width != rowW || lp.height != tripH) { lp.width = rowW; lp.height = tripH; tripPanel.layoutParams = lp }
             if (!cardHasCustom(tripPanel)) { tripPanel.translationX = side.toFloat(); tripPanel.translationY = tripTop.toFloat() }
         }
-        // media: always up in this layout
-        if (::mediaCard.isInitialized && !cardHasCustom(mediaCard)) {
-            val lp = mediaCard.layoutParams as FrameLayout.LayoutParams
-            if (lp.height != mediaH || lp.gravity != (Gravity.TOP or Gravity.START) || lp.topMargin != mediaTop || lp.leftMargin != side || lp.rightMargin != side || lp.bottomMargin != 0) {
-                lp.height = mediaH; lp.width = -1; lp.gravity = Gravity.TOP or Gravity.START; lp.setMargins(side, mediaTop, side, 0); mediaCard.layoutParams = lp
+        // the one scrolling row of statistics, right under the trip cells
+        run {
+            val lp = dashStrip.layoutParams as FrameLayout.LayoutParams
+            if (lp.height != stripH || lp.width != -1 || lp.gravity != (Gravity.TOP or Gravity.START) || lp.topMargin != stripTop || lp.leftMargin != side || lp.rightMargin != side || lp.bottomMargin != 0) {
+                lp.height = stripH; lp.width = -1; lp.gravity = Gravity.TOP or Gravity.START; lp.setMargins(side, stripTop, side, 0); dashStrip.layoutParams = lp
             }
-            if (mediaCard.visibility != View.VISIBLE) { ensureMediaWatcher(); mediaWatcher?.start(); mediaCard.visibility = View.VISIBLE }
+        }
+        // media
+        if (::mediaCard.isInitialized && !cardHasCustom(mediaCard)) {
+            if (showMedia) {
+                val lp = mediaCard.layoutParams as FrameLayout.LayoutParams
+                if (lp.height != mediaH || lp.gravity != (Gravity.TOP or Gravity.START) || lp.topMargin != mediaTop || lp.leftMargin != side || lp.rightMargin != side || lp.bottomMargin != 0) {
+                    lp.height = mediaH; lp.width = -1; lp.gravity = Gravity.TOP or Gravity.START; lp.setMargins(side, mediaTop, side, 0); mediaCard.layoutParams = lp
+                }
+                if (mediaCard.visibility != View.VISIBLE) { ensureMediaWatcher(); mediaWatcher?.start(); mediaCard.visibility = View.VISIBLE }
+            } else if (mediaCard.visibility != View.GONE) mediaCard.visibility = View.GONE
         }
         // climate
-        if (!adasMode) {
+        if (showClim) {
             val lp = l5Climate.layoutParams as FrameLayout.LayoutParams
-            val w = dashRoot.width - 2 * side
-            if (lp.width != w || lp.height != climH || lp.topMargin != climTop || lp.leftMargin != side) { lp.width = w; lp.height = climH; lp.topMargin = climTop; lp.leftMargin = side; l5Climate.layoutParams = lp }
+            if (lp.width != rowW || lp.height != climH || lp.topMargin != climTop || lp.leftMargin != side) { lp.width = rowW; lp.height = climH; lp.topMargin = climTop; lp.leftMargin = side; l5Climate.layoutParams = lp }
             l5Climate.visibility = View.VISIBLE
         } else l5Climate.visibility = View.GONE
     }
@@ -5009,6 +5078,7 @@ class MainActivity : Activity() {
             }
         }
         l5Arrange()
+        if (curLayout5()) return      // Layout 5 places the sign, the light and the cruise symbol itself, in the middle column
         val g = dashSpeedGauge
         if (g.width <= 0 || carView.width <= 0 || dashSlot.width <= 0) return
         val r = IntArray(2); val ga = IntArray(2); val ca = IntArray(2)
@@ -5445,10 +5515,9 @@ class MainActivity : Activity() {
                     String.format("%d:%02d", hh, now.get(java.util.Calendar.MINUTE)), if (h24) "" else if (now.get(java.util.Calendar.AM_PM) == java.util.Calendar.AM) "AM" else "PM",
                     dashHeading.text.toString().takeIf { it.isNotEmpty() })
             }
-            adasBox = {
-                val b = adasBar
-                if (b != null && b.visibility == View.VISIBLE && b.width > 0) { val a = IntArray(2); b.getLocationInWindow(a); val o = IntArray(2); this.getLocationInWindow(o)
-                    RectF((a[0] - o[0]).toFloat(), (a[1] - o[1]).toFloat(), (a[0] - o[0] + b.width).toFloat(), (a[1] - o[1] + b.height).toFloat()) } else null
+            extras = {
+                val m = l5MidBox
+                if (m != null && ::dashRoot.isInitialized && dashRoot.isShown) { val a = IntArray(2); dashRoot.getLocationInWindow(a); listOf(RectF(m.left + a[0], m.top + a[1], m.right + a[0], m.bottom + a[1])) } else emptyList()
             }
             plates = {
                 val l = ArrayList<Layout5Chrome.Plate>()
@@ -5456,7 +5525,6 @@ class MainActivity : Activity() {
                 if (::dashMid.isInitialized && !road3Closed()) l.add(Layout5Chrome.Plate(dashMid, "Road view", null))
                 if (::tripPanel.isInitialized) l.add(Layout5Chrome.Plate(tripPanel, "Trip information", null))
                 if (::dashStrip.isInitialized) l.add(Layout5Chrome.Plate(dashStrip, "Vehicle status", null))
-                if (::dashRow.isInitialized) l.add(Layout5Chrome.Plate(dashRow, "More stats", null))
                 if (::mediaCard.isInitialized) l.add(Layout5Chrome.Plate(mediaCard, "Now playing", null))
                 if (::l5Climate.isInitialized) l.add(Layout5Chrome.Plate(l5Climate, "Climate", null))
                 l
@@ -7246,7 +7314,7 @@ class MainActivity : Activity() {
     }
 
     private fun paintLowerTabs() {
-        val acc = Skins.look.accent
+        val acc = if (curLayout5()) Color.parseColor("#F5A623") else Skins.look.accent
         val pale = (0.299 * Color.red(acc) + 0.587 * Color.green(acc) + 0.114 * Color.blue(acc)) / 255.0 > 0.62
         for (i in 0 until lowerTabs.childCount) {
             // with icons showing, the selected button gets no highlight: just the icon
@@ -7257,6 +7325,10 @@ class MainActivity : Activity() {
     }
 
     private fun chipBg(radiusDp: Int) = GradientDrawable().apply {
+        if (curLayout5()) {      // Layout 5: raised gunmetal buttons
+            orientation = GradientDrawable.Orientation.TOP_BOTTOM; colors = intArrayOf(Color.parseColor("#48515B"), Color.parseColor("#2E353D"))
+            setStroke(dp(1), Color.parseColor("#5C6773")); cornerRadius = dp(radiusDp).toFloat(); return@apply
+        }
         val lk = Skins.look
         if (dashDay) { setColor(Color.parseColor("#98A1AD")); setStroke(dp(1), Color.argb(150, 255, 255, 255)) }   // Day mode: lighter grey buttons
         else { setColor(lk.chip); setStroke(dp(1), lk.chipStroke) }
@@ -7277,7 +7349,10 @@ class MainActivity : Activity() {
         if (::climateBtn.isInitialized) climateBtn.background = chipBg(12)
         if (::mediaBtn.isInitialized) mediaBtn.background = chipBg(12)
         if (::tripBtn.isInitialized) tripBtn.background = chipBg(12)
-        if (::lowerScroll.isInitialized) { lowerScroll.background = chipBg(18); paintLowerTabs() }
+        if (::lowerScroll.isInitialized) {
+            lowerScroll.background = if (curLayout5()) GradientDrawable().apply { setColor(Color.parseColor("#1B1F24")); setStroke(dp(1), Color.parseColor("#0E1013")); cornerRadius = dp(18).toFloat() } else chipBg(18)      // Layout 5: a recessed holder for the app buttons
+            paintLowerTabs()
+        }
         if (::climateView.isInitialized) applyClimateColors()
         if (::poolBar.isInitialized) poolBar.background = GradientDrawable().apply {
             setColor(Color.argb(245, 10, 14, 28)); cornerRadius = dp(22).toFloat()
@@ -8332,6 +8407,7 @@ class MainActivity : Activity() {
      */
     private fun placeCruiseSymbol() {
         if (!::dashRoot.isInitialized || dashRoot.width <= 0) return
+        if (curLayout5()) return      // Layout 5 puts it in the middle column (l5Arrange)
         if (cardHasCustom(dashCruise) || (cardMode >= 2 && cardView === dashCruise)) return      // placed by hand: it stays where it was put
         val r = IntArray(2); dashRoot.getLocationInWindow(r)
         val lp = dashCruise.layoutParams as? FrameLayout.LayoutParams ?: return      // not attached to the dash right now (a rebuild is under way): skip this tick
@@ -8398,8 +8474,9 @@ class MainActivity : Activity() {
         val b = RectF(); cardScreenBox(dashSpeedGauge, b)
         val ro = IntArray(2); dashRoot.getLocationInWindow(ro)
         val gw = b.width(); val gh = b.height()
-        val sz = gw * 46f / 640f
-        for ((v, fx) in listOf(dashBatPct to 140f / 640f, dashRange to 500f / 640f)) {
+        val l5 = curLayout5()      // Layout 5: a little smaller and further into the corners, so they sit inside the window either side of the gauge
+        val sz = gw * (if (l5) 38f else 46f) / 640f
+        for ((v, fx) in listOf(dashBatPct to (if (l5) 118f else 140f) / 640f, dashRange to (if (l5) 522f else 500f) / 640f)) {
             v.sz = sz
             val w = (gw * 0.27f).toInt().coerceAtLeast(dp(60)); val h = (sz * 1.75f).toInt().coerceAtLeast(dp(30))
             val lp = v.layoutParams as FrameLayout.LayoutParams
@@ -10228,6 +10305,13 @@ class StatusStripView(ctx: Context) : View(ctx) {
     var l5 = false        // Layout 5: each readout is a recessed cell
         set(v) { if (field != v) { field = v; invalidate() } }
     var maxCount = 7
+    /** Layout 5: the readouts to show (all of them, in one row that scrolls sideways); null = the usual list. */
+    var l5Titles: List<String>? = null
+    private var l5Off = 0f
+    private val l5Scroller = android.widget.OverScroller(ctx)
+    private var l5Vel: android.view.VelocityTracker? = null
+    private var l5Drag = false
+    private var l5LastX = 0f
     var showPlus = false
     var onChange: ((List<String>) -> Unit)? = null
     var onDoubleTap: ((String) -> Unit)? = null
@@ -10289,6 +10373,58 @@ class StatusStripView(ctx: Context) : View(ctx) {
 
     fun allTitles(): List<String> = items.map { it.first }
     fun shownTitles(): List<String> = shown().map { it.first }
+
+    private fun l5Items(): List<Pair<String, String>> {
+        val by = items.associateBy { it.first }
+        return (l5Titles ?: order).distinct().mapNotNull { by[it] }
+    }
+    /** cell width, gap, the farthest the row can scroll */
+    private fun l5Metrics(n: Int): FloatArray {
+        val d = resources.displayMetrics.density; val gap = 6f * d; val w = width.toFloat()
+        val cw = if (n <= 4) (w - gap * (maxOf(n, 1) - 1)) / maxOf(n, 1) else (w - 4f * gap) / 4.3f      // four whole cells and a bit of the next: it shows there is more
+        val content = n * cw + (n - 1) * gap
+        return floatArrayOf(cw, gap, maxOf(0f, content - w))
+    }
+    override fun computeScroll() {
+        if (l5 && l5Scroller.computeScrollOffset()) { l5Off = l5Scroller.currX.toFloat(); postInvalidateOnAnimation() }
+    }
+    private fun l5Touch(e: android.view.MotionEvent): Boolean {
+        val d = resources.displayMetrics.density
+        val list = l5Items(); val m = l5Metrics(list.size)
+        when (e.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> {
+                l5Scroller.forceFinished(true)
+                l5Vel?.recycle(); l5Vel = android.view.VelocityTracker.obtain(); l5Vel?.addMovement(e)
+                downX = e.x; l5LastX = e.x; moved = false; l5Drag = false
+                parent?.requestDisallowInterceptTouchEvent(true)
+            }
+            android.view.MotionEvent.ACTION_MOVE -> {
+                l5Vel?.addMovement(e)
+                if (!l5Drag && Math.abs(e.x - downX) > 8f * d) { l5Drag = true; moved = true }
+                if (l5Drag) { l5Off = (l5Off - (e.x - l5LastX)).coerceIn(0f, m[2]); invalidate() }
+                l5LastX = e.x
+            }
+            android.view.MotionEvent.ACTION_UP -> {
+                if (l5Drag) {
+                    l5Vel?.computeCurrentVelocity(1000)
+                    val vx = l5Vel?.xVelocity ?: 0f
+                    l5Scroller.fling(l5Off.toInt(), 0, (-vx).toInt(), 0, 0, m[2].toInt(), 0, 0)
+                    postInvalidateOnAnimation()
+                } else if (list.isNotEmpty()) {
+                    val i = ((e.x + l5Off) / (m[0] + m[1])).toInt()
+                    if (i in list.indices) {
+                        val title = list[i].first
+                        val now = System.currentTimeMillis()
+                        if (title == lastTapTitle && now - lastTapAt < 450) { lastTapTitle = null; onDoubleTap?.invoke(title) }
+                        else { lastTapTitle = title; lastTapAt = now }
+                    }
+                }
+                l5Vel?.recycle(); l5Vel = null
+            }
+            android.view.MotionEvent.ACTION_CANCEL -> { l5Vel?.recycle(); l5Vel = null }
+        }
+        return true
+    }
 
     private fun shown(): List<Pair<String, String>> {
         val byTitle = items.associateBy { it.first }
@@ -10354,6 +10490,7 @@ class StatusStripView(ctx: Context) : View(ctx) {
     }
 
     override fun onTouchEvent(e: android.view.MotionEvent): Boolean {
+        if (l5) return l5Touch(e)
         val slop = 10f * resources.displayMetrics.density
         when (e.actionMasked) {
             android.view.MotionEvent.ACTION_DOWN -> {
@@ -10476,18 +10613,34 @@ class StatusStripView(ctx: Context) : View(ctx) {
     override fun onDraw(c: Canvas) {
         val w = width.toFloat()
         val h = height.toFloat()
-        val list = shown()
         if (w <= 0f || h <= 0f) return
         if (l5) {
+            // one row of recessed cells that scrolls sideways, with a thin position bar under it
+            val list = l5Items()
             if (list.isEmpty()) return
-            val d = resources.displayMetrics.density; val gap = 6f * d; val cw = (w - gap * (list.size - 1)) / list.size
+            val d = resources.displayMetrics.density; val m = l5Metrics(list.size); val cw = m[0]; val gap = m[1]
+            l5Off = l5Off.coerceIn(0f, m[2])
+            val ch = h - (if (m[2] > 0f) 9f else 2f) * d
+            c.save(); c.clipRect(0f, 0f, w, h)
+            c.translate(-l5Off, 0f)
             for ((i, it) in list.withIndex()) {
+                val x = i * (cw + gap)
+                if (x + cw < l5Off || x > l5Off + w) continue
                 val sp = it.second.indexOf(' ')
                 val v = if (sp > 0) it.second.substring(0, sp) else it.second; val u = if (sp > 0) it.second.substring(sp + 1) else ""
-                L5Draw.cell(c, RectF(i * (cw + gap), 0f, i * (cw + gap) + cw, h - 2f * d), it.first, v, u, d)
+                L5Draw.cell(c, RectF(x, 0f, x + cw, ch), if (it.first == "HV Cap") "HV Cap Rem" else it.first, v, u, d)
+            }
+            c.restore()
+            if (m[2] > 0f) {
+                val ty = h - 4f * d; val tl = w * 0.25f; val tr = w * 0.75f
+                fill.shader = null; fill.style = Paint.Style.FILL
+                fill.color = Color.parseColor("#1B1F24"); c.drawRoundRect(RectF(tl, ty - 1.5f * d, tr, ty + 1.5f * d), 2f * d, 2f * d, fill)
+                val tw = (tr - tl) * w / (w + m[2]); val tx = tl + (tr - tl - tw) * (l5Off / m[2])
+                fill.color = Color.parseColor("#8A95A1"); c.drawRoundRect(RectF(tx, ty - 1.5f * d, tx + tw, ty + 1.5f * d), 2f * d, 2f * d, fill)
             }
             return
         }
+        val list = shown()
         val g = geometry()
         val x0 = g[0]
         val colW = g[1]
