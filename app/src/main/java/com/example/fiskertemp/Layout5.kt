@@ -337,7 +337,7 @@ class L5Climate(ctx: Context) : View(ctx) {
         val fan = if (fanOver >= 0 && System.currentTimeMillis() - fanAt < 2500) fanOver else snap.climFan
         text(c, "FAN", cl, pad + 16f * d, 12f * d, dim, Paint.Align.LEFT, false)
         text(c, "LEVEL $fan", cr, pad + 16f * d, 12f * d, accent, Paint.Align.RIGHT, false)
-        val segH = minOf(h * 0.10f, 24f * d); val segTop = pad + 26f * d; val gap = 6f * d; val segW = (cr - cl - 6 * gap) / 7f
+        val segH = minOf(h * 0.10f, 20f * d); val segTop = pad + 26f * d; val gap = 6f * d; val segW = (cr - cl - 6 * gap) / 7f
         for (i in 0 until 7) {
             val sr = RectF(cl + i * (segW + gap), segTop, cl + i * (segW + gap) + segW, segTop + segH)
             p.style = Paint.Style.FILL; p.color = if (i < fan) accent else Color.parseColor("#3D454F"); c.drawRoundRect(sr, 5f * d, 5f * d, p)
@@ -347,7 +347,9 @@ class L5Climate(ctx: Context) : View(ctx) {
             })
         }
         // six buttons, 3 x 2
-        val top = segTop + segH + 14f * d; val bh = (h - pad - top - 10f * d) / 2f; val bw = (cr - cl - 2 * 10f * d) / 3f
+        val bh = minOf(40f * d, (h - pad - (segTop + segH + 14f * d) - 10f * d) / 2f); val bw = (cr - cl - 2 * 10f * d) / 3f
+        val free = h - pad - (segTop + segH + 14f * d) - (2 * bh + 10f * d)
+        val top = segTop + segH + 14f * d + free / 2f
         val labels = arrayOf("AUTO", "A/C", "RECIRC", "FRONT DEFROST", "REAR DEFROST", "HEATED WHEEL")
         val lit = booleanArrayOf(snap.climAuto, snap.climAc, !snap.climOuterAir && snap.climSeen, snap.climMaxDefrost, snap.rearDefrost == true, snap.wheelHeat == true)
         val acts = arrayOf<() -> Unit>({ onButton(4) }, { onButton(0) }, { onButton(2) }, { onButton(1) }, { onRear(snap.rearDefrost != true) }, { onWheel() })

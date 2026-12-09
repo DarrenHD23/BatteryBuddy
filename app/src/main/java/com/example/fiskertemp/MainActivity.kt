@@ -4937,25 +4937,57 @@ class MainActivity : Activity() {
     private fun adasClockBottom(): Float =
         if (adasMode && prefs().getBoolean("adasHideGauges", false) && ::adasClockBox.isInitialized && adasClockBox.height > 0) (dp(8) + adasClockBox.height).toFloat() else 0f
 
-    /** Layout 5: what the layout code does not do by itself: the trip plate full width under the road row, the climate plate, the cells look, the bar's own items. */
+    /**
+     * Layout 5 places its own sections from the size of the screen, one under the other with even gaps (each gap holds a window's label strip):
+     * the gauge and the road side by side at equal size, the trip plate, the media card, the climate plate, and the statistics and buttons below.
+     */
     private fun l5Arrange() {
-        if (!curLayout5() || !::l5Chrome.isInitialized || !::l5Climate.isInitialized || !::dashRoot.isInitialized || dashRoot.width <= 0) return
+        if (!curLayout5() || !::l5Chrome.isInitialized || !::l5Climate.isInitialized || !::dashRoot.isInitialized || dashRoot.width <= 0 || dashRoot.height <= 0) return
         dashTop.visibility = View.GONE; dashClock.visibility = View.GONE; dashReady.visibility = View.INVISIBLE      // the status bar draws these itself
         dashStrip.l5 = true; dashRow.l5 = true; tripPanel.l5 = true
+        if (::climateView.isInitialized && climateView.visibility == View.VISIBLE && !climateView.maximized) { climateView.allowHide = true; climateView.visibility = View.GONE; climateView.allowHide = false }
+        val low = listOf<View>(dashRow, dashStrip).filter { it.visibility == View.VISIBLE && it.height > 0 }.minOfOrNull { it.top } ?: (dashRoot.height - dp(130))
+        val rowTop = dp(84); val sg = dp(36)
+        val avail = low - dp(10) - rowTop
+        val tripH = dp(64); val mediaH = dp(112)
+        val fixed = tripH + mediaH + 3 * sg
+        val climH = (avail - fixed - dp(250)).coerceIn(dp(150), dp(215))
+        val rowH = (avail - fixed - climH).coerceAtLeast(dp(160))
+        val tripTop = rowTop + rowH + sg
+        val mediaTop = tripTop + tripH + sg
+        val climTop = mediaTop + mediaH + sg
+        val side = dp(14)
+        // the gauge and the road: equal halves, the same height, centred in their windows
+        run {
+            val rl = dashGaugeRow.layoutParams as FrameLayout.LayoutParams
+            val bm = dashRoot.height - (rowTop + rowH)
+            if (rl.topMargin != rowTop || rl.bottomMargin != bm || rl.leftMargin != side || rl.rightMargin != side) { rl.setMargins(side, rowTop, side, bm); dashGaugeRow.layoutParams = rl }
+            val rhd = prefs().getBoolean("rhd", false)
+            val gi = if (rhd) 2 else 0; val zi = if (rhd) 0 else 2
+            fun set(v: View, w: Float, l: Int, r: Int) { val lp = v.layoutParams as LinearLayout.LayoutParams; if (lp.weight != w || lp.leftMargin != l || lp.rightMargin != r || lp.topMargin != 0 || lp.bottomMargin != 0) { lp.weight = w; lp.width = 0; lp.setMargins(l, 0, r, 0); v.layoutParams = lp } }
+            set(dashGaugeRow.getChildAt(gi), 1f, 0, dp(6)); set(dashGaugeRow.getChildAt(1), 1f, dp(6), 0); set(dashGaugeRow.getChildAt(zi), 0f, 0, 0)
+            (tripSpacer.layoutParams as LinearLayout.LayoutParams).let { if (it.height != 0) { it.height = 0; it.weight = 0f; tripSpacer.layoutParams = it } }
+        }
+        // trip, full width
         if (tripPanel.parent === dashRoot) {
             val lp = tripPanel.layoutParams as FrameLayout.LayoutParams
-            val w = dashRoot.width - dp(28); val h = dp(60)
-            if (lp.width != w || lp.height != h) { lp.width = w; lp.height = h; tripPanel.layoutParams = lp }
-            if (!cardHasCustom(tripPanel) && dashMid.width > 0 && tripSpacer.parent === dashMid) {
-                tripPanel.translationX = dp(14).toFloat()
-                tripPanel.translationY = (dashGaugeRow.top + dashMid.top + tripSpacer.top + tripSpacer.height + dp(32)).toFloat()
-            }
+            val w = dashRoot.width - 2 * side
+            if (lp.width != w || lp.height != tripH) { lp.width = w; lp.height = tripH; tripPanel.layoutParams = lp }
+            if (!cardHasCustom(tripPanel)) { tripPanel.translationX = side.toFloat(); tripPanel.translationY = tripTop.toFloat() }
         }
-        if (::climateView.isInitialized && climateView.visibility == View.VISIBLE && !climateView.maximized) { climateView.allowHide = true; climateView.visibility = View.GONE; climateView.allowHide = false }
-        if (climateTopDp > 0 && climateHDp > 40 && !adasMode) {
+        // media: always up in this layout
+        if (::mediaCard.isInitialized && !cardHasCustom(mediaCard)) {
+            val lp = mediaCard.layoutParams as FrameLayout.LayoutParams
+            if (lp.height != mediaH || lp.gravity != (Gravity.TOP or Gravity.START) || lp.topMargin != mediaTop || lp.leftMargin != side || lp.rightMargin != side || lp.bottomMargin != 0) {
+                lp.height = mediaH; lp.width = -1; lp.gravity = Gravity.TOP or Gravity.START; lp.setMargins(side, mediaTop, side, 0); mediaCard.layoutParams = lp
+            }
+            if (mediaCard.visibility != View.VISIBLE) { ensureMediaWatcher(); mediaWatcher?.start(); mediaCard.visibility = View.VISIBLE }
+        }
+        // climate
+        if (!adasMode) {
             val lp = l5Climate.layoutParams as FrameLayout.LayoutParams
-            val w = dashRoot.width - dp(28)
-            if (lp.width != w || lp.height != dp(climateHDp) || lp.topMargin != dp(climateTopDp)) { lp.width = w; lp.height = dp(climateHDp); lp.topMargin = dp(climateTopDp); lp.leftMargin = dp(14); l5Climate.layoutParams = lp }
+            val w = dashRoot.width - 2 * side
+            if (lp.width != w || lp.height != climH || lp.topMargin != climTop || lp.leftMargin != side) { lp.width = w; lp.height = climH; lp.topMargin = climTop; lp.leftMargin = side; l5Climate.layoutParams = lp }
             l5Climate.visibility = View.VISIBLE
         } else l5Climate.visibility = View.GONE
     }
