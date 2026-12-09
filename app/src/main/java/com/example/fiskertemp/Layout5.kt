@@ -314,83 +314,176 @@ class L5Climate(ctx: Context) : View(ctx) {
         c.drawText(s, x, y, p)
     }
 
-    private fun side(c: Canvas, r: RectF, who: Int) {
-        recess(c, r, 14f * d)
-        val dim = Color.parseColor("#A9B3BE"); val ink = Color.parseColor("#F1F4F7")
-        text(c, if (who == 0) "DRIVER" else "PASSENGER", r.centerX(), r.top + 20f * d, 12f * d, dim, Paint.Align.CENTER, false)
-        val t = if (who == 0) snap.climDrvT else (snap.climPassT ?: snap.climDrvT)
-        val br = minOf(r.height() * 0.15f, 40f * d); val cy = r.centerY()
-        val lx = r.left + br + 10f * d; val rx = r.right - br - 10f * d
-        round(c, lx, cy, br, 0); round(c, rx, cy, br, 1)
-        text(c, tempText(t), r.centerX(), cy + br * 0.55f, br * 1.9f, ink, Paint.Align.CENTER, true, rx - lx - 2 * br - 8f * d)
-        val drv = who == 0
-        hits.add(Hit(RectF(lx - br, cy - br, lx + br, cy + br)) { if (enabled()) onTemp(drv, -1) else blocked() })
-        hits.add(Hit(RectF(rx - br, cy - br, rx + br, cy + br)) { if (enabled()) onTemp(drv, 1) else blocked() })
-        // seat heating: three pips
-        val sy = r.bottom - 18f * d; val pw = 34f * d; val ph = 10f * d; val gap = 8f * d
-        text(c, "SEAT", r.centerX() - (3 * pw + 2 * gap) / 2f - 10f * d, sy + 4f * d, 11f * d, dim, Paint.Align.RIGHT, false)
-        val l = lvl(who); val x0 = r.centerX() - (3 * pw + 2 * gap) / 2f + 22f * d
-        for (i in 0 until 3) {
-            val pr = RectF(x0 + i * (pw + gap), sy - ph / 2f, x0 + i * (pw + gap) + pw, sy + ph / 2f)
-            p.style = Paint.Style.FILL; p.color = if (i < l) accent else Color.parseColor("#3D454F"); c.drawRoundRect(pr, ph / 2f, ph / 2f, p)
+    var rhd = false
+    var onMode: (Int) -> Unit = {}
+    var onSeats: () -> Unit = {}
+    private var downX = -1f; private var downY = -1f; private var isDown = false
+    private val ico = HashMap<String, Path>()
+    private val tmpP = Path(); private val mx = Matrix()
+
+    /** Icons drawn on a 24 x 24 grid: M L H V Z (absolute), q (relative), C cx cy r (circle), A cx cy r start sweep (arc). */
+    private fun iconPath(def: String): Path = ico.getOrPut(def) {
+        val path = Path()
+        val tok = Regex("[A-Za-z]|-?\\d*\\.?\\d+").findAll(def).map { it.value }.toList()
+        var i = 0; var cx = 0f; var cy = 0f
+        fun n() = tok[i++].toFloat()
+        while (i < tok.size) {
+            when (tok[i++]) {
+                "M" -> { cx = n(); cy = n(); path.moveTo(cx, cy) }
+                "L" -> { cx = n(); cy = n(); path.lineTo(cx, cy) }
+                "H" -> { cx = n(); path.lineTo(cx, cy) }
+                "V" -> { cy = n(); path.lineTo(cx, cy) }
+                "q" -> { val a = n(); val b = n(); val e = n(); val f = n(); path.rQuadTo(a, b, e, f); cx += e; cy += f }
+                "Z" -> path.close()
+                "C" -> { val x = n(); val y = n(); val r = n(); path.addCircle(x, y, r, Path.Direction.CW) }
+                "A" -> { val x = n(); val y = n(); val r = n(); val s = n(); val w = n(); path.addArc(RectF(x - r, y - r, x + r, y + r), s, w) }
+            }
         }
-        hits.add(Hit(RectF(x0 - 40f * d, sy - 20f * d, x0 + 3 * pw + 2 * gap + 8f * d, sy + 20f * d)) {
-            if (!enabled()) blocked() else { val n = if (lvl(who) >= 3) 0 else lvl(who) + 1; seatOver[who] = n; seatAt[who] = System.currentTimeMillis(); onSeat(who, n); postInvalidateDelayed(3600); invalidate() }
-        })
+        path
+    }
+    private fun icon(c: Canvas, def: String, cx: Float, cy: Float, size: Float, color: Int, glow: Boolean) {
+        val k = size / 24f
+        mx.reset(); mx.postScale(k, k); mx.postTranslate(cx - size / 2f, cy - size / 2f)
+        iconPath(def).transform(mx, tmpP)
+        p.style = Paint.Style.STROKE; p.strokeCap = Paint.Cap.ROUND; p.strokeJoin = Paint.Join.ROUND; p.shader = null
+        if (glow) { p.strokeWidth = 4.6f * k; p.color = Color.argb(70, Color.red(color), Color.green(color), Color.blue(color)); c.drawPath(tmpP, p) }
+        p.strokeWidth = 1.8f * k; p.color = color; c.drawPath(tmpP, p)
+    }
+    private val I_WHEEL = "C 12 12 9 C 12 12 2.4 M 3.2 12 H 9.6 M 14.4 12 H 20.8 M 12 14.4 V 21"
+    private val I_FACE = "C 7 4.5 2 M 7 8 V 14 H 13 V 20 M 11 5 H 20 M 17.5 2.5 L 20 5 L 17.5 7.5"
+    private val I_FACEFEET = "C 7 4.5 2 M 7 8 V 14 H 13 V 17 M 11 5 H 20 M 17.5 2.5 L 20 5 L 17.5 7.5 M 16 14 V 21 M 13.8 18.8 L 16 21 L 18.2 18.8"
+    private val I_FEET = "C 7 4.5 2 M 7 8 V 14 H 13 V 17 M 16 11 V 21 M 13.8 18.8 L 16 21 L 18.2 18.8"
+    private val I_FEETSCREEN = "M 3 20 L 6 8 H 18 L 21 20 M 9 16 V 11 M 7 13 L 9 11 L 11 13 M 15 16 V 11 M 13 13 L 15 11 L 17 13"
+    private val I_SCREEN = "M 3 20 L 6 8 H 18 L 21 20 Z M 12 17 V 11 M 9.5 13.5 L 12 11 L 14.5 13.5"
+    private val I_SEAT = "M 8 3 L 10 13 H 17 M 10 13 L 9 20 M 17 13 V 20 M 14 2 q 1 1 0 2 q -1 1 0 2"
+    private val I_AC = "M 12 3 V 21 M 4.2 7.5 L 19.8 16.5 M 4.2 16.5 L 19.8 7.5 M 9.5 4.5 L 12 7 L 14.5 4.5 M 9.5 19.5 L 12 17 L 14.5 19.5"
+    private val I_DEFROST = "M 3 20 L 6 8 H 18 L 21 20 Z M 9 17 q 1.5 -1.5 0 -3 q -1.5 -1.5 0 -3 M 12 17 q 1.5 -1.5 0 -3 q -1.5 -1.5 0 -3 M 15 17 q 1.5 -1.5 0 -3 q -1.5 -1.5 0 -3"
+    private val I_REAR = "M 5 8 H 19 L 21 17 H 3 Z M 8 14 q 1 -1.5 0 -3 M 12 14 q 1 -1.5 0 -3 M 16 14 q 1 -1.5 0 -3"
+    private val I_RECIRC = "A 12 12 8 0 309 M 20 4 V 8 H 16 M 9 14 H 15 M 9.6 14 L 10.4 11.8 H 13.6 L 14.4 14"
+    private val I_SYNC = "M 4 8 H 18 M 15 5 L 18 8 L 15 11 M 20 16 H 6 M 9 13 L 6 16 L 9 19"
+    private val I_AUTO = "M 6 19 L 12 5 L 18 19 M 8.5 14 H 15.5"
+    private val I_MINUS = "M 6 12 H 18"
+    private val I_PLUS = "M 6 12 H 18 M 12 6 V 18"
+
+    private val cRed = Color.parseColor("#FF5A52"); private val cBlue = Color.parseColor("#2AA8FF")
+    private val cOff = Color.parseColor("#B7C0CD"); private val cOn = Color.parseColor("#F2F5F9")
+
+    /** A gunmetal key: raised when off; when it is on (or held) it sinks a little into the plate. Returns the rectangle its content sits in. */
+    private fun key(c: Canvas, r0: RectF, rad: Float, on: Boolean): RectF {
+        val held = isDown && r0.contains(downX, downY)
+        val pressed = on || held
+        val r = if (pressed) RectF(r0.left, r0.top + 3f * d, r0.right, r0.bottom + 3f * d) else RectF(r0)
+        p.style = Paint.Style.FILL; p.shader = null
+        if (!pressed) {
+            p.color = Color.parseColor("#0E1116"); c.drawRoundRect(RectF(r.left, r.top + 3f * d, r.right, r.bottom + 3f * d), rad, rad, p)
+            p.color = Color.argb(90, 0, 0, 0); c.drawRoundRect(RectF(r.left - d, r.top + 5f * d, r.right + d, r.bottom + 7f * d), rad, rad, p)
+            p.shader = LinearGradient(0f, r.top, 0f, r.bottom, intArrayOf(Color.parseColor("#4A525F"), Color.parseColor("#2D333C"), Color.parseColor("#262B33")), floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
+            c.drawRoundRect(r, rad, rad, p); p.shader = null
+            p.style = Paint.Style.STROKE; p.strokeWidth = d; p.color = Color.argb(55, 255, 255, 255)
+            c.save(); c.clipRect(r.left, r.top, r.right, r.top + 3f * d); c.drawRoundRect(RectF(r.left + d / 2, r.top + d / 2, r.right - d / 2, r.bottom - d / 2), rad, rad, p); c.restore()
+        } else {
+            p.shader = LinearGradient(0f, r.top, 0f, r.bottom, Color.parseColor("#171B21"), Color.parseColor("#21262E"), Shader.TileMode.CLAMP)
+            c.drawRoundRect(r, rad, rad, p)
+            p.shader = LinearGradient(0f, r.top, 0f, r.top + 10f * d, Color.argb(200, 0, 0, 0), Color.TRANSPARENT, Shader.TileMode.CLAMP)
+            c.save(); c.clipRect(r.left, r.top, r.right, r.top + 10f * d); c.drawRoundRect(r, rad, rad, p); c.restore(); p.shader = null
+            p.style = Paint.Style.STROKE; p.strokeWidth = d; p.color = Color.argb(22, 255, 255, 255)
+            c.save(); c.clipRect(r.left, r.bottom - 3f * d, r.right, r.bottom); c.drawRoundRect(RectF(r.left + d / 2, r.top + d / 2, r.right - d / 2, r.bottom - d / 2), rad, rad, p); c.restore()
+        }
+        return r
+    }
+    private fun labelled(c: Canvas, r0: RectF, def: String, label: String, on: Boolean, tint: Int, act: () -> Unit) {
+        val r = key(c, r0, 12f * d, on)
+        val ls = minOf(r.height() * 0.22f, 17f * d)
+        val isz = minOf(r.height() * 0.42f, 30f * d)
+        val total = isz + 5f * d + ls
+        val top = r.centerY() - total / 2f
+        icon(c, def, r.centerX(), top + isz / 2f, isz, if (on) tint else cOff, on)
+        text(c, label.uppercase(), r.centerX(), top + isz + 5f * d + ls * 0.85f, ls, if (on) cOn else cOff, Paint.Align.CENTER, true, r.width() - 10f * d)
+        hits.add(Hit(RectF(r0)) { if (enabled()) act() else blocked() })
+    }
+    private fun glyphKey(c: Canvas, r0: RectF, def: String, act: () -> Unit) {
+        val r = key(c, r0, 12f * d, false)
+        icon(c, def, r.centerX(), r.centerY(), minOf(r.height() * 0.5f, 28f * d), cOn, false)
+        hits.add(Hit(RectF(r0)) { if (enabled()) act() else blocked() })
     }
 
-    private fun mbtn(c: Canvas, r: RectF, label: String, lit: Boolean, act: () -> Unit) {
-        p.style = Paint.Style.FILL; p.color = Color.argb(110, 0, 0, 0); c.drawRoundRect(RectF(r.left, r.top + 3f * d, r.right, r.bottom + 3f * d), 12f * d, 12f * d, p)
-        p.shader = LinearGradient(0f, r.top, 0f, r.bottom, Color.parseColor("#46505A"), Color.parseColor("#2D343C"), Shader.TileMode.CLAMP)
-        c.drawRoundRect(r, 12f * d, 12f * d, p); p.shader = null
-        p.style = Paint.Style.STROKE; p.strokeWidth = d; p.color = Color.argb(45, 255, 255, 255); c.drawRoundRect(r, 12f * d, 12f * d, p)
-        text(c, label, r.centerX(), r.centerY() + 6f * d, minOf(r.height() * 0.32f, 17f * d), if (lit) accent else Color.parseColor("#E3E8EE"), Paint.Align.CENTER, true, r.width() - 12f * d)
-        hits.add(Hit(RectF(r), act))
+    private fun temps(c: Canvas, r: RectF, who: Int) {
+        val dim = Color.parseColor("#9AA5B4"); val ink = Color.parseColor("#E8EDF4")
+        val t = if (who == 0) snap.climDrvT else (snap.climPassT ?: snap.climDrvT)
+        val lh = minOf(r.height() * 0.2f, 16f * d)
+        text(c, if (who == 0) "DRIVER" else "PASSENGER", r.centerX(), r.top + lh, lh, dim, Paint.Align.CENTER, true)
+        val bs = minOf(r.height() - lh - 8f * d, 64f * d, r.width() * 0.24f); val top = r.top + lh + 6f * d + ((r.height() - lh - 6f * d) - bs) / 2f
+        val minus = RectF(r.left, top, r.left + bs, top + bs); val plus = RectF(r.right - bs, top, r.right, top + bs)
+        glyphKey(c, minus, I_MINUS) { onTemp(who == 0, -1) }
+        glyphKey(c, plus, I_PLUS) { onTemp(who == 0, 1) }
+        text(c, tempText(t), r.centerX(), top + bs * 0.5f + bs * 0.3f, bs * 1.02f, ink, Paint.Align.CENTER, true, r.width() - 2 * bs - 10f * d)
     }
 
     override fun onDraw(c: Canvas) {
         hits.clear()
         val w = width.toFloat(); val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
-        val pad = 8f * d
-        val sideW = minOf(w * 0.30f, 230f * d)
-        side(c, RectF(pad, pad, pad + sideW, h - pad), 0)
-        side(c, RectF(w - pad - sideW, pad, w - pad, h - pad), 1)
-        val cl = pad + sideW + 12f * d; val cr = w - pad - sideW - 12f * d
-        if (cr - cl < 60f * d) return
-        // fan
-        val dim = Color.parseColor("#A9B3BE")
+        val pad = 10f * d; val g = 8f * d
+        val iw = w - 2 * pad; val ih = h - 2 * pad
+        val rowA = (ih - 2 * g) * 0.38f; val rowB = (ih - 2 * g) * 0.26f; val rowC = (ih - 2 * g) - rowA - rowB
+        val y1 = pad; val y2 = y1 + rowA + g; val y3 = y2 + rowB + g
+        // row 1: driver, fan, passenger
+        val gc = 14f * d; val unit = (iw - 2 * gc) / 3.3f
+        val drvLeft = !rhd
+        temps(c, RectF(pad, y1, pad + unit, y1 + rowA), if (drvLeft) 0 else 1)
+        temps(c, RectF(w - pad - unit, y1, w - pad, y1 + rowA), if (drvLeft) 1 else 0)
+        val fl = pad + unit + gc; val fr = w - pad - unit - gc
+        val dim = Color.parseColor("#9AA5B4")
+        val lh = minOf(rowA * 0.2f, 16f * d)
+        text(c, "FAN", (fl + fr) / 2f, y1 + lh, lh, dim, Paint.Align.CENTER, true)
         val fan = if (fanOver >= 0 && System.currentTimeMillis() - fanAt < 2500) fanOver else snap.climFan
-        text(c, "FAN", cl, pad + 16f * d, 12f * d, dim, Paint.Align.LEFT, false)
-        text(c, "LEVEL $fan", cr, pad + 16f * d, 12f * d, accent, Paint.Align.RIGHT, false)
-        val segH = minOf(h * 0.10f, 30f * d); val segTop = pad + 26f * d; val gap = 6f * d; val segW = (cr - cl - 6 * gap) / 7f
+        val bs = minOf(rowA - lh - 8f * d, 64f * d); val ft = y1 + lh + 6f * d + ((rowA - lh - 6f * d) - bs) / 2f
+        fun setFan(t: Int) { fanOver = t; fanAt = System.currentTimeMillis(); onFan(t); postInvalidateDelayed(2600); invalidate() }
+        glyphKey(c, RectF(fl, ft, fl + bs, ft + bs), I_MINUS) { if (fan > 1) setFan(fan - 1) }
+        glyphKey(c, RectF(fr - bs, ft, fr, ft + bs), I_PLUS) { if (fan < 7) setFan(fan + 1) }
+        val bl = fl + bs + 14f * d; val br = fr - bs - 14f * d; val bgap = 8f * d; val bw = ((br - bl) - 6 * bgap) / 7f
         for (i in 0 until 7) {
-            val sr = RectF(cl + i * (segW + gap), segTop, cl + i * (segW + gap) + segW, segTop + segH)
-            p.style = Paint.Style.FILL; p.color = if (i < fan) accent else Color.parseColor("#3D454F"); c.drawRoundRect(sr, 5f * d, 5f * d, p)
-            val lv = i + 1
-            hits.add(Hit(RectF(sr.left - gap / 2f, sr.top - 8f * d, sr.right + gap / 2f, sr.bottom + 8f * d)) {
-                if (!enabled()) blocked() else { val t = if (lv == fan) lv - 1 else lv; fanOver = t; fanAt = System.currentTimeMillis(); onFan(t); postInvalidateDelayed(2600); invalidate() }
-            })
+            val bh = bs * (0.28f + 0.72f * (i + 1) / 7f); val x = bl + i * (bw + bgap); val rr = RectF(x, ft + bs - bh, x + bw, ft + bs)
+            p.style = Paint.Style.FILL; p.shader = null
+            if (i < fan) { p.shader = LinearGradient(0f, rr.top, 0f, rr.bottom, Color.parseColor("#F5A623"), Color.parseColor("#D98A0C"), Shader.TileMode.CLAMP); c.drawRoundRect(rr, 3f * d, 3f * d, p); p.shader = null }
+            else { p.color = Color.parseColor("#12151A"); c.drawRoundRect(rr, 3f * d, 3f * d, p); p.style = Paint.Style.STROKE; p.strokeWidth = d; p.color = Color.argb(28, 255, 255, 255); c.drawRoundRect(rr, 3f * d, 3f * d, p) }
         }
-        // six buttons, 3 x 2
-        val bh = minOf(60f * d, (h - pad - (segTop + segH + 14f * d) - 10f * d) / 2f); val bw = (cr - cl - 2 * 10f * d) / 3f
-        val free = h - pad - (segTop + segH + 14f * d) - (2 * bh + 10f * d)
-        val top = segTop + segH + 14f * d + free / 2f
-        val labels = arrayOf("AUTO", "A/C", "RECIRC", "FRONT DEFROST", "REAR DEFROST", "HEATED WHEEL")
-        val lit = booleanArrayOf(snap.climAuto, snap.climAc, !snap.climOuterAir && snap.climSeen, snap.climMaxDefrost, snap.rearDefrost == true, WheelPending.on(snap.wheelHeat))
-        val acts = arrayOf<() -> Unit>({ onButton(4) }, { onButton(0) }, { onButton(2) }, { onButton(1) }, { onRear(snap.rearDefrost != true) }, { onWheel() })
-        for (i in 0 until 6) {
-            val col = i % 3; val row = i / 3
-            val br = RectF(cl + col * (bw + 10f * d), top + row * (bh + 10f * d), cl + col * (bw + 10f * d) + bw, top + row * (bh + 10f * d) + bh)
-            val a = acts[i]
-            mbtn(c, br, labels[i], lit[i]) { if (enabled()) a() else blocked() }
+        // row 2: heated wheel, the five air directions
+        val wf = (iw - 5 * g)
+        val sw = minOf(wf / 7f, 160f * d); val mw = (iw - 2 * sw - 5 * g) / 4f
+        val md = if (snap.climSeen) snap.climDrvMode else -1
+        labelled(c, RectF(pad, y2, pad + sw, y2 + rowB), I_WHEEL, "Heated wheel", WheelPending.on(snap.wheelHeat), cRed) { onWheel() }
+        val modeDef = arrayOf(I_FACE, I_FACEFEET, I_FEET, I_FEETSCREEN)
+        val modeName = arrayOf("Face", "Face + Feet", "Feet", "Feet + Screen")
+        for (i in 0 until 4) {
+            val x = pad + sw + g + i * (mw + g)
+            labelled(c, RectF(x, y2, x + mw, y2 + rowB), modeDef[i], modeName[i], md == i + 1, Color.parseColor("#F5A623")) { onMode(i + 1) }
+        }
+        labelled(c, RectF(w - pad - sw, y2, w - pad, y2 + rowB), I_SCREEN, "Screen", md == 5, Color.parseColor("#F5A623")) { onMode(5) }
+        // row 3: seats, A/C, defrost, rear defrost, recirc, sync, auto
+        val cw = (iw - 6 * g) / 7f
+        val amber = Color.parseColor("#F5A623")
+        val seatsOn = lvl(0) > 0 || lvl(1) > 0 || (snap.seatRL ?: 0) > 0 || (snap.seatRR ?: 0) > 0
+        val defs = arrayOf(I_SEAT, I_AC, I_DEFROST, I_REAR, I_RECIRC, I_SYNC, I_AUTO)
+        val names = arrayOf("Seats", "A/C", "Defrost", "Rear defrost", "Recirc", "Sync", "Auto")
+        val on = booleanArrayOf(seatsOn, snap.climAc, snap.climMaxDefrost, snap.rearDefrost == true, !snap.climOuterAir && snap.climSeen, snap.climSync, snap.climAuto)
+        val tint = intArrayOf(cRed, cBlue, amber, amber, amber, amber, amber)
+        val acts = arrayOf<() -> Unit>({ onSeats() }, { onButton(0) }, { onButton(1) }, { onRear(snap.rearDefrost != true) }, { onButton(2) }, { onButton(3) }, { onButton(4) })
+        for (i in 0 until 7) {
+            val x = pad + i * (cw + g)
+            labelled(c, RectF(x, y3, x + cw, y3 + rowC), defs[i], names[i], on[i], tint[i], acts[i])
         }
     }
 
     override fun onTouchEvent(e: android.view.MotionEvent): Boolean {
-        if (e.actionMasked == android.view.MotionEvent.ACTION_DOWN) return true
-        if (e.actionMasked == android.view.MotionEvent.ACTION_UP) {
-            for (h in hits) if (h.r.contains(e.x, e.y)) { h.act(); invalidate(); break }
+        when (e.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> { downX = e.x; downY = e.y; isDown = true; invalidate(); return true }
+            android.view.MotionEvent.ACTION_UP -> {
+                isDown = false
+                for (h in hits) if (h.r.contains(e.x, e.y)) { h.act(); break }
+                invalidate()
+            }
+            android.view.MotionEvent.ACTION_CANCEL -> { isDown = false; invalidate() }
         }
         return true
     }

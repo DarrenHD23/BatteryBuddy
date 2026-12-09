@@ -4975,11 +4975,11 @@ class MainActivity : Activity() {
         if (dashStrip.visibility != View.GONE) dashStrip.visibility = View.GONE      // the trip cells' row slides through these statistics instead
         if (dashSpeedGauge.fill != 0.92f) dashSpeedGauge.fill = 0.92f
         if (::poolBar.isInitialized && poolBar.visibility == View.VISIBLE) togglePool()
-        if (::climateView.isInitialized && climateView.visibility == View.VISIBLE && !climateView.maximized) { climateView.allowHide = true; climateView.visibility = View.GONE; climateView.allowHide = false }
+        if (::climateView.isInitialized && climateView.visibility == View.VISIBLE && !climateView.maximized && !climateView.seatOnly) { climateView.allowHide = true; climateView.visibility = View.GONE; climateView.allowHide = false }
         val W = dashRoot.width; val H = dashRoot.height
         val side = dp(14); val rowW = W - 2 * side
         val rowTop = dp(62); val sg = dp(22)
-        val tripH = dp(72); val mediaH = dp(124); val climMin = dp(150); val climMax = dp(340)
+        val tripH = dp(72); val mediaH = dp(124); val climMin = dp(230); val climMax = dp(340)
         val bottomLimit = H - dp(80)      // the recessed strip with the buttons starts 66 dp from the bottom
         val avail = bottomLimit - rowTop
         var s = ((rowW * 0.81f) / 2f).toInt()      // the side of each square: the middle column takes 19% of the width
@@ -5550,6 +5550,9 @@ class MainActivity : Activity() {
             onSeat = { who, lv -> climateView.onSeat?.invoke(who, lv) }
             onRear = { on -> climateView.onRearDefrost?.invoke(on) }
             onWheel = { climateView.onWheel?.invoke() }
+            onMode = { m -> climateView.onMode?.invoke(m) }
+            onSeats = { climateView.snap = if (simOn) simSnap else canSnap; climateView.fahrenheit = useFahrenheit; climateView.showSeatsOnly() }      // the same heated seat pop-up as the Climate screen
+            rhd = prefs().getBoolean("rhd", false)
         }
         f.addView(roadView, FrameLayout.LayoutParams(-1, -1))
         val blue = Color.parseColor("#1E90FF")
@@ -11605,6 +11608,10 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
     private val noX: Boolean get() = swipeClose && minimal && splitMin
     var splitMin = false                              // split screen + Minimal (sheet or a moved / resized card): swipe down to close, no maximize / restore, title group beside the close button
     var dragBase = 0f
+    /** Layout 5: the Climate screen itself stays hidden; the Seats key brings up only its heated seat pop-up. */
+    var seatOnly = false
+    fun showSeatsOnly() { seatOnly = true; seatPanelOpen = true; seatPanelTouch = System.currentTimeMillis(); visibility = View.VISIBLE; bringToFront(); invalidate() }
+    private fun closeSeatOnly() { seatOnly = false; seatPanelOpen = false; carZones.clear(); allowHide = true; visibility = View.GONE; allowHide = false }
     var allowHide = false                             // set by the paths that really mean to close the sheet; nothing else may hide it
     var onBlockedHide: (() -> Unit)? = null
     var splitWin = false                              // the window is a split-screen size (set when the screen is placed): the original screens are protected there too
@@ -12693,6 +12700,12 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
         val w = width.toFloat(); val h = height.toFloat()
         val s = snap
         d = baseD
+        if (seatOnly) {
+            stage = 1; seatRects.clear(); seatWho.clear(); carZones.clear(); seatBtn.set(0f, 0f, 1f, 1f)
+            if (seatPanelOpen) drawSeatPopup(w, h, s)
+            if (!seatPanelOpen) post { closeSeatOnly() }
+            return
+        }
         // the screen adapts to the height it gets: dials and car, then - temp + buttons, then the short version
         val hdp = h / baseD
         stage = if (hdp >= 340f) 0 else if (hdp >= 150f) 1 else 2
@@ -13428,12 +13441,12 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
             else if (!paintPanel.contains(e.x, e.y)) paintOpen = false
             invalidate(); return true
         }
-        if (seatPanelOpen && minimal) {
+        if (seatPanelOpen && (minimal || seatOnly)) {
             seatPanelTouch = System.currentTimeMillis()                      // every touch restarts the 4 second timer
-            if (seatClose.contains(e.x, e.y)) { seatPanelOpen = false; carZones.clear(); invalidate(); return true }
+            if (seatClose.contains(e.x, e.y)) { seatPanelOpen = false; carZones.clear(); if (seatOnly) closeSeatOnly(); invalidate(); return true }
             val cz = carZones.indexOfFirst { it.first.contains(e.x, e.y) }
             if (cz >= 0) { val id = carZones[cz].second; if (id in 0..3 || id == 12) carZoneTap(id) }
-            else if (!seatPanel.contains(e.x, e.y)) seatPanelOpen = false
+            else if (!seatPanel.contains(e.x, e.y)) { seatPanelOpen = false; if (seatOnly) closeSeatOnly() }
             invalidate(); return true
         }
         if (seatPanelOpen) {
