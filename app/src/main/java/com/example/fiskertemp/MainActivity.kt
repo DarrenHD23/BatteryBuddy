@@ -2913,6 +2913,7 @@ class MainActivity : Activity() {
         p.flipPower = prefs().getBoolean("flipPower", false)
         if (s.avgTempC != lastTempC) { lastTempC = s.avgTempC; showTemp(s.avgTempC, useFahrenheit) }
         if (::climateView.isInitialized && climateView.visibility == View.VISIBLE) { climateView.fahrenheit = useFahrenheit; climateView.snap = if (simOn) simSnap else s }
+        if (::l5Climate.isInitialized && curLayout5()) { l5Climate.fahrenheit = useFahrenheit; l5Climate.snap = if (simOn) simSnap else s; l5Climate.invalidate() }
         // the dashboard covers the status text, heat-pump lines and statistics below: skip building them while it is on screen
         // (they are refreshed within half a second of leaving the dashboard)
         if (dashShown && ::dashRoot.isInitialized && dashRoot.isShown) return
@@ -2971,6 +2972,7 @@ class MainActivity : Activity() {
         n = n.copy(climAdvice = if (t == null || n.cabinC == null || n.climFan == 0) 0 else if (t > n.cabinC!! + 0.4) 3 else if (t < n.cabinC!! - 0.4) 2 else 0)      // the car asks for hot air when the set temperature is above the cabin, cold when below
         simSnap = n
         if (::climateView.isInitialized) { climateView.snap = n; climateView.invalidate() }
+        if (::l5Climate.isInitialized) { l5Climate.snap = n; l5Climate.invalidate() }
     }
     private val SHOW_TEST_BUTTON = false
     // the "All Objects ON/OFF" test button (Developer options): shows everything that can possibly be displayed, with made-up readings, so the layouts can be checked parked
@@ -3167,6 +3169,7 @@ class MainActivity : Activity() {
     private lateinit var l4View: Layout4View
     private lateinit var l4Box: Layout4Box
     private lateinit var l5Chrome: Layout5Chrome
+    private lateinit var l5Climate: L5Climate
     private var l4CarFailed = false
     private val L4_PARTS = listOf("l4wings" to Layout4Art.M_WINGS, "l4road" to Layout4Art.M_ROAD, "l4speed" to Layout4Art.M_SPEED, "l4range" to Layout4Art.M_RANGE, "l4gear" to Layout4Art.M_GEAR,
         "l4tell" to Layout4Art.M_TELL, "l4light" to Layout4Art.M_LIGHT, "l4sign" to Layout4Art.M_SIGN, "l4ready" to Layout4Art.M_READY, "l4soc" to Layout4Art.M_SOC, "l4drive" to Layout4Art.M_DRIVE,
@@ -4650,6 +4653,11 @@ class MainActivity : Activity() {
         b.text = if (adasMode) "ADAS View On" else "ADAS View Off"
         styleAdasButton(b)
         if (cardHasCustom(b)) { b.pivotX = 0f; b.pivotY = 0f; b.bringToFront(); return }      // moved by hand: it stays where it was put
+        if (curLayout5()) {      // Layout 5: it sits in the status bar, after P R N D, with the bar's own recessed box behind it
+            (b.layoutParams as FrameLayout.LayoutParams).apply { topMargin = dp(9); width = dp(120); height = dp(34) }
+            b.background = null; b.setTextColor(if (adasMode) Color.parseColor("#F5A623") else Color.parseColor("#8A95A1"))
+            b.translationX = dp(366).toFloat(); b.translationY = 0f; b.bringToFront(); return
+        }
         val r = IntArray(2); val ma = IntArray(2)
         root.getLocationInWindow(r); dashMid.getLocationInWindow(ma)
         if (curLayout() == 3) ma[0] = (ma[0] - dashMid.translationX).toInt()      // Layout 3: the button stays put when the road column is moved or resized
@@ -4929,6 +4937,29 @@ class MainActivity : Activity() {
     private fun adasClockBottom(): Float =
         if (adasMode && prefs().getBoolean("adasHideGauges", false) && ::adasClockBox.isInitialized && adasClockBox.height > 0) (dp(8) + adasClockBox.height).toFloat() else 0f
 
+    /** Layout 5: what the layout code does not do by itself: the trip plate full width under the road row, the climate plate, the cells look, the bar's own items. */
+    private fun l5Arrange() {
+        if (!curLayout5() || !::l5Chrome.isInitialized || !::l5Climate.isInitialized || !::dashRoot.isInitialized || dashRoot.width <= 0) return
+        dashTop.visibility = View.GONE; dashClock.visibility = View.GONE; dashReady.visibility = View.INVISIBLE      // the status bar draws these itself
+        dashStrip.l5 = true; dashRow.l5 = true; tripPanel.l5 = true
+        if (tripPanel.parent === dashRoot) {
+            val lp = tripPanel.layoutParams as FrameLayout.LayoutParams
+            val w = dashRoot.width - dp(28); val h = dp(60)
+            if (lp.width != w || lp.height != h) { lp.width = w; lp.height = h; tripPanel.layoutParams = lp }
+            if (!cardHasCustom(tripPanel) && dashMid.width > 0 && tripSpacer.parent === dashMid) {
+                tripPanel.translationX = dp(14).toFloat()
+                tripPanel.translationY = (dashGaugeRow.top + dashMid.top + tripSpacer.top + tripSpacer.height + dp(32)).toFloat()
+            }
+        }
+        if (::climateView.isInitialized && climateView.visibility == View.VISIBLE && !climateView.maximized) { climateView.allowHide = true; climateView.visibility = View.GONE; climateView.allowHide = false }
+        if (climateTopDp > 0 && climateHDp > 40 && !adasMode) {
+            val lp = l5Climate.layoutParams as FrameLayout.LayoutParams
+            val w = dashRoot.width - dp(28)
+            if (lp.width != w || lp.height != dp(climateHDp) || lp.topMargin != dp(climateTopDp)) { lp.width = w; lp.height = dp(climateHDp); lp.topMargin = dp(climateTopDp); lp.leftMargin = dp(14); l5Climate.layoutParams = lp }
+            l5Climate.visibility = View.VISIBLE
+        } else l5Climate.visibility = View.GONE
+    }
+
     private fun placeL1Overlays(root: FrameLayout) {
         if (!(l1cApplied || l2Applied) || !::dashSlot.isInitialized || !::carView.isInitialized || !::dashSpeedGauge.isInitialized) return
         placeAdasBar(root)
@@ -4945,6 +4976,7 @@ class MainActivity : Activity() {
                 tripPanel.translationY = gy.toFloat() + dp(3)
             }
         }
+        l5Arrange()
         val g = dashSpeedGauge
         if (g.width <= 0 || carView.width <= 0 || dashSlot.width <= 0) return
         val r = IntArray(2); val ga = IntArray(2); val ca = IntArray(2)
@@ -5371,6 +5403,21 @@ class MainActivity : Activity() {
         l5Chrome = Layout5Chrome(this).apply {
             visibility = if (curLayout5()) View.VISIBLE else View.GONE
             accent = Color.parseColor("#F5A623")
+            status = {
+                val g = if (allObjects) 4 else canSnap.gear
+                val cur = when (g) { 1 -> 0; 3 -> 1; 2 -> 2; 4, 6, 7 -> 3; else -> -1 }
+                val now = java.util.Calendar.getInstance()
+                val h24 = android.text.format.DateFormat.is24HourFormat(this@MainActivity)
+                val hh = if (h24) now.get(java.util.Calendar.HOUR_OF_DAY) else (now.get(java.util.Calendar.HOUR).let { if (it == 0) 12 else it })
+                Layout5Chrome.Status(dashMode.text.toString().takeIf { dashMode.visibility == View.VISIBLE }, canSnap.ready == true, cur, adasMode,
+                    String.format("%d:%02d", hh, now.get(java.util.Calendar.MINUTE)), if (h24) "" else if (now.get(java.util.Calendar.AM_PM) == java.util.Calendar.AM) "AM" else "PM",
+                    dashHeading.text.toString().takeIf { it.isNotEmpty() })
+            }
+            adasBox = {
+                val b = adasBar
+                if (b != null && b.visibility == View.VISIBLE && b.width > 0) { val a = IntArray(2); b.getLocationInWindow(a); val o = IntArray(2); this.getLocationInWindow(o)
+                    RectF((a[0] - o[0]).toFloat(), (a[1] - o[1]).toFloat(), (a[0] - o[0] + b.width).toFloat(), (a[1] - o[1] + b.height).toFloat()) } else null
+            }
             plates = {
                 val l = ArrayList<Layout5Chrome.Plate>()
                 if (::dashSpeedGauge.isInitialized && !gauge3Closed()) l.add(Layout5Chrome.Plate(dashSpeedGauge, "Speed and power", null))
@@ -5379,11 +5426,22 @@ class MainActivity : Activity() {
                 if (::dashStrip.isInitialized) l.add(Layout5Chrome.Plate(dashStrip, "Vehicle status", null))
                 if (::dashRow.isInitialized) l.add(Layout5Chrome.Plate(dashRow, "More stats", null))
                 if (::mediaCard.isInitialized) l.add(Layout5Chrome.Plate(mediaCard, "Now playing", null))
-                if (::climateView.isInitialized && climateView.height in 1 until (dashRoot.height * 0.9f).toInt()) l.add(Layout5Chrome.Plate(climateView, "Climate", null))
+                if (::l5Climate.isInitialized) l.add(Layout5Chrome.Plate(l5Climate, "Climate", null))
                 l
             }
         }
         f.addView(l5Chrome, FrameLayout.LayoutParams(-1, -1))
+        l5Climate = L5Climate(this).apply {
+            visibility = View.GONE
+            enabled = { ::climateView.isInitialized && climateView.fanControl }
+            blocked = { toast("This control is off: tick the climate control option in Settings and restart") }
+            onTemp = { drv, dir -> climateView.onTemp?.invoke(drv, dir) }
+            onButton = { k -> climateView.onButton?.invoke(k) }
+            onFan = { lv -> climateView.onFan?.invoke(lv) }
+            onSeat = { who, lv -> climateView.onSeat?.invoke(who, lv) }
+            onRear = { on -> climateView.onRearDefrost?.invoke(on) }
+            onWheel = { climateView.onWheel?.invoke() }
+        }
         f.addView(roadView, FrameLayout.LayoutParams(-1, -1))
         val blue = Color.parseColor("#1E90FF")
         val violet = Color.parseColor("#8E5CFF")
@@ -5673,6 +5731,7 @@ class MainActivity : Activity() {
             addView(tripBtn, LinearLayout.LayoutParams(-2, dp(42)).apply { rightMargin = dp(6) })
             addView(lowerScroll, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(6) })
         }
+        f.addView(l5Climate, FrameLayout.LayoutParams(-1, dp(200), Gravity.TOP or Gravity.START).apply { leftMargin = dp(14) })
         f.addView(lowerBox, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START).apply { setMargins(dp(10), 0, 0, dp(190)) })
         flyBtn = TextView(this).apply {
             text = "\u2630"; textSize = 16f; setTextColor(Color.WHITE); gravity = Gravity.CENTER; visibility = View.GONE
@@ -5812,6 +5871,7 @@ class MainActivity : Activity() {
             if (adasMode) refitAdas()
             placeUpdateBtn()
             applyCards()
+            l5Arrange()
             if (dashShown) ui.postDelayed(this, 200)
         }
     }
@@ -6320,6 +6380,8 @@ class MainActivity : Activity() {
     /** Show the Climate screen (from its button, or automatically when the window becomes full screen). */
     private var climOpenedAt = 0L
     private fun openClimate() {
+        if (curLayout5()) return      // Layout 5 has its own climate plate
+
         climOpenedAt = android.os.SystemClock.uptimeMillis()
                 climateView.snap = if (simOn) simSnap else canSnap; climateView.fahrenheit = useFahrenheit
                 applyClimateColors()
@@ -6474,7 +6536,7 @@ class MainActivity : Activity() {
         val midLevel = if (gaugeH >= 300) 0 else if (gaugeH >= 235) 1 else 2
         // in a tall window (full screen) the gauges stay at the top instead of being centred in all the free height
         val gb = (if (t.showStrip) base + t.strip + 4 else base) + t.row + 8 + tripOff
-        val topM = (if (l2) 34 else if (midLevel > 0) 20 else 8) + (if (curLayout5()) 48 else 0)      // Layout 5: room for the status bar
+        val topM = (if (l2) 34 else if (midLevel > 0) 20 else 8) + (if (curLayout5()) 62 else 0)      // Layout 5: room for the status bar
         val wantH = maxOf((wDp - 16) * 1.15f / 3f * 1.1f, 340f)
         val tall = hDp - gb - topM > wantH + 24f
         // the trip readouts sit in the middle column under the traffic light; rows by the height left there
@@ -6651,13 +6713,14 @@ class MainActivity : Activity() {
         val sideL = 8
         val sideR = 8
         // full screen only, from the top: gauges and trip panel, media card, the Climate panel, then the stat rows and buttons at the bottom
-        val mediaTopY = topM + wantH.toInt() + 34
+        val mediaTopY = topM + wantH.toInt() + (if (curLayout5()) 124 else 34)      // Layout 5: room for the trip plate and its label
         val climBottomY = hDp - lowerBottom - 8            // the Climate panel ends just above the stat rows
         // the media card is 132 dp tall, or as little as 100 dp when the window is short, so the Climate panel keeps at least 380 dp under it
-        val mediaH = (climBottomY - 8 - mediaTopY - 380).coerceIn(100, 132)
+        val minClim = if (curLayout5()) 280 else 380
+        val mediaH = (climBottomY - 8 - mediaTopY - minClim).coerceIn(100, 132)
         val mediaEndY = mediaTopY + mediaH
-        val climH = climBottomY - (mediaEndY + 8)
-        val showMedia = !l2 && tall && climH >= 380
+        val climH = climBottomY - (mediaEndY + (if (curLayout5()) 32 else 8))
+        val showMedia = !l2 && tall && climH >= (if (curLayout5()) 280 else 380)
         val rowBottomM = rowBottom
         val stripBottomM = stripBottom
         val lowerBoxBottomM = 10
@@ -6682,9 +6745,9 @@ class MainActivity : Activity() {
             }
         }
         fullOrderNow = showMedia
-        val mediaOn = showMedia && mediaWanted
+        val mediaOn = showMedia && (mediaWanted || curLayout5())
         // the Climate panel always starts where it does with the media card up: turning the card off with the Media button must not move it
-        val climTop = mediaEndY + 8
+        val climTop = mediaEndY + (if (curLayout5()) 32 else 8)
         climateTopDp = if (showMedia) climTop else 0
         climateHDp = if (showMedia) climBottomY - climTop else 0
         if (climateView.visibility == View.VISIBLE) edgeBox.post { placeClimate() }
@@ -6727,7 +6790,7 @@ class MainActivity : Activity() {
         // children in mirrored order for right-hand drive
         lowerBox.removeAllViews()
         if (!l2) (resBtn.parent as? ViewGroup)?.removeView(resBtn)
-        val lowerKids = if (l2) emptyList() else listOf(climateBtn, mediaBtn, resBtn, tripBtn, lowerScroll, lowerAdd)
+        val lowerKids = if (l2) emptyList() else listOf(climateBtn, mediaBtn, resBtn, tripBtn, lowerScroll, lowerAdd).filter { !(curLayout5() && (it === climateBtn || it === mediaBtn)) }
         // Climate / Media come back from Layout 2 carrying its FrameLayout margins (a big top margin): give them fresh ones
         for (b in listOf(climateBtn, mediaBtn)) if (!l2 && b.layoutParams !is LinearLayout.LayoutParams) b.layoutParams = LinearLayout.LayoutParams(-2, dp(42)).apply { rightMargin = dp(6) }
         for (v in if (rhd) lowerKids.reversed() else lowerKids) lowerBox.addView(v)
@@ -7930,7 +7993,8 @@ class MainActivity : Activity() {
                 tripPanel.setCells(if (l1cApplied) tripCells(s, true).mapIndexed { i, c -> c.copy(label = short[i], unit = if (i == 3) "" else c.unit) } else tripCells(s, true))
             } else if (l1cApplied) {
                 val short = listOf("EFF", "DIST", "AVG", "kWh")
-                tripPanel.setCells(tripCells(s, true).take(4).mapIndexed { i, c -> c.copy(label = short[i], unit = if (i == 3) "" else c.unit) })
+                if (curLayout5()) tripPanel.setCells(tripCells(s, true).take(6).mapIndexed { i, c -> c.copy(label = listOf("Efficiency", "Distance", "Avg speed", "Energy", "Time", "Regen").getOrElse(i) { c.label }) })
+                else tripPanel.setCells(tripCells(s, true).take(4).mapIndexed { i, c -> c.copy(label = short[i], unit = if (i == 3) "" else c.unit) })
             } else tripPanel.setCells(tripCells(s, true).take(if (tripMidRows >= 3) 6 else 4))
             tripDlgView?.setCells(tripCells(s))
         }
@@ -10110,6 +10174,8 @@ class TrafficLightView(ctx: Context) : View(ctx) {
 class StatusStripView(ctx: Context) : View(ctx) {
     var day = false
     var plain = false     // no outline or panel, just the readouts and dividers
+    var l5 = false        // Layout 5: each readout is a recessed cell
+        set(v) { if (field != v) { field = v; invalidate() } }
     var maxCount = 7
     var showPlus = false
     var onChange: ((List<String>) -> Unit)? = null
@@ -10361,6 +10427,16 @@ class StatusStripView(ctx: Context) : View(ctx) {
         val h = height.toFloat()
         val list = shown()
         if (w <= 0f || h <= 0f) return
+        if (l5) {
+            if (list.isEmpty()) return
+            val d = resources.displayMetrics.density; val gap = 6f * d; val cw = (w - gap * (list.size - 1)) / list.size
+            for ((i, it) in list.withIndex()) {
+                val sp = it.second.indexOf(' ')
+                val v = if (sp > 0) it.second.substring(0, sp) else it.second; val u = if (sp > 0) it.second.substring(sp + 1) else ""
+                L5Draw.cell(c, RectF(i * (cw + gap), 0f, i * (cw + gap) + cw, h - 2f * d), it.first, v, u, d)
+            }
+            return
+        }
         val g = geometry()
         val x0 = g[0]
         val colW = g[1]
@@ -10640,6 +10716,8 @@ class TripPanelView(ctx: Context) : View(ctx) {
     var title: String? = null
     var onReset: (() -> Unit)? = null
     var cornerDp = 10f                                // Layout 2's swipe cards all use 22 dp corners
+    var l5 = false                                    // Layout 5: a row of recessed cells
+        set(v) { if (field != v) { field = v; invalidate() } }
     var bevel = false                                 // Layout 3: a bevelled, raised edge like the media card
         set(v) { if (field != v) { field = v; invalidate() } }
     private var cells: List<TripCell> = emptyList()
@@ -10753,6 +10831,12 @@ class TripPanelView(ctx: Context) : View(ctx) {
     }
 
     override fun onDraw(c: Canvas) {
+        if (l5) {
+            if (cells.isEmpty() || width <= 0) return
+            val d = resources.displayMetrics.density; val gap = 6f * d; val n = cells.size; val cw = (width - gap * (n - 1)) / n
+            for ((i, cl) in cells.withIndex()) L5Draw.cell(c, RectF(i * (cw + gap), 0f, i * (cw + gap) + cw, height - 2f * d), cl.label, cl.value, cl.unit, d, if (cl.label.lowercase().startsWith("regen")) Color.parseColor("#3FD29A") else Color.parseColor("#F1F4F7"))
+            return
+        }
         val kx = if (vsx > 0.05f) vsx else 1f; val ky = if (vsy > 0.05f) vsy else 1f
         if (kx == 1f && ky == 1f) { drawCard(c, width.toFloat(), height.toFloat()); return }
         c.save(); c.scale(1f / kx, 1f / ky)
