@@ -172,7 +172,7 @@ echo 1 > /proc/sys/kernel/sysrq; echo b > /proc/sysrq-trigger
         val sh = """
 PKG=@PKG; A=/data/local/tmp/bb_update.apk; B=/data/local/tmp/bb_backup
 cp @SRC §A && chmod 644 §A
-sleep 3
+sleep 6
 R=§(pm install -r §A 2>&1)
 case "§R" in
 *Success*) ;;

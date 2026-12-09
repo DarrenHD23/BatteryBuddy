@@ -34,15 +34,24 @@ class Layout5Chrome(ctx: Context) : View(ctx) {
     private var sig = 0L
     private val loc = IntArray(2)
 
-    init {
-        setWillNotDraw(false)
-        viewTreeObserver.addOnPreDrawListener {
-            // cards move by translation while being dragged: redraw whenever any plate's box (or the size of this view) changed
-            val s = signature()
-            if (s != sig) { sig = s; invalidate() }
-            true
+    init { setWillNotDraw(false) }
+
+    // cards move by translation while being dragged: redraw whenever any plate's box (or the size of this view) changed. Only while this layout is
+    // showing (the window's frame callback runs for every layout), and at most about 16 times a second.
+    private var lastCheck = 0L
+    private val pre = android.view.ViewTreeObserver.OnPreDrawListener {
+        if (isShown) {
+            val now = android.os.SystemClock.uptimeMillis()
+            if (now - lastCheck >= 60L) {
+                lastCheck = now
+                val s = signature()
+                if (s != sig) { sig = s; invalidate() }
+            }
         }
+        true
     }
+    override fun onAttachedToWindow() { super.onAttachedToWindow(); viewTreeObserver.addOnPreDrawListener(pre) }
+    override fun onDetachedFromWindow() { viewTreeObserver.removeOnPreDrawListener(pre); super.onDetachedFromWindow() }
 
     private fun signature(): Long {
         var h = 17L

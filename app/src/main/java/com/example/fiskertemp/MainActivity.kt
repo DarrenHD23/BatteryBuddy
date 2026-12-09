@@ -5904,7 +5904,10 @@ class MainActivity : Activity() {
             placeUpdateBtn()
             applyCards()
             l5Arrange()
-            if (dashShown) ui.postDelayed(this, 200)
+            // parked and nothing being touched or flashing: look at the values less often (the gauges still glide by themselves)
+            val sn = canSnap
+            val calm = !simOn && !allObjects && !adasMode && cardMode == 0 && (sn.speedKmh ?: 0.0) < 1.0 && !sn.leftInd && !sn.rightInd && sn.brakeBcm != true && sn.brakeVcu != true
+            if (dashShown) ui.postDelayed(this, if (calm) 400L else 200L)
         }
     }
 
@@ -7444,6 +7447,17 @@ class MainActivity : Activity() {
         refreshUpdateBtn()
     }
 
+    /** Before an update is installed: nothing of ours keeps running. The app closes straight afterwards. */
+    private fun quietForInstall() {
+        try {
+            ui.removeCallbacksAndMessages(null)
+            pulse?.stop()
+            mediaWatcher?.stop()
+            AudioViz.stop()
+            for (v in listOfNotNull(car3d, viewer3d, (if (::l4Box.isInitialized) l4Box.road.car else null))) { try { v.onPause(); v.pauseTimers(); v.loadUrl("about:blank") } catch (e: Throwable) {} }
+        } catch (e: Throwable) {}
+    }
+
     private fun startUpdate(r: Updater.Release, d: AlertDialog, pt: TextView, bar: android.widget.ProgressBar) {
         updateBusy = true
         d.setCancelable(false)
@@ -7458,6 +7472,10 @@ class MainActivity : Activity() {
                 ui.post { pt.text = "Installing\u2026 the app closes and keeps your settings; open it again afterwards"; bar.isIndeterminate = true }
                 if (Updater.rootAvailable()) {
                     prefs().edit().commit()
+                    // the system is about to verify and compile the new app, which is a heavy job: stop everything of ours first (the CAN reader, the 3D pages, the
+                    // visualizer, every timer) and give it a moment to settle, so the app is not working while the system is
+                    ui.post { quietForInstall() }
+                    Thread.sleep(2500)
                     if (!Updater.installRoot(this, apk)) throw RuntimeException("could not start the installer")
                     // the installer replaces the app a moment from now: close it and take its card out of Recents (the install itself ends the old process; killing it here took the installer down with it, so the update never ran)
                     EventLog.add("update: installer started, closing the app (it does not restart by itself)")
@@ -13533,9 +13551,9 @@ class MediaCardView(ctx: Context) : View(ctx) {
             c.saveLayerAlpha(card, 105)
             painter.draw(c, RectF(dp(10f), dp(10f), w - dp(10f), h - dp(10f)), vizStyle, vizPal, Skins.look.accent)
             c.restore()
-            if (animating) postInvalidateDelayed(33)
+            if (animating) postInvalidateDelayed(50)
             val since = System.currentTimeMillis() - palNameAt
-            if (since < 1600) postInvalidateDelayed(33)
+            if (since < 1600) postInvalidateDelayed(50)
         }
 
         // controls on the driver's side: previous, play / pause, next, three identical round glass buttons
@@ -13616,7 +13634,7 @@ class MediaCardView(ctx: Context) : View(ctx) {
                 if (playing && AudioViz.start(context)) { vizLive = true; if (AudioViz.hasSignal()) bands = AudioViz.bands } else { vizLive = false; if (!playing) AudioViz.stop() }
                 val animating = painter.step(System.currentTimeMillis(), playing, bands)
                 painter.draw(c, vizRect, vizStyle, vizPal, Skins.look.accent)
-                if (animating) postInvalidateDelayed(33)
+                if (animating) postInvalidateDelayed(50)
             }
             drawVizBtns(c, bs)
             drawSrcFav(c, bs)
@@ -13653,9 +13671,9 @@ class MediaCardView(ctx: Context) : View(ctx) {
                     p.textSize = dp(13f); p.typeface = Typeface.DEFAULT_BOLD; p.textAlign = Paint.Align.CENTER; p.setShadowLayer(dp(3f), 0f, dp(1f), Color.BLACK)
                     c.drawText(vizToast ?: VizInfo.palettes[vizPal], vizRect.centerX(), vizRect.bottom - dp(10f), p)
                     p.clearShadowLayer(); p.textAlign = Paint.Align.LEFT; p.alpha = 255
-                    postInvalidateDelayed(33)
+                    postInvalidateDelayed(50)
                 }
-                if (animating) postInvalidateDelayed(33)
+                if (animating) postInvalidateDelayed(50)
             }
             // the on / off button: three little equalizer bars on a glass circle, a little see-through
             c.saveLayerAlpha(RectF(vizBtn.left - dp(8f), vizBtn.top - dp(8f), vizBtn.right + dp(8f), vizBtn.bottom + dp(10f)), 165)
@@ -13727,7 +13745,7 @@ class MediaCardView(ctx: Context) : View(ctx) {
                 p.textSize = dp(13f); p.typeface = Typeface.DEFAULT_BOLD; p.textAlign = Paint.Align.CENTER; p.setShadowLayer(dp(3f), 0f, dp(1f), Color.BLACK)
                 c.drawText(tn, if (side && !vizRect.isEmpty) vizRect.centerX() else w / 2, if (side && !vizRect.isEmpty) vizRect.bottom - dp(10f) else dp(20f), p)
                 p.clearShadowLayer(); p.textAlign = Paint.Align.LEFT; p.alpha = 255
-                postInvalidateDelayed(33)
+                postInvalidateDelayed(50)
             }
         }
         drawCloseX(c)

@@ -29,6 +29,16 @@ android {
             }
         }
     }
+    buildTypes {
+        // the workflow ships the "debug" build type (so the one fixed key signs it); make it a real, optimised build: not debuggable (the system
+        // compiles a debuggable app far less, and runs it slower), and with the unused code taken out. No obfuscation and no code rewriting, so
+        // nothing that is looked up by name can break.
+        getByName("debug") {
+            isDebuggable = false
+            isMinifyEnabled = true
+            proguardFiles(getDefaultProguardFile("proguard-android.txt"), "proguard-rules.pro")
+        }
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

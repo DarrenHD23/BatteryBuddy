@@ -1589,6 +1589,14 @@ class Car3dView(ctx: Context, private val viewer: Boolean = false, private val o
         main.postDelayed({ if (!ready) { failed = true; onState(false) } }, 10000)
     }
 
+    /** The page does nothing while the app is in the background, the screen is off, or the view is gone (an invisible view keeps loading: the page must come up before it is shown). */
+    override fun onWindowVisibilityChanged(visibility: Int) { super.onWindowVisibilityChanged(visibility); if (visibility == VISIBLE) onResume() else onPause() }
+    override fun onVisibilityChanged(changedView: android.view.View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        if (changedView !== this || !ready) return
+        if (visibility == GONE) onPause() else if (visibility == VISIBLE) onResume()
+    }
+
     /** Lets every touch fall through to whatever is underneath. */
     override fun dispatchTouchEvent(ev: android.view.MotionEvent?): Boolean = if (viewer) super.dispatchTouchEvent(ev) else false
 
