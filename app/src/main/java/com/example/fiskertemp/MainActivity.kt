@@ -1228,7 +1228,7 @@ class MainActivity : Activity() {
         box.add(TextView(this).apply { text = "Layout"; textSize = 14f; setTextColor(Color.parseColor("#B8C2D0")) }, 20)
         box.add(Button(this).apply {
             isAllCaps = false
-            text = "Layout: ${when (prefs().getInt("layout", 1)) { 2 -> "Layout 2"; 3 -> "Layout 3"; 4 -> "Layout 4"; else -> "Original" }}   \u203A"
+            text = "Layout: ${when (prefs().getInt("layout", 1)) { 2 -> "Layout 2"; 3 -> "Layout 3"; 4 -> "Layout 4"; 5 -> "Layout 5"; else -> "Original" }}   \u203A"
             setOnClickListener { dialog.dismiss(); showLayoutPicker(true) }
         }, 6)
         box.add(TextView(this).apply { text = "Dashboard theme"; textSize = 14f; setTextColor(Color.parseColor("#B8C2D0")) }, 20)
@@ -1683,7 +1683,7 @@ class MainActivity : Activity() {
         box.add(Button(this).apply {
             text = "Reset the moved and resized cards (this layout)"; isAllCaps = false
             setOnClickListener {
-                val pre = "cardPos_L${curLayout()}_"
+                val pre = "cardPos_L${if (curLayout5()) 5 else curLayout()}_"
                 val ed = prefs().edit(); for (k in prefs().all.keys) if (k.startsWith(pre)) ed.remove(k); ed.apply()
                 applyCards(); Toast.makeText(this@MainActivity, "Cards are back in their normal places", Toast.LENGTH_SHORT).show()
             }
@@ -2195,7 +2195,9 @@ class MainActivity : Activity() {
     /** Settings that belong to the car, the install or the user's data rather than to how the screen looks: a preset leaves them alone. */
     private val presetSkip = setOf("firstRunDone", "currentPreset", "startupPreset", "presets", "presetsL2", "presetsL1", "devToken", "betaOn", "betaUnlocked", "extUpdate", "updDeferred", "source", "legacyCan", "canSafe", "testNoCan", "testNoReader", "testOldIds", "testCruise", "testChgB1", "testChgB2", "testTx610", "climateTx", "radioFavs", "reopenSettings", "reopenDash", "adasRestore", "adasOn", "spdAdjMph", "spdAdjKmh", "packKwh", "disclaimerOk", "disclaimerAt", "disclaimerVer", "carName", "carPaint", "carWheel", "solarDay", "solarDayMin", "solarDayMax", "lastDriveMode", "simSlider", "simSolarSlider", "presetAutoSave", "climLast", "lastElapsed", "lastElapsedWall", "lastV12", "lastV12At", "minV12", "supplyScanVer", "panicLoggedBoot", "exitLogged", "guardianVer", "logSendOk", "installId")
 
-    private fun curLayout() = prefs().getInt("layout", 1).let { if (it == 2 || it == 3) it else 1 }
+    private fun curLayout() = prefs().getInt("layout", 1).let { if (it == 2) 2 else if (it == 3 || it == 5) 3 else 1 }
+    /** Layout 5 (the gunmetal plates) is Layout 3 underneath, with its own saved card positions and the chrome view behind the cards. */
+    private fun curLayout5() = prefs().getInt("layout", 1) == 5
     /** Layout 4 (the instrument cluster look) is Original underneath: everything else treats it as layout 1. */
     private fun curLayout4() = prefs().getInt("layout", 1) == 4
     // ---- built-in presets: shipped inside the app (assets/builtin_presets.json), always listed first, never changed, deleted or overwritten
@@ -2421,7 +2423,7 @@ class MainActivity : Activity() {
             if (!f.exists()) try { customBgFile().copyTo(f) } catch (e: Exception) { }
             o.put("_bg", org.json.JSONObject().put("t", "bg").put("v", h))
         }
-        o.put("layout", org.json.JSONObject().put("t", "i").put("v", prefs().getInt("layout", 1).let { if (it in 1..4) it else 1 }))
+        o.put("layout", org.json.JSONObject().put("t", "i").put("v", prefs().getInt("layout", 1).let { if (it in 1..5) it else 1 }))
         o.put("adasOn", org.json.JSONObject().put("t", "b").put("v", adasMode))      // the ADAS view is on or off right now (not a setting of its own)
         // Layout 2: which page each of the two cards under the car is showing (Trip Information and the one behind it), kept only in a preset
         if (l2Applied && ::leftPager.isInitialized && ::rightPager.isInitialized) {
@@ -2712,7 +2714,7 @@ class MainActivity : Activity() {
             override fun getItemId(position: Int) = position.toLong()
             override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup?): View {
                 val pr = list[position]
-                val lay = (pr.second.optJSONObject("layout")?.optInt("v", 0)?.takeIf { l -> l in 1..4 } ?: 2)
+                val lay = (pr.second.optJSONObject("layout")?.optInt("v", 0)?.takeIf { l -> l in 1..5 } ?: 2)
                 return LinearLayout(this@MainActivity).apply {
                     orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                     setPadding(dp(12), dp(8), dp(8), dp(8))
@@ -2790,7 +2792,7 @@ class MainActivity : Activity() {
                 "ss" -> { val a = e.getJSONArray("v"); ed.putStringSet(k, (0 until a.length()).map { a.getString(it) }.toSet()) }
             }
         }
-        if (!data.has("layout")) ed.putInt("layout", curLayout())
+        if (!data.has("layout")) ed.putInt("layout", prefs().getInt("layout", 1))
         ed.putBoolean("reopenDash", true)
         if (data.optJSONObject("adasOn")?.optBoolean("v", false) == true) ed.putBoolean("adasRestore", true)
         ed.commit()
@@ -2833,7 +2835,8 @@ class MainActivity : Activity() {
             Triple(1, "Original", "Gauges either side, trip information in the middle."),
             Triple(2, "Layout 2", "Car, compass and app shortcuts in the middle, speed limit sign by the speed gauge, battery bar under the power gauge. Used when the window is at least about 640 dp wide; narrower windows keep Original."),
             Triple(3, "Layout 3", "One big gauge on the driver's side: speed in the middle, power around the rim with a needle and a colour sweep. The road and 3D car sit beside it, and the cards (trip, media, climate) can be moved and resized."),
-            Triple(4, "Layout 4", "An instrument cluster: speed on the left, range and power on the right, with the road and car between. Light by day and dark by night.")
+            Triple(4, "Layout 4", "An instrument cluster: speed on the left, range and power on the right, with the road and car between. Light by day and dark by night."),
+            Triple(5, "Layout 5", "Gunmetal plates: a status bar along the top, then the gauge and the road, trip, media and climate, each on its own plate, with the buttons in a recessed strip at the bottom. Every card moves and resizes like Layout 3.")
         )
         for ((id, name, note) in items) {
             val sel = id == cur
@@ -3163,6 +3166,7 @@ class MainActivity : Activity() {
     private lateinit var dashGaugeRow: LinearLayout
     private lateinit var l4View: Layout4View
     private lateinit var l4Box: Layout4Box
+    private lateinit var l5Chrome: Layout5Chrome
     private var l4CarFailed = false
     private val L4_PARTS = listOf("l4wings" to Layout4Art.M_WINGS, "l4road" to Layout4Art.M_ROAD, "l4speed" to Layout4Art.M_SPEED, "l4range" to Layout4Art.M_RANGE, "l4gear" to Layout4Art.M_GEAR,
         "l4tell" to Layout4Art.M_TELL, "l4light" to Layout4Art.M_LIGHT, "l4sign" to Layout4Art.M_SIGN, "l4ready" to Layout4Art.M_READY, "l4soc" to Layout4Art.M_SOC, "l4drive" to Layout4Art.M_DRIVE,
@@ -3487,7 +3491,7 @@ class MainActivity : Activity() {
         } catch (e: Exception) { 1f }
         return if (fr < 0.42f) "third" else if (fr < 0.58f) "half" else if (fr < 0.85f) "twothirds" else "full"
     }
-    private fun cardKey(name: String) = "cardPos_L${curLayout()}_${cardCls()}_$name${if (curLayout() == 3 && prefs().getBoolean("rhd", false)) "_rhd" else ""}${if (adasMode) "_adas" else ""}"      // the ADAS view keeps its own positions
+    private fun cardKey(name: String) = "cardPos_L${if (curLayout5()) 5 else curLayout()}_${cardCls()}_$name${if (curLayout() == 3 && prefs().getBoolean("rhd", false)) "_rhd" else ""}${if (adasMode) "_adas" else ""}"      // the ADAS view keeps its own positions
     private fun readCard(name: String): FloatArray? {
         val sv = prefs().getString(cardKey(name), null) ?: return null
         val a = sv.split(",").mapNotNull { it.toFloatOrNull() }
@@ -4721,7 +4725,7 @@ class MainActivity : Activity() {
             if (show) { if (v.visibility != View.VISIBLE || v.alpha < 1f) { v.visibility = View.VISIBLE; v.animate().alpha(1f).setDuration(150).start() } }
             else if (v.visibility == View.VISIBLE) v.animate().alpha(0f).setDuration(150).withEndAction { v.visibility = View.INVISIBLE }.start()
         }
-        fade(dashSpeedGauge, !hide); fade(dashPowerGauge, !hide && prefs().getInt("layout", 1) != 3)
+        fade(dashSpeedGauge, !hide); fade(dashPowerGauge, !hide && curLayout() != 3)
         fade(adasSpdBox, hide); fade(adasPwrBox, hide); fade(adasClockBox, hide); fade(adasTempBox, hide)
         // Layouts 1 and 2: with the clock in the middle, "Ready" (and the brake-light note under it) moves down to clear the clock and date
         val readyShift = if (hide && (l2Applied || l1cApplied) && adasClockBox.height > 0) (adasClockBox.height + dp(10)).toFloat() else 0f
@@ -5363,6 +5367,23 @@ class MainActivity : Activity() {
         f.visibility = View.GONE
         f.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Skins.look.bgTop, Skins.look.bgBottom))
         roadView = RoadView(this).apply { visibility = View.GONE; onCurve = { b -> car3d?.setSteer(b) }; extraScale = { road3Scale() }; softNarrow = { curLayout() == 3 }; showOncoming = { prefs().getBoolean("showOncoming", true) }; unmoved = { unmovedCarWin() } }        // Layout 2: the road, behind everything
+        // Layout 5: the gunmetal plates are drawn behind everything, under whichever cards are showing and wherever they have been moved to
+        l5Chrome = Layout5Chrome(this).apply {
+            visibility = if (curLayout5()) View.VISIBLE else View.GONE
+            accent = Color.parseColor("#F5A623")
+            plates = {
+                val l = ArrayList<Layout5Chrome.Plate>()
+                if (::dashSpeedGauge.isInitialized && !gauge3Closed()) l.add(Layout5Chrome.Plate(dashSpeedGauge, "Speed and power", null))
+                if (::dashMid.isInitialized && !road3Closed()) l.add(Layout5Chrome.Plate(dashMid, "Road view", null))
+                if (::tripPanel.isInitialized) l.add(Layout5Chrome.Plate(tripPanel, "Trip information", null))
+                if (::dashStrip.isInitialized) l.add(Layout5Chrome.Plate(dashStrip, "Vehicle status", null))
+                if (::dashRow.isInitialized) l.add(Layout5Chrome.Plate(dashRow, "More stats", null))
+                if (::mediaCard.isInitialized) l.add(Layout5Chrome.Plate(mediaCard, "Now playing", null))
+                if (::climateView.isInitialized && climateView.height in 1 until (dashRoot.height * 0.9f).toInt()) l.add(Layout5Chrome.Plate(climateView, "Climate", null))
+                l
+            }
+        }
+        f.addView(l5Chrome, FrameLayout.LayoutParams(-1, -1))
         f.addView(roadView, FrameLayout.LayoutParams(-1, -1))
         val blue = Color.parseColor("#1E90FF")
         val violet = Color.parseColor("#8E5CFF")
@@ -5796,7 +5817,7 @@ class MainActivity : Activity() {
     }
 
     /** Day or night for the dashboard, from the setting (and the headlights when set to follow them). */
-    private fun wantDay(): Boolean = when (prefs().getString("dispTheme", "night")) {
+    private fun wantDay(): Boolean = if (curLayout5()) false else when (prefs().getString("dispTheme", "night")) {      // (Layout 5 is gunmetal at any hour)
         "day" -> true
         "auto" -> canSnap.beamsOn != true       // low or high beam on = night; everything else (daytime running lamps, lights off, unknown) = day
         else -> false
@@ -5878,7 +5899,7 @@ class MainActivity : Activity() {
     private fun applyGaugeSides() {
         val speedLeft = prefs().getBoolean("speedLeft", false)
         val arcStyle = prefs().getString("arcStyle", "mirror")
-        if (prefs().getInt("layout", 1) == 3) {
+        if (curLayout() == 3) {
             // Layout 3: one gauge (speed in the middle, power around the rim) on the driver's side, the road and car beside it; the power gauge is not used
             val rhd3 = prefs().getBoolean("rhd", false)
             dashSpeedGauge.combo = true
@@ -6453,7 +6474,7 @@ class MainActivity : Activity() {
         val midLevel = if (gaugeH >= 300) 0 else if (gaugeH >= 235) 1 else 2
         // in a tall window (full screen) the gauges stay at the top instead of being centred in all the free height
         val gb = (if (t.showStrip) base + t.strip + 4 else base) + t.row + 8 + tripOff
-        val topM = if (l2) 34 else if (midLevel > 0) 20 else 8
+        val topM = (if (l2) 34 else if (midLevel > 0) 20 else 8) + (if (curLayout5()) 48 else 0)      // Layout 5: room for the status bar
         val wantH = maxOf((wDp - 16) * 1.15f / 3f * 1.1f, 340f)
         val tall = hDp - gb - topM > wantH + 24f
         // the trip readouts sit in the middle column under the traffic light; rows by the height left there
@@ -6505,7 +6526,7 @@ class MainActivity : Activity() {
         val band = rowHdp / 2f - minOf(gaugeWdp, rowHdp) / 2f * 0.92f - 6f - up
         val clockH = if (l2) 26 else if (band >= 30f) band.toInt().coerceAtMost(110) else if (third) 24 else 0
         val rhd = prefs().getBoolean("rhd", false)
-        val l3 = !l2 && prefs().getInt("layout", 1) == 3
+        val l3 = !l2 && curLayout() == 3
         val l1c = !l2 && (l3 || prefs().getBoolean("l1Car3d", false))
         val key = "${road3Closed()}/${gauge3Closed()}/$l3/$l1c/$hDp/$narrow/$ti/$midLevel/$third/$half/$tall/$midRows/$clockH/${gaugeWdp.toInt()}/$ovL/$ovR/$edgeL/$edgeR/$up/$rhd/$hideBar/$hideTrip/$mediaWanted/${cardCls()}/${prefs().getBoolean("iconBtns", false)}/${prefs().getBoolean("moreBtns", false)}/${showSkinBtn()}/$l2/${prefs().getBoolean("l2Climate", true)}"
         if (key == layoutKey) return
@@ -6557,7 +6578,7 @@ class MainActivity : Activity() {
                 if (rhd) setMargins(0, l2ct, dp(56), 0) else setMargins(dp(56), l2ct, 0, 0)
             } else {
                 gravity = Gravity.TOP or (if (rhd) Gravity.END else Gravity.START)
-                val ct = if (third && clockH == 24) 2 else topM
+                val ct = if (curLayout5()) 10 else if (third && clockH == 24) 2 else topM
                 if (rhd) setMargins(0, dp(ct), dp(14), 0) else setMargins(dp(14), dp(ct), 0, 0)
             }
         }

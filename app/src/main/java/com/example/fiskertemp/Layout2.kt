@@ -1349,6 +1349,30 @@ object LayoutThumbs {
             Layout4Art.draw(c, W, H, st)
             return bmp
         }
+        if (id == 5) {
+            p.shader = LinearGradient(0f, 0f, 0f, H, Color.parseColor("#2D3339"), Color.parseColor("#22272C"), Shader.TileMode.CLAMP)
+            c.drawRect(0f, 0f, W, H, p); p.shader = null
+            fun rec(l: Float, t: Float, r: Float, b: Float) { p.style = Paint.Style.FILL; p.color = Color.parseColor("#1B1F24"); c.drawRoundRect(RectF(l, t, r, b), 12f, 12f, p) }
+            fun plate(l: Float, t: Float, r: Float, b: Float) {
+                p.style = Paint.Style.FILL; p.color = Color.parseColor("#363E47"); c.drawRoundRect(RectF(l, t, r, b), 12f, 12f, p)
+                p.style = Paint.Style.STROKE; p.strokeWidth = 2f; p.color = Color.parseColor("#4B5560"); c.drawRoundRect(RectF(l, t, r, b), 12f, 12f, p)
+                p.style = Paint.Style.FILL; p.color = Color.parseColor("#505A66"); c.drawRoundRect(RectF(l + 2, t + 2, r - 2, t + H * 0.045f), 8f, 8f, p)
+                p.color = Color.parseColor("#F5A623"); c.drawRect(r - W * 0.12f, t + 4, r - 8, t + H * 0.045f - 2, p)
+            }
+            rec(W * 0.03f, H * 0.02f, W * 0.97f, H * 0.10f)
+            p.style = Paint.Style.FILL; p.color = Color.parseColor("#3FD29A"); c.drawCircle(W * 0.12f, H * 0.06f, H * 0.014f, p)
+            p.color = Color.parseColor("#F5A623"); c.drawRoundRect(RectF(W * 0.40f, H * 0.04f, W * 0.43f, H * 0.08f), 4f, 4f, p)
+            plate(W * 0.03f, H * 0.13f, W * 0.50f, H * 0.42f); plate(W * 0.52f, H * 0.13f, W * 0.97f, H * 0.42f)
+            plate(W * 0.03f, H * 0.45f, W * 0.97f, H * 0.55f); plate(W * 0.03f, H * 0.58f, W * 0.97f, H * 0.68f)
+            plate(W * 0.03f, H * 0.71f, W * 0.97f, H * 0.82f)
+            rec(W * 0.03f, H * 0.86f, W * 0.97f, H * 0.98f)
+            for (i in 0 until 6) { p.style = Paint.Style.FILL; p.color = Color.parseColor("#454F5A"); c.drawCircle(W * (0.14f + i * 0.145f), H * 0.92f, H * 0.036f, p) }
+            p.style = Paint.Style.STROKE; p.strokeWidth = H * 0.035f; p.strokeCap = Paint.Cap.ROUND; p.color = Color.parseColor("#2F9BFF")
+            c.drawArc(RectF(W * 0.16f, H * 0.18f, W * 0.37f, H * 0.18f + W * 0.21f), 135f, 150f, false, p)
+            p.color = Color.parseColor("#FFD23F"); c.drawArc(RectF(W * 0.16f, H * 0.18f, W * 0.37f, H * 0.18f + W * 0.21f), 285f, 70f, false, p)
+            p.strokeCap = Paint.Cap.BUTT
+            return bmp
+        }
         if (id == 3) {
             arc(W * 0.27f, H * 0.42f, H * 0.33f, false)
             p.color = Color.parseColor("#2A3446"); c.drawRoundRect(RectF(W * 0.72f, H * 0.10f, W * 0.82f, H * 0.38f), 14f, 14f, p)
