@@ -13332,6 +13332,9 @@ class MediaCardView(ctx: Context) : View(ctx) {
     private val sp = ctx.getSharedPreferences("prefs", Context.MODE_PRIVATE)
     private var vizOn = true; private var vizStyle = 0; private var vizPal = 0; private var vizRead = 0L
     private var vizLive = false
+    private var vizToast: String? = null                 // the name of the style or colour set just chosen, shown for a moment
+    /** A medium card (300 to 520 dp wide, at least 110 dp tall, not a swipe card): the text and buttons on one side, the visualizer beside them, a column of four small buttons at the far edge. */
+    private fun isSide(w: Float, h: Float) = !fullBleed && w >= dp(300f) && w < dp(520f) && h >= dp(110f)
     private fun readViz() {
         val now = System.currentTimeMillis()
         if (now - vizRead < 500) return
@@ -13386,7 +13389,7 @@ class MediaCardView(ctx: Context) : View(ctx) {
 
         // a narrow card: the visualizer (when it is on) plays faintly behind the text and buttons
         readViz()
-        if (w < dp(380f) && vizOn) {
+        if (w < dp(380f) && !isSide(w, h) && vizOn) {
             var bands: FloatArray? = null
             if (playing && AudioViz.start(context)) { vizLive = true; if (AudioViz.hasSignal()) bands = AudioViz.bands } else { vizLive = false; if (!playing) AudioViz.stop() }
             val animating = painter.step(System.currentTimeMillis(), playing, bands)
@@ -13399,7 +13402,8 @@ class MediaCardView(ctx: Context) : View(ctx) {
         }
 
         // controls on the driver's side: previous, play / pause, next, three identical round glass buttons
-        val small = w < dp(380f)                       // a narrow card: the text on top, the three buttons in a row underneath
+        val side = isSide(w, h)
+        val small = w < dp(380f) && !side              // a narrow card: the text on top, the three buttons in a row underneath
         readViz()
         val wide = w >= dp(520f) && !small
         // the close X: the top right corner (top left in right-hand drive on a wide card, where everything is mirrored)
@@ -13409,12 +13413,12 @@ class MediaCardView(ctx: Context) : View(ctx) {
             if (wide && rhd) closeBtn.set(inset, inset, inset + xs, inset + xs) else closeBtn.set(w - inset - xs, inset, w - inset, inset + xs)
         }
         val xRight = onClose != null && !closeBtn.isEmpty && closeBtn.left > w / 2
-        val vz = wide                                  // wide card: text and small buttons on one side, the visualizer area on the other (the layout stays the same when the visualizer is off)
-        val vizDraw = wide && vizOn
-        val colW = minOf(dp(250f), w * 0.38f)
+        val vz = wide || side                          // wide card: text and small buttons on one side, the visualizer area on the other (the layout stays the same when the visualizer is off)
+        val vizDraw = (wide || side) && vizOn
+        val colW = if (side) w * 0.44f - dp(16f) else minOf(dp(250f), w * 0.38f)
         val colX = if (rhd) w - dp(16f) - colW else dp(16f)
         val gap = dp(if (small) 10f else if (vz) 8f else 16f)
-        val bsz = if (small) minOf(h * 0.40f, (w - dp(28f) - 2 * gap) / 3) else if (vz) minOf(h * 0.34f, dp(40f)) else h * 0.58f
+        val bsz = if (small) minOf(h * 0.40f, (w - dp(28f) - 2 * gap) / 3) else if (side) minOf(h * 0.34f, dp(40f), (colW - 2 * gap) / 3f) else if (vz) minOf(h * 0.34f, dp(40f)) else h * 0.58f
         val cy = if (small) h - dp(8f) - bsz / 2 else if (vz) h * 0.76f else h / 2
         val total = bsz * 3 + gap * 2
         val left = if (small) (w - total) / 2 else if (vz) colX else if (rhd) w - dp(20f) - total else dp(20f)
@@ -13428,7 +13432,7 @@ class MediaCardView(ctx: Context) : View(ctx) {
 
         // title and artist on the other side
         val tx = if (small) dp(14f) else if (vz) colX else if (rhd) dp(20f) else rNext.right + dp(24f)
-        val maxW = (if (small) w - dp(28f) else if (vz) colW - dp(26f) else if (rhd) rPrev.left - tx - dp(24f) else w - tx - dp(20f)) - (if (xRight && (small || (!vz && !rhd))) dp(30f) else 0f)
+        val maxW = (if (small) w - dp(28f) else if (side) colW - dp(4f) else if (vz) colW - dp(26f) else if (rhd) rPrev.left - tx - dp(24f) else w - tx - dp(20f)) - (if (xRight && (small || (!vz && !rhd))) dp(30f) else 0f)
         val bleed = fullBleed && small && hasSession && !title.isNullOrEmpty()
         var y1 = if (bleed) h * 0.52f else if (small) h * 0.17f else if (vz) h * 0.25f else h * 0.38f; var y2 = if (bleed) h * 0.64f else if (small) h * 0.35f else if (vz) h * 0.45f else h * 0.64f
         val s1 = if (small) 15f else if (vz) 17f else 20f; val s2 = if (small) 12f else if (vz) 13f else 14f
@@ -13457,7 +13461,29 @@ class MediaCardView(ctx: Context) : View(ctx) {
         }
 
         vizRect.setEmpty(); vizBtn.setEmpty(); vizColBtn.setEmpty(); srcBtn.setEmpty(); favBtn.setEmpty()
-        if (wide) {
+        if (side) {
+            // text and the three round buttons on the driver's side, the visualizer beside them, the four small buttons in a column on the outer edge
+            var bs = dp(32f); val g3 = dp(3f); val pad = dp(6f)
+            val topRoom = if (xRight) closeBtn.bottom + dp(4f) else pad
+            val availH = h - topRoom - pad
+            if (4 * bs + 3 * g3 > availH) bs = ((availH - 3 * g3) / 4f).coerceAtLeast(dp(18f))
+            val bx = if (rhd) dp(8f) else w - dp(8f) - bs
+            if (rhd) vizRect.set(bx + bs + dp(8f), dp(12f), colX - dp(10f), h - dp(12f)) else vizRect.set(colX + colW + dp(10f), dp(12f), bx - dp(8f), h - dp(12f))
+            var y = topRoom
+            favBtn.set(bx, y, bx + bs, y + bs); y += bs + g3
+            vizBtn.set(bx, y, bx + bs, y + bs); y += bs + g3
+            vizColBtn.set(bx, y, bx + bs, y + bs); y += bs + g3
+            srcBtn.set(bx, y, bx + bs, y + bs)
+            if (vizDraw) {
+                var bands: FloatArray? = null
+                if (playing && AudioViz.start(context)) { vizLive = true; if (AudioViz.hasSignal()) bands = AudioViz.bands } else { vizLive = false; if (!playing) AudioViz.stop() }
+                val animating = painter.step(System.currentTimeMillis(), playing, bands)
+                painter.draw(c, vizRect, vizStyle, vizPal, Skins.look.accent)
+                if (animating) postInvalidateDelayed(33)
+            }
+            drawVizBtns(c, bs)
+            drawSrcFav(c, bs)
+        } else if (wide) {
             val bs = dp(26f)
             val compact = l2 && h < dp(130f)       // Layout 2, short card (50/50 window): two columns of buttons, so none is cut off
             val clear = if (compact) dp(92f) else if (l2) dp(60f) else 0f
@@ -13488,7 +13514,7 @@ class MediaCardView(ctx: Context) : View(ctx) {
                 if (since < 1600) {
                     p.style = Paint.Style.FILL; p.shader = null; p.color = Color.WHITE; p.alpha = (255 * (1f - (since / 1600f) * (since / 1600f) * (since / 1600f))).toInt().coerceIn(0, 255)
                     p.textSize = dp(13f); p.typeface = Typeface.DEFAULT_BOLD; p.textAlign = Paint.Align.CENTER; p.setShadowLayer(dp(3f), 0f, dp(1f), Color.BLACK)
-                    c.drawText(VizInfo.palettes[vizPal], vizRect.centerX(), vizRect.bottom - dp(10f), p)
+                    c.drawText(vizToast ?: VizInfo.palettes[vizPal], vizRect.centerX(), vizRect.bottom - dp(10f), p)
                     p.clearShadowLayer(); p.textAlign = Paint.Align.LEFT; p.alpha = 255
                     postInvalidateDelayed(33)
                 }
@@ -13553,6 +13579,18 @@ class MediaCardView(ctx: Context) : View(ctx) {
                     srcBtn.set(mid - bs / 2, cy + dp(2f), mid + bs / 2, cy + bs + dp(2f))
                 }
                 drawSrcFav(c, bs)
+            }
+        }
+        // the name of the style or colour set just chosen (a card without its own visualizer window shows it over the top)
+        if (vizRect.isEmpty || side) {
+            val since = System.currentTimeMillis() - palNameAt
+            val tn = vizToast
+            if (tn != null && since < 1600) {
+                p.style = Paint.Style.FILL; p.shader = null; p.color = Color.WHITE; p.alpha = (255 * (1f - (since / 1600f) * (since / 1600f) * (since / 1600f))).toInt().coerceIn(0, 255)
+                p.textSize = dp(13f); p.typeface = Typeface.DEFAULT_BOLD; p.textAlign = Paint.Align.CENTER; p.setShadowLayer(dp(3f), 0f, dp(1f), Color.BLACK)
+                c.drawText(tn, if (side && !vizRect.isEmpty) vizRect.centerX() else w / 2, if (side && !vizRect.isEmpty) vizRect.bottom - dp(10f) else dp(20f), p)
+                p.clearShadowLayer(); p.textAlign = Paint.Align.LEFT; p.alpha = 255
+                postInvalidateDelayed(33)
             }
         }
         drawCloseX(c)
@@ -13678,11 +13716,19 @@ class MediaCardView(ctx: Context) : View(ctx) {
                 hit(rPlay) -> onToggle?.invoke(); hit(rPrev) -> onPrev?.invoke(); hit(rNext) -> onNext?.invoke()
                 !favBtn.isEmpty && favBtn.contains(e.x, e.y) -> onFavs?.invoke()
                 !srcBtn.isEmpty && srcBtn.contains(e.x, e.y) -> onSources?.invoke()
-                !vizColBtn.isEmpty && hit(vizColBtn) -> { vizPal = (vizPal + 1) % VizInfo.palettes.size; sp.edit().putInt("vizPal", vizPal).apply(); palNameAt = System.currentTimeMillis(); invalidate() }
+                !vizColBtn.isEmpty && hit(vizColBtn) -> { vizPal = (vizPal + 1) % VizInfo.palettes.size; sp.edit().putInt("vizPal", vizPal).apply(); vizToast = VizInfo.palettes[vizPal]; palNameAt = System.currentTimeMillis(); invalidate() }
                 !srcBtn.isEmpty && hit(srcBtn) -> onSources?.invoke()
                 !favBtn.isEmpty && hit(favBtn) -> onFavs?.invoke()
-                !vizBtn.isEmpty && hit(vizBtn) -> { vizOn = !vizOn; sp.edit().putBoolean("vizOn", vizOn).apply(); if (!vizOn) AudioViz.stop(); invalidate() }
-                !vizRect.isEmpty && vizOn && vizRect.contains(e.x, e.y) -> { vizStyle = (vizStyle + 1) % VizInfo.styles.size; sp.edit().putInt("vizStyle", vizStyle).apply(); invalidate() }
+                !vizBtn.isEmpty && hit(vizBtn) -> {
+                    if (vizRect.isEmpty) {
+                        // a narrow card has no visualizer window to tap, so this button steps through the styles, with "Off" after the last one
+                        if (!vizOn) { vizOn = true; vizStyle = 0 } else if (vizStyle + 1 >= VizInfo.styles.size) { vizOn = false } else vizStyle++
+                        sp.edit().putBoolean("vizOn", vizOn).putInt("vizStyle", vizStyle).apply()
+                        vizToast = if (vizOn) VizInfo.styles[vizStyle] else "Visualizer off"; palNameAt = System.currentTimeMillis()
+                    } else { vizOn = !vizOn; sp.edit().putBoolean("vizOn", vizOn).apply() }
+                    if (!vizOn) AudioViz.stop(); invalidate()
+                }
+                !vizRect.isEmpty && vizOn && vizRect.contains(e.x, e.y) -> { vizStyle = (vizStyle + 1) % VizInfo.styles.size; sp.edit().putInt("vizStyle", vizStyle).apply(); vizToast = VizInfo.styles[vizStyle]; palNameAt = System.currentTimeMillis(); invalidate() }
                 else -> onTap?.invoke()
             }
         }
