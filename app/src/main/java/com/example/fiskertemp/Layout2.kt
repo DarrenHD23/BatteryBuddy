@@ -451,6 +451,8 @@ class RoadView(ctx: Context) : View(ctx) {
     var unmoved: (() -> FloatArray?)? = null
     /** ADAS view, car moved down under the media player: nothing (road, lines, cars) is drawn above this y. */
     var clipTop = 0f
+    /** Layout 5: nothing is drawn outside this box (the road view's plate). */
+    var clipBox: android.graphics.RectF? = null
     var speedKmh = 0f
         set(v) { field = v; if (v >= 1f && !animating) postInvalidateOnAnimation() }
     private var animating = false
@@ -948,6 +950,7 @@ class RoadView(ctx: Context) : View(ctx) {
         val carLeft = (lb[0] - la[0]).toFloat()
         c.save()
         if (clipTop > 0f) c.clipRect(0f, clipTop, width.toFloat(), height.toFloat())
+        clipBox?.let { c.clipRect(it) }
         mapU = u; mapLeft = carLeft + (cvW - 302f * u) / 2f; mapTop = carTop; parNow = par; tiltNow = (car as? CarView)?.tilt ?: 1f; bendFn = { 0f }
         c.translate(carLeft + (cvW - 302f * u) / 2f, carTop)
         c.scale(u, u)
@@ -1648,7 +1651,7 @@ class Car3dView(ctx: Context, private val viewer: Boolean = false, private val o
 /** A transparent full-size layer above everything that draws the other objects around the car, using the road view's map. Takes no touches. */
 class ObjectsView(ctx: Context, private val road: RoadView) : View(ctx) {
     init { isClickable = false; isFocusable = false; road.overlay = this }
-    override fun onDraw(c: Canvas) { c.save(); if (road.clipTop > 0f) c.clipRect(0f, road.clipTop, width.toFloat(), height.toFloat()); road.drawObjects(c); c.restore() }
+    override fun onDraw(c: Canvas) { c.save(); if (road.clipTop > 0f) c.clipRect(0f, road.clipTop, width.toFloat(), height.toFloat()); road.clipBox?.let { c.clipRect(it) }; road.drawObjects(c); c.restore() }
 }
 
 

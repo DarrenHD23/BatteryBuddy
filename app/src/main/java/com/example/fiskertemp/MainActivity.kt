@@ -4967,7 +4967,7 @@ class MainActivity : Activity() {
     private var l5ArrangeKey = 0L
     private var l5ArrangeAt = 0L
     private fun l5Arrange(force: Boolean = false) {
-        if (layoutRecreating || !::l5Chrome.isInitialized || !::l5Climate.isInitialized || !::dashRoot.isInitialized || dashRoot.width <= 0 || dashRoot.height <= 0 || !curLayout5()) return
+        if (layoutRecreating || !::l5Chrome.isInitialized || !::l5Climate.isInitialized || !::dashRoot.isInitialized || dashRoot.width <= 0 || dashRoot.height <= 0 || !curLayout5()) { if (::roadView.isInitialized && roadView.clipBox != null && !curLayout5()) { roadView.clipBox = null; roadView.invalidate() }; return }
         // the sections only move when the screen changes: unchanged, the full pass runs at most about once a second (to put back anything the other layouts' code reset)
         val key = dashRoot.width * 100003L + dashRoot.height
         val nowMs = android.os.SystemClock.uptimeMillis()
@@ -4999,6 +4999,11 @@ class MainActivity : Activity() {
         val tripTop = (if (showMedia) mediaTop - sgm else if (showClim) climTop - sg else bottomLimit) - tripH
         val topH = (tripTop - sg - dp(10) - rowTop).coerceAtLeast(dp(160))      // (the plates reach a little past their boxes)
         val wc = rowW - 2 * s      // the middle column
+        if (::roadView.isInitialized) {      // the road lines stop inside the road view's plate
+            val rhdC = prefs().getBoolean("rhd", false); val rx = if (rhdC) side else W - side - s
+            val nb = RectF(rx.toFloat() + dp(4), (rowTop + dp(6)).toFloat(), (rx + s).toFloat() - dp(4), (rowTop + topH - dp(6)).toFloat())
+            if (roadView.clipBox != nb) { roadView.clipBox = nb; roadView.invalidate(); if (::objView.isInitialized) objView.invalidate() }
+        }
         if (::l5Extras.isInitialized) { val gb = RectF(side.toFloat(), rowTop.toFloat(), (side + s).toFloat(), (rowTop + topH).toFloat()); val rb = rowTop + minOf(s, topH) * 0.97f; if (l5Extras.gauge != gb || l5Extras.ringBottom != rb) { l5Extras.gauge = gb; l5Extras.ringBottom = rb; l5Extras.invalidate() } }
         // the gauge and the road: equal squares, the same height
         run {
@@ -6014,7 +6019,10 @@ class MainActivity : Activity() {
             // parked and nothing being touched or flashing: look at the values less often (the gauges still glide by themselves)
             val sn = canSnap
             val calm = !simOn && !allObjects && !adasMode && cardMode == 0 && (sn.speedKmh ?: 0.0) < 1.0 && !sn.leftInd && !sn.rightInd && sn.brakeBcm != true && sn.brakeVcu != true
-            if (dashShown) ui.postDelayed(this, if (calm) 700L else 300L)
+            if (dashShown) {      // the clock and the elapsed time change on whole seconds: wake just after each one, so they count evenly
+                val toSec = 1030L - System.currentTimeMillis() % 1000L
+                ui.postDelayed(this, if (calm) (if (toSec > 1000L) toSec - 1000L else toSec) else minOf(300L, if (toSec > 1000L) toSec - 1000L else toSec))
+            }
         }
     }
 
