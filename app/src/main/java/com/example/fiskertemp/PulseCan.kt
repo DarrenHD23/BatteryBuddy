@@ -1220,8 +1220,8 @@ object Root {
     class Result(val ok: Boolean, val out: String, val code: Int, val timedOut: Boolean)
 
     private val forms = listOf<Pair<String, (String) -> List<String>>>(
+        "su 0 sh -c" to { c -> listOf("su", "0", "sh", "-c", c) },      // the Pulse's own su: first, so a start does not spend a wasted try on the other form
         "su -c" to { c -> listOf("su", "-c", c) },
-        "su 0 sh -c" to { c -> listOf("su", "0", "sh", "-c", c) },
         "su root sh -c" to { c -> listOf("su", "root", "sh", "-c", c) },
     )
     @Volatile private var form = -1

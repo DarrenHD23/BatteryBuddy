@@ -8289,7 +8289,6 @@ class MainActivity : Activity() {
                 EventLog.add("CAN reading will start in ${canStartDelayMs / 1000} s")
                 ui.postDelayed({ if (useCan && pulse === p && !pausedHidden) p.start() }, canStartDelayMs)
             } else p.start()
-            Thread { try { Thread.sleep(8000L) } catch (e: InterruptedException) { }; rootCheck()?.let { w -> ui.post { toast(w) } } }.start()
             ui.post(canTick)
         } else {
             pulse?.stop()
