@@ -93,7 +93,7 @@ function openings(dt,snap){
 // ---- solar roof: ONE small texture shared by every instance of both solar materials (so by both roof halves); the colour field never restarts at the seam.
 // Power colour scale (as the car's own SolarSky screen): 0 W green -> cyan -> orange / red at the configured full-scale power (250 W). While the roof makes power, a pulse of that colour
 // runs along the circuit traces from the two outer ends of the roof toward the middle (u is continuous along the roof, so "distance from the nearest end" is the same on both halves).
-const NEUTRAL=new THREE.Color('#293b48'),_t=new THREE.Color(),_s=new THREE.Color();let cellTex=null,solarKey='',solarOn=false,lastSolar=0,solPh=0,solClk=0,solF=0;
+const NEUTRAL=new THREE.Color('#293b48'),_w=new THREE.Color(1,1,1),_t=new THREE.Color(),_s=new THREE.Color();let cellTex=null,solarKey='',solarOn=false,lastSolar=0,solPh=0,solClk=0,solF=0;
 const SCALE=[[0,'#1cff2a'],[.12,'#1cff2a'],[.26,'#00d2ff'],[.62,'#00d2ff'],[.70,'#ff9a00'],[1,'#ff2a00']].map(a=>[a[0],new THREE.Color(a[1])]);
 function scaleColor(f,out){let i=1;while(i<SCALE.length-1&&f>SCALE[i][0])i++;const a=SCALE[i-1],b=SCALE[i];return out.copy(a[1]).lerp(b[1],Math.max(0,Math.min(1,(f-a[0])/(b[0]-a[0]))))}
 const sm=(a,b,x)=>{x=Math.max(0,Math.min(1,(x-a)/(b-a)));return x*x*(3-2*x)};
@@ -115,7 +115,7 @@ function solar(now){
     // the traces (shared texture): dim line colour, with the pulse running over it
     if(!solarOn)_t.copy(NEUTRAL).multiplyScalar(VIEWER?.9:.22);   // no power (0 W or no signal): nothing lit, no colour
     else{const u=x/255,dd=Math.min(u,1-u)*2,e=(dd-ph)/(VIEWER?.10:.14),I=Math.exp(-e*e)*(1-sm(.95,1.3,ph));
-      _t.copy(NEUTRAL).multiplyScalar(VIEWER?.9:.22).lerp(_s,Math.min(1,I*(VIEWER?1:1.05)));_t.lerp(new THREE.Color(1,1,1),I*.08)}     // faint grey-blue at rest; the power colour only where the pulse runs
+      _t.copy(NEUTRAL).multiplyScalar(VIEWER?.9:.22).lerp(_s,Math.min(1,I*(VIEWER?1:1.05)));_t.lerp(_w,I*.08)}     // faint grey-blue at rest; the power colour only where the pulse runs
     _t.convertLinearToSRGB();
     for(let y=0;y<2;y++){const i=(y*256+x)*4;d[i]=Math.round(_t.r*255);d[i+1]=Math.round(_t.g*255);d[i+2]=Math.round(_t.b*255);d[i+3]=255}
     // the cells: one steady colour, no animation
@@ -225,7 +225,7 @@ function lamps(){if(st.bglow!==glowMode)applyGlowMode();
 
 // ---- full-screen viewer: drawn at 2.5-3x the screen's pixels and scaled down; at the normal 1-2x while a finger is moving it, sharp again 0.3 s after
 let qHi=true,qT=0;
-function pxr(){const dpr=window.devicePixelRatio||1;if(!VIEWER||!qHi)return Math.min(dpr,2);const w=cv.clientWidth,h=cv.clientHeight;return Math.max(1,Math.min(3,Math.max(dpr*1.5,2.5),Math.sqrt(7.5e6/Math.max(1,w*h))))}
+function pxr(){const dpr=window.devicePixelRatio||1;if(!VIEWER||!qHi)return Math.min(dpr,1.5);const w=cv.clientWidth,h=cv.clientHeight;return Math.max(1,Math.min(3,Math.max(dpr*1.5,2.5),Math.sqrt(7.5e6/Math.max(1,w*h))))}
 function setQ(hi){if(!VIEWER||qHi===hi)return;qHi=hi;size='';resize()}
 function moving(){clearTimeout(qT);setQ(false)}
 function settled(){clearTimeout(qT);qT=setTimeout(()=>{if(!orb.auto)setQ(true)},300)}
@@ -291,14 +291,14 @@ function applyBody(){
   dirty=true}
 function loop(now){
   requestAnimationFrame(loop);
-  if(now-lastDraw<33)return;                          // about 30 fps
+  if(now-lastDraw<40)return;                          // about 25 fps (less power)
   const dt=Math.min(.1,(now-last)/1000);last=now;lastDraw=now;
   const g=st.rear?1:smooth(Math.min(1,st.speed/10));
   const w=wheelPre?wheelPre.radius_m:TWIN_RADIUS;
   const wantYaw=!st.follow?0:Math.max(-YAW_MAX,Math.min(YAW_MAX,st.turn*YAW_K));       // the car body turns toward the road bend (positive = right here)
   const moving=st.speed>.5,settling=Math.abs(tilt-g)>.003||Math.abs(yaw-wantYaw)>.02||Math.abs(steer-st.turn)>.05,blinking=false;
   resize();     // a bigger or smaller view must be redrawn even when idle, or the old small picture is stretched
-  if(solarOn&&now-lastSolar>32){lastSolar=now;solar(now)}
+  if(solarOn&&now-lastSolar>66){lastSolar=now;solar(now)}
   if(!(moving||settling||openMoving||dirty||(VIEWER&&orb.auto)))return;     // idle: draw nothing
   tilt+=(g-tilt)*Math.min(1,dt*1.1);if(Math.abs(tilt-g)<.004)tilt=g;
   if(moving){spin=(spin-st.speed/3.6*dt/w)%(2*Math.PI)}

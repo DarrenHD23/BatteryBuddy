@@ -800,7 +800,7 @@ class PulseCan(
         // Checked before the payload is parsed, so a frame that will be dropped costs almost nothing.
         val slot = bus * 0x800 + id
         val tnow = System.currentTimeMillis()
-        val gap = if (id == 0x234 || id == 0x335) 40L else 90L
+        val gap = if (id == 0x234 || id == 0x335) 40L else 130L
         val prev = lastSeen[slot]
         val limited = prev != 0L && tnow - prev < gap
         // the latest 0x528/0x530/0x534 are always kept (the fan and climate senders read them)

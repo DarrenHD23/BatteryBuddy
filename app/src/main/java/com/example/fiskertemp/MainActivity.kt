@@ -6000,7 +6000,7 @@ class MainActivity : Activity() {
             // parked and nothing being touched or flashing: look at the values less often (the gauges still glide by themselves)
             val sn = canSnap
             val calm = !simOn && !allObjects && !adasMode && cardMode == 0 && (sn.speedKmh ?: 0.0) < 1.0 && !sn.leftInd && !sn.rightInd && sn.brakeBcm != true && sn.brakeVcu != true
-            if (dashShown) ui.postDelayed(this, if (calm) 400L else 200L)
+            if (dashShown) ui.postDelayed(this, if (calm) 700L else 300L)
         }
     }
 
