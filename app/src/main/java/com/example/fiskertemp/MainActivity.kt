@@ -5273,6 +5273,7 @@ class MainActivity : Activity() {
     }
 
     private var car3dLostAt = 0L
+    private var car3dStartWait = false
     private fun syncCar3d(root: FrameLayout) {
         if (!::carView.isInitialized || !::roadView.isInitialized) return
         val show = wantLive3d() && (roadView.visibility == View.VISIBLE || l1cApplied) && carView.isShown && carView.width > 0
@@ -5291,6 +5292,9 @@ class MainActivity : Activity() {
         }
         if (car3dLostAt != 0L) { car3dLostAt = 0L; if (v != null && v.live) { v.visibility = View.VISIBLE; carView.spriteCar = false } }
         if (v == null) {
+            // at the start of the app the 3D car waits a few seconds (the drawn car shows meanwhile), so loading the model does not land on top of the screens being built and the CAN reader starting
+            val sinceStart = android.os.SystemClock.uptimeMillis() - android.os.Process.getStartUptimeMillis()
+            if (sinceStart < 4500L) { carView.spriteCar = true; if (!car3dStartWait) { car3dStartWait = true; ui.postDelayed({ car3dStartWait = false; try { syncCar3d(root) } catch (e: Exception) { } }, 4600L - sinceStart) }; return }
             v = Car3dView(this) { ok -> runOnUiThread { carView.spriteCar = !ok; car3d?.visibility = if (ok) View.VISIBLE else View.GONE; if (!ok) { car3d?.let { root.removeView(it); it.destroy() }; car3d = null; failed3d = true } } }
             v.visibility = View.INVISIBLE
             car3d = v
@@ -8257,7 +8261,7 @@ class MainActivity : Activity() {
     }
 
     private var firstCanStart = true
-    private val canStartDelayMs = 5000L
+    private val canStartDelayMs = 9000L      // after the 3D car has loaded (it starts at about 4.5 s)
 
     private fun applySource(pulseMode: Boolean) {
         useCan = pulseMode
