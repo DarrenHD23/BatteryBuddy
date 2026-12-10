@@ -434,6 +434,7 @@ class MainActivity : Activity() {
         if (reopenDash) prefs().edit().remove("reopenDash").apply()
         if (reopenDash || getSharedPreferences("prefs", MODE_PRIVATE).getBoolean("dashDefault", false)) showDashboard(true)
         val tDash = android.os.SystemClock.uptimeMillis()
+        EventLog.add("startup timing: first setup ${tUi0 - tStart} ms, screens built ${tUi1 - tUi0} ms, data source ${tSrc - tUi1} ms, dashboard ${tDash - tSrc} ms, since process start ${tDash - android.os.Process.getStartUptimeMillis()} ms")
         // the auto-save listener is not needed in the first seconds (it ignores changes while the app starts up), so it is put in place after the first screen is up
         ui.postDelayed({ if (!isFinishing && !isDestroyed) registerPresetAutoSave() }, 3000)
         initClimateRestore()
