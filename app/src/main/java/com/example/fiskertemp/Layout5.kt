@@ -562,11 +562,12 @@ class L5Extras(ctx: Context) : View(ctx) {
 
     private fun drawUnderGauge(c: Canvas, g: RectF) {
         val x0 = g.left + 12f * d; val x1 = g.right - 12f * d
-        val y0 = ringBottom + 8f * d
-        val avail = g.bottom - 10f * d - y0
+        val y00 = ringBottom + 8f * d
+        val avail = g.bottom - 10f * d - y00
         if (avail < 48f * d || x1 - x0 < 80f * d) return
-        // the battery bar
+        // the battery bar: with no room for the graph it sits at the bottom of its box
         val bh = minOf(46f * d, avail)
+        val y0 = if (avail < 116f * d) g.bottom - 10f * d - bh else y00
         val track = RectF(x0, y0, x1, y0 + bh)
         recess(c, track, 11f * d)
         val s = soc

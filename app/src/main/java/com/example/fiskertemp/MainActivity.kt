@@ -2201,7 +2201,7 @@ class MainActivity : Activity() {
 
     // ------------------------------------------------------- Layout 2 presets (up to 6)
     /** Settings that belong to the car, the install or the user's data rather than to how the screen looks: a preset leaves them alone. */
-    private val presetSkip = setOf("firstRunDone", "vizOn", "vizStyle", "vizPal", "currentPreset", "startupPreset", "presets", "presetsL2", "presetsL1", "devToken", "betaOn", "betaUnlocked", "extUpdate", "updDeferred", "source", "legacyCan", "canSafe", "testNoCan", "testNoReader", "testOldIds", "testCruise", "testChgB1", "testChgB2", "testTx610", "climateTx", "radioFavs", "reopenSettings", "reopenDash", "adasRestore", "adasOn", "spdAdjMph", "spdAdjKmh", "packKwh", "disclaimerOk", "disclaimerAt", "disclaimerVer", "carName", "carPaint", "carWheel", "solarDay", "solarDayMin", "solarDayMax", "lastDriveMode", "simSlider", "simSolarSlider", "presetAutoSave", "climLast", "lastElapsed", "lastElapsedWall", "lastV12", "lastV12At", "minV12", "supplyScanVer", "panicLoggedBoot", "exitLogged", "guardianVer", "logSendOk", "installId")
+    private val presetSkip = setOf("firstRunDone", "vizOn", "vizStyle", "vizPal", "currentPreset", "startupPreset", "presets", "presetsL2", "presetsL1", "devToken", "betaOn", "betaUnlocked", "extUpdate", "updDeferred", "source", "legacyCan", "canSafe", "testNoCan", "testNoReader", "canReaderOn", "testOldIds", "testCruise", "testChgB1", "testChgB2", "testTx610", "climateTx", "radioFavs", "reopenSettings", "reopenDash", "adasRestore", "adasOn", "spdAdjMph", "spdAdjKmh", "packKwh", "disclaimerOk", "disclaimerAt", "disclaimerVer", "carName", "carPaint", "carWheel", "solarDay", "solarDayMin", "solarDayMax", "lastDriveMode", "simSlider", "simSolarSlider", "presetAutoSave", "climLast", "lastElapsed", "lastElapsedWall", "lastV12", "lastV12At", "minV12", "supplyScanVer", "panicLoggedBoot", "exitLogged", "guardianVer", "logSendOk", "installId")
 
     private fun curLayout() = prefs().getInt("layout", 1).let { if (it == 2) 2 else if (it == 3 || it == 5) 3 else 1 }
     /** Layout 5 (the gunmetal plates) is Layout 3 underneath, with its own saved card positions and the chrome view behind the cards. */
@@ -4526,8 +4526,8 @@ class MainActivity : Activity() {
             setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("testTx610", on).apply(); toast("Takes effect the next time the app starts") }
         }, 0)
         devBox.add(CheckBox(this).apply {
-            text = "TEST 2: do not start the CAN reader (most readings show --). Takes effect the next time the app starts"; isChecked = prefs().getBoolean("testNoReader", false)
-            setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("testNoReader", on).apply(); toast("Takes effect the next time the app starts") }
+            text = "Enable the CAN reader (off by default; most readings show -- while it is off). Takes effect the next time the app starts"; isChecked = prefs().getBoolean("canReaderOn", false)
+            setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("canReaderOn", on).apply(); toast("Takes effect the next time the app starts") }
         }, 0)
         devBox.add(CheckBox(this).apply {
             text = "Charging test window: show it when the car is plugged in or charging (and for 15 s after the app starts)"; isChecked = prefs().getBoolean("chgWin", false)
@@ -4996,7 +4996,7 @@ class MainActivity : Activity() {
         val climTop = bottomLimit - climH
         val mediaTop = (if (showClim) climTop - sg else bottomLimit) - mediaH
         val tripTop = (if (showMedia) mediaTop - sg else if (showClim) climTop - sg else bottomLimit) - tripH
-        val topH = (tripTop - sg - rowTop).coerceAtLeast(dp(160))
+        val topH = (tripTop - sg - dp(10) - rowTop).coerceAtLeast(dp(160))      // (the plates reach a little past their boxes)
         val wc = rowW - 2 * s      // the middle column
         if (::l5Extras.isInitialized) { val gb = RectF(side.toFloat(), rowTop.toFloat(), (side + s).toFloat(), (rowTop + topH).toFloat()); val rb = rowTop + minOf(s, topH) * 0.97f; if (l5Extras.gauge != gb || l5Extras.ringBottom != rb) { l5Extras.gauge = gb; l5Extras.ringBottom = rb; l5Extras.invalidate() } }
         // the gauge and the road: equal squares, the same height
@@ -5010,8 +5010,8 @@ class MainActivity : Activity() {
             set(dashGaugeRow.getChildAt(gi), 1f, 0, 0); set(dashGaugeRow.getChildAt(1), 1f, if (rhd) 0 else wc, if (rhd) wc else 0); set(dashGaugeRow.getChildAt(zi), 0f, 0, 0)
             // the car sits at the bottom of the road box (its size still comes from the box width), so there is road ahead of it
             (dashMid as? LinearLayout)?.gravity = Gravity.BOTTOM
-            (carView.layoutParams as? LinearLayout.LayoutParams)?.let { cl -> val ch = (s * 0.5f).toInt(); if (carView.parent === dashMid && (cl.height != ch || cl.weight != 0f)) { cl.height = ch; cl.weight = 0f; carView.layoutParams = cl } }
-            carView.translationY = 0f      // half the size, at the bottom of its box
+            (carView.layoutParams as? LinearLayout.LayoutParams)?.let { cl -> val ch = (s * 0.575f).toInt(); if (carView.parent === dashMid && (cl.height != ch || cl.weight != 0f)) { cl.height = ch; cl.weight = 0f; carView.layoutParams = cl } }
+            carView.translationY = s * 0.15f      // at the bottom of its box, then a little lower still (the car is drawn above the middle of its box)
             (tripSpacer.layoutParams as LinearLayout.LayoutParams).let { if (it.height != 0) { it.height = 0; it.weight = 0f; tripSpacer.layoutParams = it } }
         }
         // the middle column: the window, and the three symbols stacked in it
