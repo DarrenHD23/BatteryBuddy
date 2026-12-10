@@ -3512,6 +3512,7 @@ class MainActivity : Activity() {
     }
     private fun cardKey(name: String) = "cardPos_L${if (curLayout5()) 5 else curLayout()}_${cardCls()}_$name${if (curLayout() == 3 && prefs().getBoolean("rhd", false)) "_rhd" else ""}${if (adasMode) "_adas" else ""}"      // the ADAS view keeps its own positions
     private fun readCard(name: String): FloatArray? {
+        if (name == "trip" && curLayout5()) return null      // Layout 5 places the trip row itself, from the screen size (an old saved place would leave it too high)
         val sv = prefs().getString(cardKey(name), null) ?: return null
         val a = sv.split(",").mapNotNull { it.toFloatOrNull() }
         return if (a.size == 3) floatArrayOf(a[0], a[1], a[2].coerceIn(0.4f, 2.6f)) else if (a.size == 5) floatArrayOf(a[0], a[1], a[2].coerceIn(0.4f, 2.6f), a[3], a[4]) else null
@@ -4980,7 +4981,7 @@ class MainActivity : Activity() {
         if (::climateView.isInitialized && climateView.visibility == View.VISIBLE && !climateView.maximized && !climateView.seatOnly) { climateView.allowHide = true; climateView.visibility = View.GONE; climateView.allowHide = false }
         val W = dashRoot.width; val H = dashRoot.height
         val side = dp(14); val rowW = W - 2 * side
-        val rowTop = dp(62); val sg = dp(22)
+        val rowTop = dp(78); val sg = dp(16)
         val tripH = dp(72); val mediaH = dp(124); val climMin = dp(230); val climMax = dp(340)
         val bottomLimit = H - dp(80)      // the recessed strip with the buttons starts 66 dp from the bottom
         val avail = bottomLimit - rowTop
@@ -5009,8 +5010,8 @@ class MainActivity : Activity() {
             set(dashGaugeRow.getChildAt(gi), 1f, 0, 0); set(dashGaugeRow.getChildAt(1), 1f, if (rhd) 0 else wc, if (rhd) wc else 0); set(dashGaugeRow.getChildAt(zi), 0f, 0, 0)
             // the car sits at the bottom of the road box (its size still comes from the box width), so there is road ahead of it
             (dashMid as? LinearLayout)?.gravity = Gravity.BOTTOM
-            (carView.layoutParams as? LinearLayout.LayoutParams)?.let { cl -> if (carView.parent === dashMid && (cl.height != s || cl.weight != 0f)) { cl.height = s; cl.weight = 0f; carView.layoutParams = cl } }
-            carView.translationY = if (carView.parent === dashMid && dashMid.height > carView.bottom) (dashMid.height - carView.bottom) * 0.6f else 0f      // a little above the bottom edge, not on it
+            (carView.layoutParams as? LinearLayout.LayoutParams)?.let { cl -> val ch = (s * 0.5f).toInt(); if (carView.parent === dashMid && (cl.height != ch || cl.weight != 0f)) { cl.height = ch; cl.weight = 0f; carView.layoutParams = cl } }
+            carView.translationY = 0f      // half the size, at the bottom of its box
             (tripSpacer.layoutParams as LinearLayout.LayoutParams).let { if (it.height != 0) { it.height = 0; it.weight = 0f; tripSpacer.layoutParams = it } }
         }
         // the middle column: the window, and the three symbols stacked in it
