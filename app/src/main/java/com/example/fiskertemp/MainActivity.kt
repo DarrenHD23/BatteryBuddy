@@ -4983,40 +4983,43 @@ class MainActivity : Activity() {
         val tripH = dp(72); val mediaH = dp(124); val climMin = dp(230); val climMax = dp(340)
         val bottomLimit = H - dp(80)      // the recessed strip with the buttons starts 66 dp from the bottom
         val avail = bottomLimit - rowTop
-        var s = ((rowW * 0.81f) / 2f).toInt()      // the side of each square: the middle column takes 19% of the width
-        fun need(sq: Int, m: Boolean, c: Boolean) = sq + sg + tripH + (if (m) sg + mediaH else 0) + (if (c) sg + climMin else 0)
-        var showMedia = true; var showClim = true
-        if (need(s, true, true) > avail) showClim = false
-        if (need(s, true, false) > avail) showMedia = false
-        if (need(s, false, false) > avail) s = (avail - (sg + tripH)).coerceIn(dp(110), s)
+        val s = ((rowW * 0.858f) / 2f).toInt()      // the width of the gauge box and of the road box; the middle column (light, sign, cruise) takes the rest, about 14%
+        // the trip row, the media card and the climate plate are stacked at the bottom, just above the buttons; the gauge, the middle column and the road take all the room above them
+        fun topFor(m: Boolean, c: Boolean, ch: Int) = avail - (tripH + sg) - (if (m) sg + mediaH else 0) - (if (c) sg + ch else 0)
+        var showMedia = true; var showClim = true; var climH = climMax
+        if (topFor(true, true, climH) < s) {
+            climH = (avail - (tripH + sg) - (sg + mediaH) - sg - s).coerceIn(climMin, climMax)
+            if (topFor(true, true, climH) < s) { showClim = false; if (topFor(true, false, 0) < s) showMedia = false }
+        }
+        val climTop = bottomLimit - climH
+        val mediaTop = (if (showClim) climTop - sg else bottomLimit) - mediaH
+        val tripTop = (if (showMedia) mediaTop - sg else if (showClim) climTop - sg else bottomLimit) - tripH
+        val topH = (tripTop - sg - rowTop).coerceAtLeast(dp(160))
         val wc = rowW - 2 * s      // the middle column
-        val climH = if (showClim) (avail - need(s, showMedia, false) - sg).coerceIn(climMin, climMax) else 0
-        val used = need(s, showMedia, false) + (if (showClim) sg + climH else 0)
-        val gaps = 1 + (if (showMedia) 1 else 0) + (if (showClim) 1 else 0)
-        val g2 = sg + ((avail - used).coerceAtLeast(0) / gaps).coerceAtMost(dp(10))      // spare room goes into the gaps, a little
-        val tripTop = rowTop + s + g2
-        val mediaTop = tripTop + tripH + g2
-        val climTop = mediaTop + mediaH + g2
         // the gauge and the road: equal squares, the same height
         run {
             val rl = dashGaugeRow.layoutParams as FrameLayout.LayoutParams
-            val bm = H - (rowTop + s)
+            val bm = H - (rowTop + topH)
             if (rl.topMargin != rowTop || rl.bottomMargin != bm || rl.leftMargin != side || rl.rightMargin != side) { rl.setMargins(side, rowTop, side, bm); dashGaugeRow.layoutParams = rl }
             val rhd = prefs().getBoolean("rhd", false)
             val gi = if (rhd) 2 else 0; val zi = if (rhd) 0 else 2
-            fun set(v: View, w: Float, l: Int, r: Int) { val lp = v.layoutParams as LinearLayout.LayoutParams; if (lp.weight != w || lp.height != s || lp.leftMargin != l || lp.rightMargin != r || lp.topMargin != 0 || lp.bottomMargin != 0) { lp.weight = w; lp.width = 0; lp.height = s; lp.setMargins(l, 0, r, 0); v.layoutParams = lp } }
+            fun set(v: View, w: Float, l: Int, r: Int) { val lp = v.layoutParams as LinearLayout.LayoutParams; if (lp.weight != w || lp.height != topH || lp.leftMargin != l || lp.rightMargin != r || lp.topMargin != 0 || lp.bottomMargin != 0) { lp.weight = w; lp.width = 0; lp.height = topH; lp.setMargins(l, 0, r, 0); v.layoutParams = lp } }
             set(dashGaugeRow.getChildAt(gi), 1f, 0, 0); set(dashGaugeRow.getChildAt(1), 1f, if (rhd) 0 else wc, if (rhd) wc else 0); set(dashGaugeRow.getChildAt(zi), 0f, 0, 0)
+            // the car sits at the bottom of the road box (its size still comes from the box width), so there is road ahead of it
+            (dashMid as? LinearLayout)?.gravity = Gravity.BOTTOM
+            (carView.layoutParams as? LinearLayout.LayoutParams)?.let { cl -> if (carView.parent === dashMid && (cl.height != s || cl.weight != 0f)) { cl.height = s; cl.weight = 0f; carView.layoutParams = cl } }
+            carView.translationY = 0f
             (tripSpacer.layoutParams as LinearLayout.LayoutParams).let { if (it.height != 0) { it.height = 0; it.weight = 0f; tripSpacer.layoutParams = it } }
         }
         // the middle column: the window, and the three symbols stacked in it
         run {
             val inset = dp(17)
-            val box = RectF((side + s + inset).toFloat(), rowTop.toFloat(), (side + s + wc - inset).toFloat(), (rowTop + s).toFloat())
+            val box = RectF((side + s + inset).toFloat(), rowTop.toFloat(), (side + s + wc - inset).toFloat(), (rowTop + topH).toFloat())
             l5MidBox = if (box.width() > dp(30)) box else null
             if (box.width() > dp(30)) {
                 val cx = (box.left + box.right) / 2f; val iw = box.width(); val g4 = dp(4).toFloat()
                 val colTop = box.top + dp(8); val colH = box.height() - dp(16)
-                val lightH = (colH * 0.34f).toInt(); val lightW = minOf((lightH * 0.47f).toInt(), iw.toInt())
+                val lightH = minOf(colH * 0.34f, iw * 1.9f).toInt(); val lightW = minOf((lightH * 0.47f).toInt(), iw.toInt())
                 val distH = dp(20)
                 val signS = minOf(iw * 0.9f, colH * 0.25f)
                 val lightTop = colTop; val distTop = lightTop + lightH; val signTop = distTop + distH + g4
@@ -5025,7 +5028,7 @@ class MainActivity : Activity() {
                 val slotBottom = signTop + (if (dashSlot.height > 0) dashSlot.height * sc else signS * 1.3f)      // the source label under the sign is part of the slot
                 val cruiseAvail = (box.bottom - dp(6) - (slotBottom + g4)).coerceAtLeast(dp(30).toFloat())
                 val cz = minOf(cruiseAvail / 1.55f, iw * 0.7f).coerceAtLeast(dp(18).toFloat()).toInt()
-                val cruiseTop = slotBottom + g4 + (cruiseAvail - cz * 1.55f).coerceAtLeast(0f) * 0.6f      // lower in the column, a little
+                val cruiseTop = slotBottom + g4 + (cruiseAvail - cz * 1.55f).coerceAtLeast(0f)      // at the bottom of the column
                 (dashLight.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
                     if (lp.width != lightW || lp.height != lightH || lp.gravity != (Gravity.TOP or Gravity.START) || lp.leftMargin != 0 || lp.topMargin != 0) { lp.width = lightW; lp.height = lightH; lp.gravity = Gravity.TOP or Gravity.START; lp.setMargins(0, 0, 0, 0); dashLight.layoutParams = lp }
                     dashLight.scaleX = 1f; dashLight.scaleY = 1f
@@ -8498,7 +8501,7 @@ class MainActivity : Activity() {
         dashRange.set(s.rangeKm?.let { String.format("%.0f", if (mph) it * 0.621371 else it) } ?: "--", if (s.rangeKm != null) (if (mph) "mi" else "km") else "", "RANGE", dashDay)
         val b = RectF(); cardScreenBox(dashSpeedGauge, b)
         val ro = IntArray(2); dashRoot.getLocationInWindow(ro)
-        val gw = b.width(); val gh = b.height()
+        val gw = b.width(); val gh = if (curLayout5()) minOf(b.width(), b.height()) else b.height()      // (Layout 5: the gauge is a square at the top of a taller box)
         val l5 = curLayout5()      // Layout 5: a little smaller and further into the corners, so they sit inside the window either side of the gauge
         val sz = gw * (if (l5) 48f else 46f) / 640f
         for ((v, fx) in listOf(dashBatPct to (if (l5) 104f else 140f) / 640f, dashRange to (if (l5) 536f else 500f) / 640f)) {
