@@ -67,6 +67,7 @@ class Layout5Chrome(ctx: Context) : View(ctx) {
             h = h * 31 + (loc[0] - ox); h = h * 31 + (loc[1] - oy)
             h = h * 31 + (v.width * v.scaleX).toInt(); h = h * 31 + (v.height * v.scaleY).toInt()
         }
+        status()?.let { st -> h = h * 31 + (st.mode?.hashCode() ?: 0); h = h * 31 + (if (st.ready) 1 else 0); h = h * 31 + st.gear; h = h * 31 + (if (st.adasOn) 1 else 0); h = h * 31 + st.clock.hashCode(); h = h * 31 + st.ampm.hashCode(); h = h * 31 + (st.heading?.hashCode() ?: 0) }      // the bar's own readings: a gear change has to repaint it
         for (r in extras()) { h = h * 31 + r.left.toInt(); h = h * 31 + r.top.toInt(); h = h * 31 + r.width().toInt(); h = h * 31 + r.height().toInt() }
         return h * 31 + width * 7 + height + (if (showBar) 1 else 0) + (if (showStrip) 2 else 0)
     }

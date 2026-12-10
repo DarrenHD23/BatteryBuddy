@@ -4982,20 +4982,20 @@ class MainActivity : Activity() {
         if (::climateView.isInitialized && climateView.visibility == View.VISIBLE && !climateView.maximized && !climateView.seatOnly) { climateView.allowHide = true; climateView.visibility = View.GONE; climateView.allowHide = false }
         val W = dashRoot.width; val H = dashRoot.height
         val side = dp(14); val rowW = W - 2 * side
-        val rowTop = dp(78); val sg = dp(16)
+        val rowTop = dp(78); val sg = dp(16); val sgc = dp(28)      // sgc: the gap between the media card and the climate plate
         val tripH = dp(72); val mediaH = dp(124); val climMin = dp(230); val climMax = dp(340)
         val bottomLimit = H - dp(80)      // the recessed strip with the buttons starts 66 dp from the bottom
         val avail = bottomLimit - rowTop
         val s = ((rowW * 0.858f) / 2f).toInt()      // the width of the gauge box and of the road box; the middle column (light, sign, cruise) takes the rest, about 14%
         // the trip row, the media card and the climate plate are stacked at the bottom, just above the buttons; the gauge, the middle column and the road take all the room above them
-        fun topFor(m: Boolean, c: Boolean, ch: Int) = avail - (tripH + sg) - (if (m) sg + mediaH else 0) - (if (c) sg + ch else 0)
+        fun topFor(m: Boolean, c: Boolean, ch: Int) = avail - (tripH + sg) - (if (m) sg + mediaH else 0) - (if (c) sgc + ch else 0)
         var showMedia = true; var showClim = true; var climH = climMax
         if (topFor(true, true, climH) < s) {
-            climH = (avail - (tripH + sg) - (sg + mediaH) - sg - s).coerceIn(climMin, climMax)
+            climH = (avail - (tripH + sg) - (sg + mediaH) - sgc - s).coerceIn(climMin, climMax)
             if (topFor(true, true, climH) < s) { showClim = false; if (topFor(true, false, 0) < s) showMedia = false }
         }
         val climTop = bottomLimit - climH
-        val mediaTop = (if (showClim) climTop - sg else bottomLimit) - mediaH
+        val mediaTop = (if (showClim) climTop - sgc else bottomLimit) - mediaH
         val tripTop = (if (showMedia) mediaTop - sg else if (showClim) climTop - sg else bottomLimit) - tripH
         val topH = (tripTop - sg - dp(10) - rowTop).coerceAtLeast(dp(160))      // (the plates reach a little past their boxes)
         val wc = rowW - 2 * s      // the middle column
@@ -5023,7 +5023,7 @@ class MainActivity : Activity() {
             if (box.width() > dp(30)) {
                 val cx = (box.left + box.right) / 2f; val iw = box.width(); val g4 = dp(4).toFloat()
                 val colTop = box.top + dp(8); val colH = box.height() - dp(16)
-                val lightH = minOf(colH * 0.34f, iw * 1.9f).toInt(); val lightW = minOf((lightH * 0.47f).toInt(), iw.toInt())
+                val lightH = (minOf(colH * 0.34f, iw * 1.9f) * 0.8f).toInt(); val lightW = minOf((lightH * 0.47f).toInt(), iw.toInt())
                 val distH = dp(20)
                 val signS = minOf(iw * 0.9f, colH * 0.25f)
                 val lightTop = colTop; val distTop = lightTop + lightH; val signTop = distTop + distH + g4
@@ -5567,7 +5567,7 @@ class MainActivity : Activity() {
         f.addView(l5Extras, FrameLayout.LayoutParams(-1, -1))
         l5Climate = L5Climate(this).apply {
             visibility = View.GONE
-            enabled = { ::climateView.isInitialized && climateView.fanControl }
+            enabled = { val on = prefs().getBoolean("climateTx", true); if (::climateView.isInitialized) climateView.fanControl = on; on }      // (the old Climate screen sets this only when it is opened, which Layout 5 never does)
             blocked = { toast("This control is off: tick the climate control option in Settings and restart") }
             onTemp = { drv, dir -> climateView.onTemp?.invoke(drv, dir) }
             onButton = { k -> climateView.onButton?.invoke(k) }
@@ -5576,7 +5576,7 @@ class MainActivity : Activity() {
             onRear = { on -> climateView.onRearDefrost?.invoke(on) }
             onWheel = { climateView.onWheel?.invoke() }
             onMode = { m -> climateView.onMode?.invoke(m) }
-            onSeats = { climateView.snap = if (simOn) simSnap else canSnap; climateView.fahrenheit = useFahrenheit; climateView.showSeatsOnly() }      // the same heated seat pop-up as the Climate screen
+            onSeats = { climateView.fanControl = prefs().getBoolean("climateTx", true); climateView.snap = if (simOn) simSnap else canSnap; climateView.fahrenheit = useFahrenheit; climateView.showSeatsOnly() }      // the same heated seat pop-up as the Climate screen
             rhd = prefs().getBoolean("rhd", false)
             btnMode = prefs().getInt("climBtn", 0)
             glyph = { c, g, r, cy, bw, bh, col, tag -> climateView.l5Glyph(c, g, r, cy, bw, bh, col, tag) }      // the Minimal screen's own icons
