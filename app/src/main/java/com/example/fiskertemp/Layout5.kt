@@ -505,3 +505,116 @@ class L5Climate(ctx: Context) : View(ctx) {
         return true
     }
 }
+
+/**
+ * Layout 5: what fills the room under the gauge and in the middle column. Under the gauge: the battery as a bar (percentage, range) and the last minute of
+ * power as a line; in the middle column: a vertical power bar. All of it uses the gauge's own colour gradient. It only draws (it takes no touches).
+ */
+class L5Extras(ctx: Context) : View(ctx) {
+    var gauge: RectF? = null          // the gauge's box, in this view's coordinates
+    var ringBottom = 0f               // where the gauge's ring ends
+    var bar: RectF? = null            // the vertical power bar in the middle column
+    private var soc: Int? = null
+    private var rangeText = "--"
+    private var kw: Float? = null
+    private val hist = FloatArray(60) { Float.NaN }
+    private var lastPush = 0L
+    private val d = ctx.resources.displayMetrics.density
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val path = Path()
+    private val kMin = -60f; private val kMax = 160f
+    private val regen = Color.parseColor("#34D399")
+
+    fun feed(soc: Int?, range: String, kw: Float?) {
+        val now = android.os.SystemClock.uptimeMillis()
+        var ch = soc != this.soc || range != rangeText || kw != this.kw
+        this.soc = soc; rangeText = range; this.kw = kw
+        if (now - lastPush >= 1000L) {
+            lastPush = now
+            System.arraycopy(hist, 1, hist, 0, hist.size - 1); hist[hist.size - 1] = kw ?: Float.NaN; ch = true
+        }
+        if (ch) invalidate()
+    }
+
+    private fun recess(c: Canvas, r: RectF, rad: Float) {
+        p.style = Paint.Style.FILL; p.shader = null; p.color = Color.parseColor("#0C0E12"); c.drawRoundRect(r, rad, rad, p)
+        p.shader = LinearGradient(0f, r.top, 0f, r.top + 8f * d, Color.argb(200, 0, 0, 0), Color.TRANSPARENT, Shader.TileMode.CLAMP)
+        c.save(); c.clipRect(r.left, r.top, r.right, r.top + 8f * d); c.drawRoundRect(r, rad, rad, p); c.restore(); p.shader = null
+        p.style = Paint.Style.STROKE; p.strokeWidth = d; p.color = Color.argb(28, 255, 255, 255); c.drawRoundRect(r, rad, rad, p)
+    }
+    private fun text(c: Canvas, s: String, x: Float, y: Float, size: Float, color: Int, align: Paint.Align) {
+        p.style = Paint.Style.FILL; p.shader = null; p.typeface = L5Draw.condBold; p.textAlign = align; p.color = color; p.letterSpacing = 0.05f; p.textSize = size
+        c.drawText(s, x, y, p)
+    }
+    /** The gauge's gradient from zero (cyan) up to full power, over the height of a rectangle that spans -60 .. 160 kW. */
+    private fun powerShader(r: Rect2): Shader {
+        val zeroY = r.bottom - (0f - kMin) / (kMax - kMin) * (r.bottom - r.top)
+        val zf = ((zeroY - r.top) / (r.bottom - r.top)).coerceIn(0.02f, 0.98f)
+        return LinearGradient(0f, r.top, 0f, r.bottom, intArrayOf(Skins.grad(1f), Skins.grad(0.6f), Skins.grad(0.25f), Skins.grad(0f), regen),
+            floatArrayOf(0f, zf * 0.35f, zf * 0.7f, zf, 1f), Shader.TileMode.CLAMP)
+    }
+    private class Rect2(val top: Float, val bottom: Float)
+
+    override fun onDraw(c: Canvas) {
+        gauge?.let { drawUnderGauge(c, it) }
+        bar?.let { drawBar(c, it) }
+    }
+
+    private fun drawUnderGauge(c: Canvas, g: RectF) {
+        val x0 = g.left + 12f * d; val x1 = g.right - 12f * d
+        val y0 = ringBottom + 8f * d
+        val avail = g.bottom - 10f * d - y0
+        if (avail < 48f * d || x1 - x0 < 80f * d) return
+        // the battery bar
+        val bh = minOf(46f * d, avail)
+        val track = RectF(x0, y0, x1, y0 + bh)
+        recess(c, track, 11f * d)
+        val s = soc
+        if (s != null) {
+            val f = (s / 100f).coerceIn(0f, 1f)
+            val fr = RectF(track.left + 3f * d, track.top + 3f * d, track.left + 3f * d + (track.width() - 6f * d) * f, track.bottom - 3f * d)
+            if (fr.width() > 4f * d) {
+                p.style = Paint.Style.FILL; p.shader = LinearGradient(fr.left, 0f, fr.right, 0f, Skins.grad(0f), Skins.grad((100 - s) / 100f), Shader.TileMode.CLAMP)
+                c.drawRoundRect(fr, 8f * d, 8f * d, p); p.shader = null
+            }
+        }
+        val ts = bh * 0.56f
+        text(c, if (s != null) "$s%" else "--", track.left + 12f * d, track.centerY() + ts * 0.36f, ts, Color.WHITE, Paint.Align.LEFT)
+        text(c, rangeText, track.right - 12f * d, track.centerY() + ts * 0.36f, ts, Color.WHITE, Paint.Align.RIGHT)
+        // the last minute of power
+        val ly = track.bottom + 8f * d
+        if (g.bottom - 10f * d - ly < 62f * d) return
+        text(c, "POWER, LAST 60 S", x0, ly + 12f * d, 12f * d, Color.parseColor("#9AA5B4"), Paint.Align.LEFT)
+        val r = RectF(x0, ly + 18f * d, x1, g.bottom - 10f * d)
+        recess(c, r, 10f * d)
+        val ir = RectF(r.left + 4f * d, r.top + 6f * d, r.right - 4f * d, r.bottom - 6f * d)
+        val rr = Rect2(ir.top, ir.bottom)
+        val zeroY = ir.bottom - (0f - kMin) / (kMax - kMin) * ir.height()
+        p.style = Paint.Style.STROKE; p.shader = null; p.strokeWidth = d; p.color = Color.argb(70, 255, 255, 255)
+        c.drawLine(ir.left, zeroY, ir.right, zeroY, p)
+        path.reset(); var started = false
+        val n = hist.size; val dx = ir.width() / (n - 1)
+        for (i in 0 until n) {
+            val v = hist[i]; if (v.isNaN()) { started = false; continue }
+            val yy = ir.bottom - (v.coerceIn(kMin, kMax) - kMin) / (kMax - kMin) * ir.height()
+            if (!started) { path.moveTo(ir.left + i * dx, yy); started = true } else path.lineTo(ir.left + i * dx, yy)
+        }
+        p.shader = powerShader(rr); p.style = Paint.Style.STROKE; p.strokeWidth = 2.6f * d; p.strokeCap = Paint.Cap.ROUND; p.strokeJoin = Paint.Join.ROUND
+        c.drawPath(path, p); p.shader = null
+    }
+
+    private fun drawBar(c: Canvas, b: RectF) {
+        recess(c, b, 8f * d)
+        val ir = RectF(b.left + 3f * d, b.top + 3f * d, b.right - 3f * d, b.bottom - 3f * d)
+        val zeroY = ir.bottom - (0f - kMin) / (kMax - kMin) * ir.height()
+        val v = kw
+        if (v != null) {
+            val yy = ir.bottom - (v.coerceIn(kMin, kMax) - kMin) / (kMax - kMin) * ir.height()
+            p.style = Paint.Style.FILL; p.shader = powerShader(Rect2(ir.top, ir.bottom))
+            c.save(); c.clipRect(ir.left, minOf(yy, zeroY), ir.right, maxOf(yy, zeroY)); c.drawRoundRect(ir, 6f * d, 6f * d, p); c.restore(); p.shader = null
+        }
+        p.style = Paint.Style.STROKE; p.strokeWidth = d; p.color = Color.argb(110, 255, 255, 255); c.drawLine(b.left - 3f * d, zeroY, b.right + 3f * d, zeroY, p)
+        text(c, "KW", b.centerX(), b.top - 8f * d, 13f * d, Color.parseColor("#9AA5B4"), Paint.Align.CENTER)
+        text(c, if (v != null) String.format("%.0f", v) else "--", b.centerX(), b.bottom + 24f * d, 22f * d, Color.WHITE, Paint.Align.CENTER)
+    }
+}

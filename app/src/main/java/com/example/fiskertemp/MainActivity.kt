@@ -3178,6 +3178,7 @@ class MainActivity : Activity() {
     private lateinit var l4View: Layout4View
     private lateinit var l4Box: Layout4Box
     private lateinit var l5Chrome: Layout5Chrome
+    private lateinit var l5Extras: L5Extras
     private lateinit var l5Climate: L5Climate
     private var l4CarFailed = false
     private val L4_PARTS = listOf("l4wings" to Layout4Art.M_WINGS, "l4road" to Layout4Art.M_ROAD, "l4speed" to Layout4Art.M_SPEED, "l4range" to Layout4Art.M_RANGE, "l4gear" to Layout4Art.M_GEAR,
@@ -4996,6 +4997,7 @@ class MainActivity : Activity() {
         val tripTop = (if (showMedia) mediaTop - sg else if (showClim) climTop - sg else bottomLimit) - tripH
         val topH = (tripTop - sg - rowTop).coerceAtLeast(dp(160))
         val wc = rowW - 2 * s      // the middle column
+        if (::l5Extras.isInitialized) { val gb = RectF(side.toFloat(), rowTop.toFloat(), (side + s).toFloat(), (rowTop + topH).toFloat()); val rb = rowTop + minOf(s, topH) * 0.97f; if (l5Extras.gauge != gb || l5Extras.ringBottom != rb) { l5Extras.gauge = gb; l5Extras.ringBottom = rb; l5Extras.invalidate() } }
         // the gauge and the road: equal squares, the same height
         run {
             val rl = dashGaugeRow.layoutParams as FrameLayout.LayoutParams
@@ -5008,7 +5010,7 @@ class MainActivity : Activity() {
             // the car sits at the bottom of the road box (its size still comes from the box width), so there is road ahead of it
             (dashMid as? LinearLayout)?.gravity = Gravity.BOTTOM
             (carView.layoutParams as? LinearLayout.LayoutParams)?.let { cl -> if (carView.parent === dashMid && (cl.height != s || cl.weight != 0f)) { cl.height = s; cl.weight = 0f; carView.layoutParams = cl } }
-            carView.translationY = 0f
+            carView.translationY = if (carView.parent === dashMid && dashMid.height > carView.bottom) (dashMid.height - carView.bottom) * 0.6f else 0f      // a little above the bottom edge, not on it
             (tripSpacer.layoutParams as LinearLayout.LayoutParams).let { if (it.height != 0) { it.height = 0; it.weight = 0f; tripSpacer.layoutParams = it } }
         }
         // the middle column: the window, and the three symbols stacked in it
@@ -5029,6 +5031,8 @@ class MainActivity : Activity() {
                 val cruiseAvail = (box.bottom - dp(6) - (slotBottom + g4)).coerceAtLeast(dp(30).toFloat())
                 val cz = minOf(cruiseAvail / 1.55f, iw * 0.7f).coerceAtLeast(dp(18).toFloat()).toInt()
                 val cruiseTop = slotBottom + g4 + (cruiseAvail - cz * 1.55f).coerceAtLeast(0f)      // at the bottom of the column
+                val barTop = slotBottom + g4 + dp(26); val barBot = cruiseTop - dp(34)
+                if (::l5Extras.isInitialized) { val nb = if (barBot - barTop > dp(70)) RectF(cx - dp(13), barTop, cx + dp(13), minOf(barBot, barTop + dp(230))) else null; if (l5Extras.bar != nb && (nb == null || l5Extras.bar == null || nb != l5Extras.bar)) { l5Extras.bar = nb; l5Extras.invalidate() } }
                 (dashLight.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
                     if (lp.width != lightW || lp.height != lightH || lp.gravity != (Gravity.TOP or Gravity.START) || lp.leftMargin != 0 || lp.topMargin != 0) { lp.width = lightW; lp.height = lightH; lp.gravity = Gravity.TOP or Gravity.START; lp.setMargins(0, 0, 0, 0); dashLight.layoutParams = lp }
                     dashLight.scaleX = 1f; dashLight.scaleY = 1f
@@ -5544,6 +5548,8 @@ class MainActivity : Activity() {
             }
         }
         f.addView(l5Chrome, FrameLayout.LayoutParams(-1, -1))
+        l5Extras = L5Extras(this).apply { visibility = if (curLayout5()) View.VISIBLE else View.GONE }
+        f.addView(l5Extras, FrameLayout.LayoutParams(-1, -1))
         l5Climate = L5Climate(this).apply {
             visibility = View.GONE
             enabled = { ::climateView.isInitialized && climateView.fanControl }
@@ -8492,6 +8498,12 @@ class MainActivity : Activity() {
     /** Layout 3: the battery percentage and the range, either side of the kW reading under the gauge. They sit on the gauge's box (so they follow it) and can be moved and resized like the other objects. */
     private fun updateGaugeStats(s: CanSnapshot) {
         if (!::dashBatPct.isInitialized || !::dashSpeedGauge.isInitialized) return
+        if (::l5Extras.isInitialized && curLayout5()) {
+            val rk = s.rangeKm?.let { String.format("%.0f %s", if (speedMph()) it * 0.621371 else it, if (speedMph()) "mi" else "km") } ?: "--"
+            l5Extras.feed(s.socUsable, rk, s.packKw?.let { (it * (if (prefs().getBoolean("flipPower", false)) -1 else 1)).toFloat() })
+            if (dashBatPct.visibility != View.GONE) { dashBatPct.visibility = View.GONE; dashRange.visibility = View.GONE }
+            return
+        }
         val on = curLayout() == 3 && dashSpeedGauge.combo && !gauge3Closed() && !adasMode && dashSpeedGauge.isShown && dashSpeedGauge.width > 0 && prefs().getBoolean("gaugeStats", true)
         val vis = if (on) View.VISIBLE else View.GONE
         if (dashBatPct.visibility != vis) { dashBatPct.visibility = vis; dashRange.visibility = vis }
