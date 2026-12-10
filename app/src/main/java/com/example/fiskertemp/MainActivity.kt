@@ -1907,6 +1907,14 @@ class MainActivity : Activity() {
             }
         }, 8)
         box.add(CheckBox(this).apply {
+            text = "Safe graphics (on by default for now): no live 3D car (the still-image car is used) and no seasonal extras. A test for the Pulse restarts; takes effect now"; isChecked = prefs().getBoolean("safeGfx", true)
+            setOnCheckedChangeListener { _, on ->
+                prefs().edit().putBoolean("safeGfx", on).apply()
+                failed3d = false
+                if (::dashRoot.isInitialized) syncCar3d(dashRoot)
+            }
+        }, 4)
+        box.add(CheckBox(this).apply {
             text = "Enable the CAN reader (off by default; most readings show -- while it is off). Takes effect the next time the app starts"; isChecked = prefs().getBoolean("canReaderOn", false)
             setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("canReaderOn", on).apply(); toast("Takes effect the next time the app starts") }
         }, 8)
@@ -2206,7 +2214,7 @@ class MainActivity : Activity() {
 
     // ------------------------------------------------------- Layout 2 presets (up to 6)
     /** Settings that belong to the car, the install or the user's data rather than to how the screen looks: a preset leaves them alone. */
-    private val presetSkip = setOf("firstRunDone", "vizOn", "vizStyle", "vizPal", "currentPreset", "startupPreset", "presets", "presetsL2", "presetsL1", "devToken", "betaOn", "betaUnlocked", "extUpdate", "updDeferred", "source", "legacyCan", "canSafe", "testNoCan", "testNoReader", "canReaderOn", "testOldIds", "testCruise", "testChgB1", "testChgB2", "testTx610", "climateTx", "radioFavs", "reopenSettings", "reopenDash", "adasRestore", "adasOn", "spdAdjMph", "spdAdjKmh", "packKwh", "disclaimerOk", "disclaimerAt", "disclaimerVer", "carName", "carPaint", "carWheel", "solarDay", "solarDayMin", "solarDayMax", "lastDriveMode", "simSlider", "simSolarSlider", "presetAutoSave", "climLast", "lastElapsed", "lastElapsedWall", "lastV12", "lastV12At", "minV12", "supplyScanVer", "panicLoggedBoot", "exitLogged", "guardianVer", "logSendOk", "installId")
+    private val presetSkip = setOf("firstRunDone", "vizOn", "vizStyle", "vizPal", "currentPreset", "startupPreset", "presets", "presetsL2", "presetsL1", "devToken", "betaOn", "betaUnlocked", "extUpdate", "updDeferred", "source", "legacyCan", "canSafe", "testNoCan", "testNoReader", "canReaderOn", "safeGfx", "testOldIds", "testCruise", "testChgB1", "testChgB2", "testTx610", "climateTx", "radioFavs", "reopenSettings", "reopenDash", "adasRestore", "adasOn", "spdAdjMph", "spdAdjKmh", "packKwh", "disclaimerOk", "disclaimerAt", "disclaimerVer", "carName", "carPaint", "carWheel", "solarDay", "solarDayMin", "solarDayMax", "lastDriveMode", "simSlider", "simSolarSlider", "presetAutoSave", "climLast", "lastElapsed", "lastElapsedWall", "lastV12", "lastV12At", "minV12", "supplyScanVer", "panicLoggedBoot", "exitLogged", "guardianVer", "logSendOk", "installId")
 
     private fun curLayout() = prefs().getInt("layout", 1).let { if (it == 2) 2 else if (it == 3 || it == 5) 3 else 1 }
     /** Layout 5 (the gunmetal plates) is Layout 3 underneath, with its own saved card positions and the chrome view behind the cards. */
@@ -4649,7 +4657,7 @@ class MainActivity : Activity() {
         bReset.setOnClickListener { adjDefaults(mph).forEachIndexed { i, v -> fields[i].setText(v.toString()) } }
     }
 
-    private fun wantLive3d(): Boolean = prefs().getBoolean("l2Live3d", true)
+    private fun wantLive3d(): Boolean = !prefs().getBoolean("safeGfx", true) && prefs().getBoolean("l2Live3d", true)
 
     /** The transparent ADAS View On/Off button at the very top, just left of the road (right of it in right-hand drive); full screen, Layouts 1 and 2. */
     private fun placeAdasBar(root: FrameLayout) {
@@ -8750,7 +8758,7 @@ class MainActivity : Activity() {
     }
     private fun extraSchedule(firstMs: Long) {
         ui.removeCallbacks(extraShow)
-        if (!Seasonal.season() || Seasonal.active) return
+        if (prefs().getBoolean("safeGfx", true) || !Seasonal.season() || Seasonal.active) return
         ui.postDelayed(extraShow, firstMs)
     }
     private var clockTaps = 0; private var clockTapAt = 0L
