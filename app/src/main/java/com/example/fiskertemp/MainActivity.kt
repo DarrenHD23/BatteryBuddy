@@ -7468,6 +7468,7 @@ class MainActivity : Activity() {
     private fun checkForUpdate(manual: Boolean) {
         val now = System.currentTimeMillis()
         if (!manual && (now - lastUpdateCheck < 30 * 60 * 1000L || updateBusy)) return
+        if (!manual && android.os.SystemClock.uptimeMillis() - android.os.Process.getStartUptimeMillis() < 20_000L) return      // not in the first seconds (it is asked again every few seconds)
         lastUpdateCheck = now
         Thread {
             val r = Updater.latest(prefs().getBoolean("betaOn", false), Updater.installedBuild(this), prefs().getString("devToken", "") ?: "")
@@ -8288,7 +8289,7 @@ class MainActivity : Activity() {
                 EventLog.add("CAN reading will start in ${canStartDelayMs / 1000} s")
                 ui.postDelayed({ if (useCan && pulse === p && !pausedHidden) p.start() }, canStartDelayMs)
             } else p.start()
-            Thread { rootCheck()?.let { w -> ui.post { toast(w) } } }.start()
+            Thread { try { Thread.sleep(8000L) } catch (e: InterruptedException) { }; rootCheck()?.let { w -> ui.post { toast(w) } } }.start()
             ui.post(canTick)
         } else {
             pulse?.stop()
@@ -8838,7 +8839,7 @@ class MainActivity : Activity() {
     private fun ensureGps() {
         if (gpsListener != null) return
         val perm = Manifest.permission.ACCESS_FINE_LOCATION
-        if (checkSelfPermission(perm) == PackageManager.PERMISSION_GRANTED) { startGps(); return }
+        if (checkSelfPermission(perm) == PackageManager.PERMISSION_GRANTED) { if (android.os.SystemClock.uptimeMillis() - android.os.Process.getStartUptimeMillis() < 15_000L) ui.postDelayed({ startGps() }, 15_000L) else startGps(); return }      // (not in the first seconds: a satellite search at start adds to the power spike)
         if (gpsAsked) return
         gpsAsked = true
         askPermission("Location for the compass",
@@ -8861,7 +8862,7 @@ class MainActivity : Activity() {
             }
             val got = ArrayList<String>()
             for (p in listOf(android.location.LocationManager.GPS_PROVIDER, android.location.LocationManager.PASSIVE_PROVIDER)) {
-                try { if (lm.allProviders.contains(p)) { lm.requestLocationUpdates(p, 1000L, 0f, l, Looper.getMainLooper()); got.add(p) } } catch (e: Exception) { }
+                try { if (lm.allProviders.contains(p)) { lm.requestLocationUpdates(p, 2000L, 0f, l, Looper.getMainLooper()); got.add(p) } } catch (e: Exception) { }
             }
             gpsListener = l
         } catch (e: Exception) { }
