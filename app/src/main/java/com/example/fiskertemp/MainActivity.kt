@@ -9052,6 +9052,12 @@ class MainActivity : Activity() {
             // the music is lowered for an open door: keep reading the doors until the volume is back
             if (!duckWatchStarted) { duckWatchStarted = true; ui.postDelayed(duckWatch, 700); EventLog.add("hidden while the music is lowered: still watching the doors") }
         } else if (useCan && prefs().getBoolean("pauseHidden", true) && pulse != null) {
+            // not stopped at once: changing between full screen and split screen only hides the app for a moment, and stopping and starting the reader again costs more power than leaving it running
+            ui.removeCallbacks(hiddenPause); ui.postDelayed(hiddenPause, 20_000L)
+        }
+    }
+    private val hiddenPause = Runnable {
+        if (inBackground && useCan && pulse != null && !pausedHidden && prefs().getBoolean("pauseHidden", true)) {
             pulse?.stop(); pausedHidden = true
             EventLog.add("hidden: CAN reading paused")
         }
@@ -9061,6 +9067,7 @@ class MainActivity : Activity() {
         super.onStart()
         EventLog.add("started")
         inBackground = false
+        ui.removeCallbacks(hiddenPause)
         if (pausedHidden) {
             pausedHidden = false
             if (useCan) { pulse?.start(); EventLog.add("visible: CAN reading resumed") }
