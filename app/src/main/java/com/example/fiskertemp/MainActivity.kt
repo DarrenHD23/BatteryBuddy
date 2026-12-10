@@ -1905,6 +1905,10 @@ class MainActivity : Activity() {
                 ui.postDelayed(tick, 2000)
             }
         }, 8)
+        box.add(CheckBox(this).apply {
+            text = "Enable the CAN reader (off by default; most readings show -- while it is off). Takes effect the next time the app starts"; isChecked = prefs().getBoolean("canReaderOn", false)
+            setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("canReaderOn", on).apply(); toast("Takes effect the next time the app starts") }
+        }, 8)
         box.add(Button(this).apply {
             text = "Test root access"; isAllCaps = false
             setOnClickListener { Thread { val r = rootCheck(); ui.post { toast(r ?: "Root access is working (${Root.describe()})") } }.start() }
@@ -4524,10 +4528,6 @@ class MainActivity : Activity() {
         devBox.add(CheckBox(this).apply {
             text = "3d: with TEST 3 on, also allow sending 0x610 (charge target). Takes effect the next time the app starts"; isChecked = prefs().getBoolean("testTx610", false)
             setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("testTx610", on).apply(); toast("Takes effect the next time the app starts") }
-        }, 0)
-        devBox.add(CheckBox(this).apply {
-            text = "Enable the CAN reader (off by default; most readings show -- while it is off). Takes effect the next time the app starts"; isChecked = prefs().getBoolean("canReaderOn", false)
-            setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("canReaderOn", on).apply(); toast("Takes effect the next time the app starts") }
         }, 0)
         devBox.add(CheckBox(this).apply {
             text = "Charging test window: show it when the car is plugged in or charging (and for 15 s after the app starts)"; isChecked = prefs().getBoolean("chgWin", false)
