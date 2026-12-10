@@ -5272,15 +5272,24 @@ class MainActivity : Activity() {
         v.push(if (simSpeed > 0f) simSpeed else carView.speedKmh, if (carView.highBeam) 2 else if (carView.beamsOn) 1 else if (carView.headlights) 3 else 0, carView.braking, carView.leftInd, carView.rightInd, carView.reverse, CAR_PAINTS[carView.paintIdx].first)
     }
 
+    private var car3dLostAt = 0L
     private fun syncCar3d(root: FrameLayout) {
         if (!::carView.isInitialized || !::roadView.isInitialized) return
         val show = wantLive3d() && (roadView.visibility == View.VISIBLE || l1cApplied) && carView.isShown && carView.width > 0
         var v = car3d
         if (!show) {
-            if (v != null) { root.removeView(v); v.destroy(); car3d = null }
+            // going between full screen and a split window the car view is gone for a moment: the 3D page (a WebView with the 5 MB model) is kept for a few seconds
+            // instead of being thrown away and loaded again, which was a spike in power use
+            if (v != null) {
+                val now = android.os.SystemClock.uptimeMillis()
+                if (car3dLostAt == 0L) { car3dLostAt = now; ui.postDelayed({ if (car3d != null) syncCar3d(root) }, 4000L) }
+                if (now - car3dLostAt >= 3500L) { root.removeView(v); v.destroy(); car3d = null; car3dLostAt = 0L }
+                else v.visibility = View.INVISIBLE
+            }
             carView.spriteCar = true
             return
         }
+        if (car3dLostAt != 0L) { car3dLostAt = 0L; if (v != null && v.live) { v.visibility = View.VISIBLE; carView.spriteCar = false } }
         if (v == null) {
             v = Car3dView(this) { ok -> runOnUiThread { carView.spriteCar = !ok; car3d?.visibility = if (ok) View.VISIBLE else View.GONE; if (!ok) { car3d?.let { root.removeView(it); it.destroy() }; car3d = null; failed3d = true } } }
             v.visibility = View.INVISIBLE
