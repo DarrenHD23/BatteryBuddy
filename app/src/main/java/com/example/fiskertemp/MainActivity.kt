@@ -435,6 +435,7 @@ class MainActivity : Activity() {
         if (reopenDash || getSharedPreferences("prefs", MODE_PRIVATE).getBoolean("dashDefault", false)) showDashboard(true)
         val tDash = android.os.SystemClock.uptimeMillis()
         EventLog.add("startup timing: first setup ${tUi0 - tStart} ms, screens built ${tUi1 - tUi0} ms, data source ${tSrc - tUi1} ms, dashboard ${tDash - tSrc} ms, since process start ${tDash - android.os.Process.getStartUptimeMillis()} ms")
+        if (!bootInfoDone) { bootInfoDone = true; ui.postDelayed({ logBootInfo() }, 14000L) }      // how the Pulse last shut down, once per start of the app (a few seconds after the rest has settled)
         // the auto-save listener is not needed in the first seconds (it ignores changes while the app starts up), so it is put in place after the first screen is up
         ui.postDelayed({ if (!isFinishing && !isDestroyed) registerPresetAutoSave() }, 3000)
         initClimateRestore()
@@ -1911,6 +1912,14 @@ class MainActivity : Activity() {
             setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("updateNoRoot", on).apply() }
         }, 4)
         box.add(CheckBox(this).apply {
+            text = "Power saver: no live 3D car, the dashboard refreshes less often and the screen is asked for 30 frames a second. For a weak power supply"; isChecked = prefs().getBoolean("powerSaver", false)
+            setOnCheckedChangeListener { _, on ->
+                prefs().edit().putBoolean("powerSaver", on).apply()
+                applyPowerSaver(); failed3d = false
+                if (::dashRoot.isInitialized) syncCar3d(dashRoot)
+            }
+        }, 4)
+        box.add(CheckBox(this).apply {
             text = "Safe graphics (on by default for now): no live 3D car (the still-image car is used) and no seasonal extras. A test for the Pulse restarts; takes effect now"; isChecked = prefs().getBoolean("safeGfx", true)
             setOnCheckedChangeListener { _, on ->
                 prefs().edit().putBoolean("safeGfx", on).apply()
@@ -2218,7 +2227,7 @@ class MainActivity : Activity() {
 
     // ------------------------------------------------------- Layout 2 presets (up to 6)
     /** Settings that belong to the car, the install or the user's data rather than to how the screen looks: a preset leaves them alone. */
-    private val presetSkip = setOf("firstRunDone", "vizOn", "vizStyle", "vizPal", "currentPreset", "startupPreset", "presets", "presetsL2", "presetsL1", "devToken", "betaOn", "betaUnlocked", "extUpdate", "updDeferred", "source", "legacyCan", "canSafe", "testNoCan", "testNoReader", "canReaderOn", "safeGfx", "updateNoRoot", "testOldIds", "testCruise", "testChgB1", "testChgB2", "testTx610", "climateTx", "radioFavs", "reopenSettings", "reopenDash", "adasRestore", "adasOn", "spdAdjMph", "spdAdjKmh", "packKwh", "disclaimerOk", "disclaimerAt", "disclaimerVer", "carName", "carPaint", "carWheel", "solarDay", "solarDayMin", "solarDayMax", "lastDriveMode", "simSlider", "simSolarSlider", "presetAutoSave", "climLast", "lastElapsed", "lastElapsedWall", "lastV12", "lastV12At", "minV12", "supplyScanVer", "panicLoggedBoot", "exitLogged", "guardianVer", "logSendOk", "installId")
+    private val presetSkip = setOf("firstRunDone", "vizOn", "vizStyle", "vizPal", "currentPreset", "startupPreset", "presets", "presetsL2", "presetsL1", "devToken", "betaOn", "betaUnlocked", "extUpdate", "updDeferred", "source", "legacyCan", "canSafe", "testNoCan", "testNoReader", "canReaderOn", "safeGfx", "powerSaver", "updateNoRoot", "testOldIds", "testCruise", "testChgB1", "testChgB2", "testTx610", "climateTx", "radioFavs", "reopenSettings", "reopenDash", "adasRestore", "adasOn", "spdAdjMph", "spdAdjKmh", "packKwh", "disclaimerOk", "disclaimerAt", "disclaimerVer", "carName", "carPaint", "carWheel", "solarDay", "solarDayMin", "solarDayMax", "lastDriveMode", "simSlider", "simSolarSlider", "presetAutoSave", "climLast", "lastElapsed", "lastElapsedWall", "lastV12", "lastV12At", "minV12", "supplyScanVer", "panicLoggedBoot", "exitLogged", "guardianVer", "logSendOk", "installId")
 
     private fun curLayout() = prefs().getInt("layout", 1).let { if (it == 2) 2 else if (it == 3 || it == 5) 3 else 1 }
     /** Layout 5 (the gunmetal plates) is Layout 3 underneath, with its own saved card positions and the chrome view behind the cards. */
@@ -4661,7 +4670,7 @@ class MainActivity : Activity() {
         bReset.setOnClickListener { adjDefaults(mph).forEachIndexed { i, v -> fields[i].setText(v.toString()) } }
     }
 
-    private fun wantLive3d(): Boolean = !prefs().getBoolean("safeGfx", true) && prefs().getBoolean("l2Live3d", true)
+    private fun wantLive3d(): Boolean = !prefs().getBoolean("safeGfx", true) && !prefs().getBoolean("powerSaver", false) && prefs().getBoolean("l2Live3d", true)
 
     /** The transparent ADAS View On/Off button at the very top, just left of the road (right of it in right-hand drive); full screen, Layouts 1 and 2. */
     private fun placeAdasBar(root: FrameLayout) {
@@ -6033,7 +6042,7 @@ class MainActivity : Activity() {
             val calm = !simOn && !allObjects && !adasMode && cardMode == 0 && (sn.speedKmh ?: 0.0) < 1.0 && !sn.leftInd && !sn.rightInd && sn.brakeBcm != true && sn.brakeVcu != true
             if (dashShown) {      // the clock and the elapsed time change on whole seconds: wake just after each one, so they count evenly
                 val toSec = 1030L - System.currentTimeMillis() % 1000L
-                ui.postDelayed(this, if (calm) (if (toSec > 1000L) toSec - 1000L else toSec) else minOf(300L, if (toSec > 1000L) toSec - 1000L else toSec))
+                ui.postDelayed(this, if (calm) (if (toSec > 1000L) toSec - 1000L else toSec) else minOf(if (prefs().getBoolean("powerSaver", false)) 500L else 300L, if (toSec > 1000L) toSec - 1000L else toSec))
             }
         }
     }
@@ -8721,6 +8730,17 @@ class MainActivity : Activity() {
     private fun uptimeSecs(): String = try { java.io.File("/proc/uptime").readText().trim().split(" ")[0].toDouble().toInt().toString() } catch (e: Exception) { "?" }
 
     /** At start: how long the Pulse has been up and what Android and the kernel kept about the last crash or restart (needs root). */
+    private var bootInfoDone = false
+
+    /** Power saver: asks the display for 30 frames a second (a hint: a screen with one fixed rate ignores it). */
+    private fun applyPowerSaver() {
+        try {
+            val on = prefs().getBoolean("powerSaver", false)
+            val lp = window.attributes
+            val want = if (on) 30f else 0f
+            if (lp.preferredRefreshRate != want) { lp.preferredRefreshRate = want; window.attributes = lp }
+        } catch (e: Throwable) {}
+    }
     private fun logBootInfo() {
         Thread {
             try {
@@ -8828,7 +8848,7 @@ class MainActivity : Activity() {
     }
 
     override fun onResume() {
-        ensureGps()
+        ensureGps(); applyPowerSaver()
         super.onResume()
         ensureAudioPermission()
         EventLog.add("resumed")
