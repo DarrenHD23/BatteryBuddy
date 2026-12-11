@@ -1911,6 +1911,21 @@ class MainActivity : Activity() {
             text = "Update with Android's own installer (no root; it asks you to confirm). If that fails, the root install is tried"; isChecked = prefs().getBoolean("updateNoRoot", true)
             setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("updateNoRoot", on).apply() }
         }, 4)
+        box.add(TextView(this).apply { text = "DASHBOARD PARTS TEST: with the first switch ticked, every part of the dashboard below is switched off until you tick it. Tick them one at a time, while the app runs, to find which one makes the Pulse restart."; textSize = 12f; setTextColor(Color.parseColor("#B8C2D0")); setPadding(0, dp(10), 0, dp(4)) }, 4)
+        box.add(CheckBox(this).apply {
+            text = "Dashboard parts test (untick this to get the whole dashboard back)"; isChecked = prefs().getBoolean("partsTest", true)
+            setOnCheckedChangeListener { _, on ->
+                prefs().edit().putBoolean("partsTest", on).apply()
+                if (!on) { try { renderDash(); l5Arrange(true) } catch (e: Throwable) { } } else applyDashParts()
+            }
+        }, 4)
+        for ((key, label) in partNames) box.add(CheckBox(this).apply {
+            text = "   $label"; isChecked = prefs().getBoolean("part_$key", false)
+            setOnCheckedChangeListener { _, on ->
+                prefs().edit().putBoolean("part_$key", on).apply()
+                try { if (on) { renderDash(); l5Arrange(true) }; applyDashParts() } catch (e: Throwable) { }
+            }
+        }, 4)
         box.add(CheckBox(this).apply {
             text = "Power saver: no live 3D car, the dashboard refreshes less often and the screen is asked for 30 frames a second. For a weak power supply"; isChecked = prefs().getBoolean("powerSaver", false)
             setOnCheckedChangeListener { _, on ->
@@ -2227,7 +2242,7 @@ class MainActivity : Activity() {
 
     // ------------------------------------------------------- Layout 2 presets (up to 6)
     /** Settings that belong to the car, the install or the user's data rather than to how the screen looks: a preset leaves them alone. */
-    private val presetSkip = setOf("firstRunDone", "vizOn", "vizStyle", "vizPal", "currentPreset", "startupPreset", "presets", "presetsL2", "presetsL1", "devToken", "betaOn", "betaUnlocked", "extUpdate", "updDeferred", "source", "legacyCan", "canSafe", "testNoCan", "testNoReader", "canReaderOn", "safeGfx", "powerSaver", "updateNoRoot", "testOldIds", "testCruise", "testChgB1", "testChgB2", "testTx610", "climateTx", "radioFavs", "reopenSettings", "reopenDash", "adasRestore", "adasOn", "spdAdjMph", "spdAdjKmh", "packKwh", "disclaimerOk", "disclaimerAt", "disclaimerVer", "carName", "carPaint", "carWheel", "solarDay", "solarDayMin", "solarDayMax", "lastDriveMode", "simSlider", "simSolarSlider", "presetAutoSave", "climLast", "lastElapsed", "lastElapsedWall", "lastV12", "lastV12At", "minV12", "supplyScanVer", "panicLoggedBoot", "exitLogged", "guardianVer", "logSendOk", "installId")
+    private val presetSkip = setOf("firstRunDone", "vizOn", "vizStyle", "vizPal", "currentPreset", "startupPreset", "presets", "presetsL2", "presetsL1", "devToken", "betaOn", "betaUnlocked", "extUpdate", "updDeferred", "source", "legacyCan", "canSafe", "testNoCan", "testNoReader", "canReaderOn", "safeGfx", "powerSaver", "partsTest", "part_updates", "part_gauges", "part_road", "part_car", "part_media", "part_climate", "part_stats", "part_symbols", "part_l5", "updateNoRoot", "testOldIds", "testCruise", "testChgB1", "testChgB2", "testTx610", "climateTx", "radioFavs", "reopenSettings", "reopenDash", "adasRestore", "adasOn", "spdAdjMph", "spdAdjKmh", "packKwh", "disclaimerOk", "disclaimerAt", "disclaimerVer", "carName", "carPaint", "carWheel", "solarDay", "solarDayMin", "solarDayMax", "lastDriveMode", "simSlider", "simSolarSlider", "presetAutoSave", "climLast", "lastElapsed", "lastElapsedWall", "lastV12", "lastV12At", "minV12", "supplyScanVer", "panicLoggedBoot", "exitLogged", "guardianVer", "logSendOk", "installId")
 
     private fun curLayout() = prefs().getInt("layout", 1).let { if (it == 2) 2 else if (it == 3 || it == 5) 3 else 1 }
     /** Layout 5 (the gunmetal plates) is Layout 3 underneath, with its own saved card positions and the chrome view behind the cards. */
@@ -6021,8 +6036,45 @@ class MainActivity : Activity() {
         return f
     }
 
+    // ---- TEST BUILD: dashboard parts. With the master switch on (Tools and tests), each part of the dashboard is hidden until its own switch is ticked, so the part that makes the Pulse restart can be found.
+    private fun partsTest(): Boolean = prefs().getBoolean("partsTest", true)
+    private fun partOn(name: String): Boolean = !partsTest() || prefs().getBoolean("part_$name", false)
+
+    private val partNames = listOf(
+        "updates" to "Live updates (the dashboard refresh every 0.3 to 1 s)",
+        "gauges" to "Gauges (speed and power gauges, battery % and range)",
+        "road" to "Road view (lines, cars, objects)",
+        "car" to "Car picture",
+        "media" to "Media card",
+        "climate" to "Climate",
+        "stats" to "Trip and status rows, clock, speed limit sign, charge bar",
+        "symbols" to "Symbols (traffic light, HOLD, READY, cruise, turn arrows, brake)",
+        "l5" to "Layout 5 plates and graphs"
+    )
+
+    /** Hides the dashboard parts whose test switch is off. Runs on every dashboard refresh and whenever a switch changes. */
+    private fun applyDashParts() {
+        if (!partsTest()) return
+        fun hide(name: String, vararg views: View?) { if (!partOn(name)) for (v in views) if (v != null && v.visibility != View.GONE) v.visibility = View.GONE }
+        fun <T> ini(isInit: Boolean, get: () -> T): T? = if (isInit) get() else null
+        hide("gauges", ini(::dashSpeedGauge.isInitialized) { dashSpeedGauge }, ini(::dashPowerGauge.isInitialized) { dashPowerGauge },
+            ini(::dashBatPct.isInitialized) { dashBatPct }, ini(::dashRange.isInitialized) { dashRange })
+        hide("road", ini(::roadView.isInitialized) { roadView }, ini(::objView.isInitialized) { objView })
+        hide("car", ini(::carView.isInitialized) { carView }, car3d)
+        hide("media", ini(::mediaCard.isInitialized) { mediaCard }, ini(::mediaPopup.isInitialized) { mediaPopup }, ini(::mediaBtn.isInitialized) { mediaBtn })
+        hide("climate", ini(::climateView.isInitialized) { climateView }, ini(::climateBtn.isInitialized) { climateBtn }, ini(::l5Climate.isInitialized) { l5Climate })
+        hide("stats", ini(::dashStrip.isInitialized) { dashStrip }, ini(::dashRow.isInitialized) { dashRow }, ini(::tripPanel.isInitialized) { tripPanel },
+            ini(::tripBtn.isInitialized) { tripBtn }, ini(::dashClock.isInitialized) { dashClock }, ini(::chargeBar.isInitialized) { chargeBar },
+            ini(::dashSign.isInitialized) { dashSign }, ini(::dashSignSrc.isInitialized) { dashSignSrc })
+        hide("symbols", ini(::dashLight.isInitialized) { dashLight }, ini(::dashLightDist.isInitialized) { dashLightDist }, ini(::dashSlot.isInitialized) { dashSlot },
+            ini(::dashHold.isInitialized) { dashHold }, ini(::dashCruise.isInitialized) { dashCruise }, ini(::dashTurnL.isInitialized) { dashTurnL },
+            ini(::dashTurnR.isInitialized) { dashTurnR }, ini(::dashBrake.isInitialized) { dashBrake }, ini(::dashReady.isInitialized) { dashReady })
+        hide("l5", ini(::l5Chrome.isInitialized) { l5Chrome }, ini(::l5Extras.isInitialized) { l5Extras })
+    }
+
     private val dashTick = object : Runnable {
         override fun run() {
+            if (partOn("updates")) {
             renderDash()
             // a preset saved with the ADAS view on: switch it on as soon as the screen is ready for it, trying again every tick for ten seconds
             if (prefs().getBoolean("adasRestore", false)) {
@@ -6037,6 +6089,8 @@ class MainActivity : Activity() {
             placeUpdateBtn()
             applyCards()
             l5Arrange()
+            }
+            applyDashParts()
             // parked and nothing being touched or flashing: look at the values less often (the gauges still glide by themselves)
             val sn = canSnap
             val calm = !simOn && !allObjects && !adasMode && cardMode == 0 && (sn.speedKmh ?: 0.0) < 1.0 && !sn.leftInd && !sn.rightInd && sn.brakeBcm != true && sn.brakeVcu != true
