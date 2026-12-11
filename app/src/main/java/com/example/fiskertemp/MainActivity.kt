@@ -390,7 +390,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         EventLog.init(this)
         closeExtraTasks()
-        Root.blocked = getSharedPreferences("prefs", MODE_PRIVATE).getBoolean("testNoCan", false)
+        Root.blocked = getSharedPreferences("prefs", MODE_PRIVATE).getBoolean("testNoCan", true)      // TEST BUILD: no root commands unless TEST 1 is switched off
         val tStart = android.os.SystemClock.uptimeMillis()
         EventLog.add("app start (" + (try { packageManager.getPackageInfo(packageName, 0).versionName } catch (e: Exception) { "?" }) + ")")
         // a preset ticked "Load on startup" is put in place before the screen is built, once per start of the app (not again when the screen is only rebuilt)
@@ -4528,7 +4528,7 @@ class MainActivity : Activity() {
         val devBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(8), dp(4), dp(8), dp(4)) }
         devBox.add(TextView(this).apply { text = "Test switches for finding problems. Most take effect the next time the app starts."; textSize = 12f; setTextColor(Color.parseColor("#B8C2D0")) }, 0)
         devBox.add(CheckBox(this).apply {
-            text = "TEST 1: run no root commands at all (no filter reading or writing, no restart evidence). Takes effect the next time the app starts"; isChecked = prefs().getBoolean("testNoCan", false)
+            text = "TEST 1: run no root commands at all (no filter reading or writing, no restart evidence). Takes effect the next time the app starts"; isChecked = prefs().getBoolean("testNoCan", true)
             setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("testNoCan", on).apply(); toast("Takes effect the next time the app starts") }
         }, 0)
         devBox.add(CheckBox(this).apply {
