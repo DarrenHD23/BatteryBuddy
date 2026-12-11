@@ -225,7 +225,9 @@ function lamps(){if(st.bglow!==glowMode)applyGlowMode();
 
 // ---- full-screen viewer: drawn at 2.5-3x the screen's pixels and scaled down; at the normal 1-2x while a finger is moving it, sharp again 0.3 s after
 let qHi=true,qT=0;
-function pxr(){const dpr=window.devicePixelRatio||1;if(!VIEWER||!qHi)return Math.min(dpr,1.5);const w=cv.clientWidth,h=cv.clientHeight;return Math.max(1,Math.min(3,Math.max(dpr*1.5,2.5),Math.sqrt(7.5e6/Math.max(1,w*h))))}
+let ad=1,adN=0,adSum=0,adLast=0;      // adaptive size: when frames come slowly (the board is busy) the picture is drawn smaller, never bigger again
+function adapt(now){if(VIEWER)return;if(adLast&&now-adLast<400){adSum+=now-adLast;if(++adN>=30){const avg=adSum/adN;adN=0;adSum=0;if(avg>75&&ad>.5){ad=Math.max(.5,ad-.25);size=''}}}else{adN=0;adSum=0}adLast=now}
+function pxr(){const dpr=window.devicePixelRatio||1;if(!VIEWER||!qHi)return Math.min(dpr,1.5)*(VIEWER?1:ad);const w=cv.clientWidth,h=cv.clientHeight;return Math.max(1,Math.min(3,Math.max(dpr*1.5,2.5),Math.sqrt(7.5e6/Math.max(1,w*h))))}
 function setQ(hi){if(!VIEWER||qHi===hi)return;qHi=hi;size='';resize()}
 function moving(){clearTimeout(qT);setQ(false)}
 function settled(){clearTimeout(qT);qT=setTimeout(()=>{if(!orb.auto)setQ(true)},300)}
@@ -300,6 +302,7 @@ function loop(now){
   resize();     // a bigger or smaller view must be redrawn even when idle, or the old small picture is stretched
   if(solarOn&&now-lastSolar>66){lastSolar=now;solar(now)}
   if(!(moving||settling||openMoving||dirty||(VIEWER&&orb.auto)))return;     // idle: draw nothing
+  adapt(now);
   tilt+=(g-tilt)*Math.min(1,dt*1.1);if(Math.abs(tilt-g)<.004)tilt=g;
   if(moving){spin=(spin-st.speed/3.6*dt/w)%(2*Math.PI)}
   for(const c of['FL','FR','RL','RR'])rot('Roll_'+c,AX,spin);

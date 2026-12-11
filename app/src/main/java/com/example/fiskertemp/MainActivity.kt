@@ -1907,6 +1907,10 @@ class MainActivity : Activity() {
             }
         }, 8)
         box.add(CheckBox(this).apply {
+            text = "Update with Android's own installer (no root; it asks you to confirm). If that fails, the root install is tried"; isChecked = prefs().getBoolean("updateNoRoot", true)
+            setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("updateNoRoot", on).apply() }
+        }, 4)
+        box.add(CheckBox(this).apply {
             text = "Safe graphics (on by default for now): no live 3D car (the still-image car is used) and no seasonal extras. A test for the Pulse restarts; takes effect now"; isChecked = prefs().getBoolean("safeGfx", true)
             setOnCheckedChangeListener { _, on ->
                 prefs().edit().putBoolean("safeGfx", on).apply()
@@ -2214,7 +2218,7 @@ class MainActivity : Activity() {
 
     // ------------------------------------------------------- Layout 2 presets (up to 6)
     /** Settings that belong to the car, the install or the user's data rather than to how the screen looks: a preset leaves them alone. */
-    private val presetSkip = setOf("firstRunDone", "vizOn", "vizStyle", "vizPal", "currentPreset", "startupPreset", "presets", "presetsL2", "presetsL1", "devToken", "betaOn", "betaUnlocked", "extUpdate", "updDeferred", "source", "legacyCan", "canSafe", "testNoCan", "testNoReader", "canReaderOn", "safeGfx", "testOldIds", "testCruise", "testChgB1", "testChgB2", "testTx610", "climateTx", "radioFavs", "reopenSettings", "reopenDash", "adasRestore", "adasOn", "spdAdjMph", "spdAdjKmh", "packKwh", "disclaimerOk", "disclaimerAt", "disclaimerVer", "carName", "carPaint", "carWheel", "solarDay", "solarDayMin", "solarDayMax", "lastDriveMode", "simSlider", "simSolarSlider", "presetAutoSave", "climLast", "lastElapsed", "lastElapsedWall", "lastV12", "lastV12At", "minV12", "supplyScanVer", "panicLoggedBoot", "exitLogged", "guardianVer", "logSendOk", "installId")
+    private val presetSkip = setOf("firstRunDone", "vizOn", "vizStyle", "vizPal", "currentPreset", "startupPreset", "presets", "presetsL2", "presetsL1", "devToken", "betaOn", "betaUnlocked", "extUpdate", "updDeferred", "source", "legacyCan", "canSafe", "testNoCan", "testNoReader", "canReaderOn", "safeGfx", "updateNoRoot", "testOldIds", "testCruise", "testChgB1", "testChgB2", "testTx610", "climateTx", "radioFavs", "reopenSettings", "reopenDash", "adasRestore", "adasOn", "spdAdjMph", "spdAdjKmh", "packKwh", "disclaimerOk", "disclaimerAt", "disclaimerVer", "carName", "carPaint", "carWheel", "solarDay", "solarDayMin", "solarDayMax", "lastDriveMode", "simSlider", "simSolarSlider", "presetAutoSave", "climLast", "lastElapsed", "lastElapsedWall", "lastV12", "lastV12At", "minV12", "supplyScanVer", "panicLoggedBoot", "exitLogged", "guardianVer", "logSendOk", "installId")
 
     private fun curLayout() = prefs().getInt("layout", 1).let { if (it == 2) 2 else if (it == 3 || it == 5) 3 else 1 }
     /** Layout 5 (the gunmetal plates) is Layout 3 underneath, with its own saved card positions and the chrome view behind the cards. */
@@ -5741,7 +5745,7 @@ class MainActivity : Activity() {
         l2LoadBtn = flyChip("Load Preset") { showLoadPreset() }
         l2SaveBtn = flyChip("Presets") { showPresetsMenu() }       // the same Presets menu as the other layouts: Load, Save, Share a Preset, Load presets from a file
         NavState.onChange = { for (ps in pageSets) ps.nav.refresh() }
-        Thread { rootRun("cmd notification allow_listener " + NavListener.component(this)) }.start()
+        if (!listenerEnabled(NavListener.component(this))) Thread { rootRun("cmd notification allow_listener " + NavListener.component(this)) }.start()
         leftPager = PagerCardView(this)
         rightPager = PagerCardView(this)
         refreshShortcuts(true)
@@ -6213,9 +6217,14 @@ class MainActivity : Activity() {
         b.check(reason, true) { _ -> mediaWatcher?.resync(); refreshMediaCards() }
     }
 
+    /** Is this notification listener already allowed? (a plain read: no root shell needed when it is) */
+    private fun listenerEnabled(component: String): Boolean = try {
+        (android.provider.Settings.Secure.getString(contentResolver, "enabled_notification_listeners") ?: "").split(':').contains(component)
+    } catch (e: Throwable) { false }
+
     private fun ensureMediaWatcher() {
         if (mediaWatcher != null) return
-        mediaWatcher = MediaWatcher(this, ui, { Thread { rootRun("cmd notification allow_listener " + ComponentName(this, MainActivity::class.java).flattenToString()) }.start() }, { m -> EventLog.add(m) }).also { w ->
+        mediaWatcher = MediaWatcher(this, ui, { val cn = ComponentName(this, MainActivity::class.java).flattenToString(); if (!listenerEnabled(cn)) Thread { rootRun("cmd notification allow_listener " + cn) }.start() }, { m -> EventLog.add(m) }).also { w ->
             w.onChange = { refreshMediaCards() }
             w.onExternalPlay = {
                 // another app (Spotify, say) started playing while the card was on the radio or a local file: the card follows it again, and our own player is stopped
@@ -7511,7 +7520,10 @@ class MainActivity : Activity() {
                 @Suppress("DEPRECATION") val confirm = i.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
                 if (confirm != null) startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             } else if (st != android.content.pm.PackageInstaller.STATUS_SUCCESS) {
-                updateFailed(i.getStringExtra(android.content.pm.PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "install failed")
+                val why = i.getStringExtra(android.content.pm.PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "install failed"
+                val apk = pendingApk
+                if (apk != null && !triedRootInstall && Updater.rootAvailable()) { EventLog.add("update: the Android installer said \"$why\", trying the root install"); Thread { try { rootInstall(apk) } catch (e: Exception) { ui.post { updateFailed(e.message ?: "unknown error") } } }.start() }
+                else updateFailed(why)
             }
         }
     }
@@ -7590,7 +7602,7 @@ class MainActivity : Activity() {
     }
 
     private fun startUpdate(r: Updater.Release, d: AlertDialog, pt: TextView, bar: android.widget.ProgressBar) {
-        updateBusy = true
+        updateBusy = true; triedRootInstall = false
         d.setCancelable(false)
         updPos?.apply { isEnabled = false; text = "Updating\u2026" }
         updNeg?.isEnabled = false
@@ -7601,32 +7613,43 @@ class MainActivity : Activity() {
                 val apk = File(dir, "FiskerBattery-build${r.build}.apk")
                 Updater.download(r, apk) { p -> ui.post { bar.progress = p; pt.text = "Downloading\u2026 $p%" } }
                 ui.post { pt.text = "Installing\u2026 the app closes and keeps your settings; open it again afterwards"; bar.isIndeterminate = true }
-                if (Updater.rootAvailable()) {
-                    prefs().edit().commit()
-                    // the system is about to verify and compile the new app, which is a heavy job: stop everything of ours first (the CAN reader, the 3D pages, the
-                    // visualizer, every timer) and give it a moment to settle, so the app is not working while the system is
-                    ui.post { quietForInstall() }
-                    Thread.sleep(2500)
-                    if (!Updater.installRoot(this, apk)) throw RuntimeException("could not start the installer")
-                    // the installer replaces the app a moment from now: close it and take its card out of Recents (the install itself ends the old process; killing it here took the installer down with it, so the update never ran)
-                    EventLog.add("update: installer started, closing the app (it does not restart by itself)")
-                    ui.post {
-                        pulse?.stop()
-                        finishAndRemoveTask()
-                    }
-                } else {
-                    ui.post {
-                        if (!installReceiverOn) {
-                            val f = IntentFilter(Updater.ACTION_STATUS)
-                            if (Build.VERSION.SDK_INT >= 33) registerReceiver(installReceiver, f, Context.RECEIVER_NOT_EXPORTED) else registerReceiver(installReceiver, f)
-                            installReceiverOn = true
-                        }
-                    }
-                    Thread.sleep(300)
-                    Updater.installSession(this, apk)
-                }
+                pendingApk = apk
+                if (Updater.rootAvailable() && !prefs().getBoolean("updateNoRoot", true)) rootInstall(apk) else sessionInstall(apk)
             } catch (e: Exception) { ui.post { bar.isIndeterminate = false; updateFailed(e.message ?: "unknown error") } }
         }.start()
+    }
+
+    private var pendingApk: File? = null
+    private var triedRootInstall = false
+
+    /** Android's own installer (no root shell): it asks for a confirmation. If it fails and root is there, the root install is tried next. */
+    private fun sessionInstall(apk: File) {
+        ui.post {
+            if (!installReceiverOn) {
+                val f = IntentFilter(Updater.ACTION_STATUS)
+                if (Build.VERSION.SDK_INT >= 33) registerReceiver(installReceiver, f, Context.RECEIVER_NOT_EXPORTED) else registerReceiver(installReceiver, f)
+                installReceiverOn = true
+            }
+        }
+        Thread.sleep(300)
+        Updater.installSession(this, apk)
+    }
+
+    /** The root install (runs on a worker thread). */
+    private fun rootInstall(apk: File) {
+        triedRootInstall = true
+        prefs().edit().commit()
+        // the system is about to verify and compile the new app, which is a heavy job: stop everything of ours first (the CAN reader, the 3D pages, the
+        // visualizer, every timer) and give it a moment to settle, so the app is not working while the system is
+        ui.post { quietForInstall() }
+        Thread.sleep(2500)
+        if (!Updater.installRoot(this, apk)) throw RuntimeException("could not start the installer")
+        // the installer replaces the app a moment from now: close it and take its card out of Recents (the install itself ends the old process; killing it here took the installer down with it, so the update never ran)
+        EventLog.add("update: installer started, closing the app (it does not restart by itself)")
+        ui.post {
+            pulse?.stop()
+            finishAndRemoveTask()
+        }
     }
 
     private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
