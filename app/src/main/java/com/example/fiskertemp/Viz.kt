@@ -58,6 +58,8 @@ object AudioViz {
     @Synchronized
     fun start(ctx: Context): Boolean {
         if (viz != null) return true
+        val sp = ctx.getSharedPreferences("prefs", Context.MODE_PRIVATE)
+        if (sp.getBoolean("partsTest", true) && !sp.getBoolean("part_viz", false)) { status = "off (parts test)"; return false }   // TEST BUILD: capture only when its switch is ticked
         val now = System.currentTimeMillis()
         if (now - failedAt < 30000) return false
         if (ctx.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { failedAt = now; status = "no audio permission"; return false }

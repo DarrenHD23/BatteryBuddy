@@ -2242,7 +2242,7 @@ class MainActivity : Activity() {
 
     // ------------------------------------------------------- Layout 2 presets (up to 6)
     /** Settings that belong to the car, the install or the user's data rather than to how the screen looks: a preset leaves them alone. */
-    private val presetSkip = setOf("firstRunDone", "vizOn", "vizStyle", "vizPal", "currentPreset", "startupPreset", "presets", "presetsL2", "presetsL1", "devToken", "betaOn", "betaUnlocked", "extUpdate", "updDeferred", "source", "legacyCan", "canSafe", "testNoCan", "testNoReader", "canReaderOn", "safeGfx", "powerSaver", "partsTest", "part_updates", "part_gauges", "part_road", "part_car", "part_media", "part_climate", "part_stats", "part_symbols", "part_l5", "updateNoRoot", "testOldIds", "testCruise", "testChgB1", "testChgB2", "testTx610", "climateTx", "radioFavs", "reopenSettings", "reopenDash", "adasRestore", "adasOn", "spdAdjMph", "spdAdjKmh", "packKwh", "disclaimerOk", "disclaimerAt", "disclaimerVer", "carName", "carPaint", "carWheel", "solarDay", "solarDayMin", "solarDayMax", "lastDriveMode", "simSlider", "simSolarSlider", "presetAutoSave", "climLast", "lastElapsed", "lastElapsedWall", "lastV12", "lastV12At", "minV12", "supplyScanVer", "panicLoggedBoot", "exitLogged", "guardianVer", "logSendOk", "installId")
+    private val presetSkip = setOf("firstRunDone", "vizOn", "vizStyle", "vizPal", "currentPreset", "startupPreset", "presets", "presetsL2", "presetsL1", "devToken", "betaOn", "betaUnlocked", "extUpdate", "updDeferred", "source", "legacyCan", "canSafe", "testNoCan", "testNoReader", "canReaderOn", "safeGfx", "powerSaver", "partsTest", "part_render", "part_arrange", "part_viz", "part_gauges", "part_road", "part_car", "part_media", "part_climate", "part_stats", "part_symbols", "part_l5", "updateNoRoot", "testOldIds", "testCruise", "testChgB1", "testChgB2", "testTx610", "climateTx", "radioFavs", "reopenSettings", "reopenDash", "adasRestore", "adasOn", "spdAdjMph", "spdAdjKmh", "packKwh", "disclaimerOk", "disclaimerAt", "disclaimerVer", "carName", "carPaint", "carWheel", "solarDay", "solarDayMin", "solarDayMax", "lastDriveMode", "simSlider", "simSolarSlider", "presetAutoSave", "climLast", "lastElapsed", "lastElapsedWall", "lastV12", "lastV12At", "minV12", "supplyScanVer", "panicLoggedBoot", "exitLogged", "guardianVer", "logSendOk", "installId")
 
     private fun curLayout() = prefs().getInt("layout", 1).let { if (it == 2) 2 else if (it == 3 || it == 5) 3 else 1 }
     /** Layout 5 (the gunmetal plates) is Layout 3 underneath, with its own saved card positions and the chrome view behind the cards. */
@@ -6041,7 +6041,9 @@ class MainActivity : Activity() {
     private fun partOn(name: String): Boolean = !partsTest() || prefs().getBoolean("part_$name", false)
 
     private val partNames = listOf(
-        "updates" to "Live updates (the dashboard refresh every 0.3 to 1 s)",
+        "render" to "Live values (renderDash: texts, gauge values, symbols refreshed every 0.3 to 1 s)",
+        "arrange" to "Live layout (ADAS gauges, update button, cards and Layout 5 re-arranged every refresh)",
+        "viz" to "Music visualizer audio capture (needs the microphone permission)",
         "gauges" to "Gauges (speed and power gauges, battery % and range)",
         "road" to "Road view (lines, cars, objects)",
         "car" to "Car picture",
@@ -6074,8 +6076,8 @@ class MainActivity : Activity() {
 
     private val dashTick = object : Runnable {
         override fun run() {
-            if (partOn("updates")) {
-            renderDash()
+            if (partOn("render")) renderDash()
+            if (partOn("arrange")) {
             // a preset saved with the ADAS view on: switch it on as soon as the screen is ready for it, trying again every tick for ten seconds
             if (prefs().getBoolean("adasRestore", false)) {
                 if (adasMode) { prefs().edit().remove("adasRestore").apply(); EventLog.add("preset: ADAS view on") }
