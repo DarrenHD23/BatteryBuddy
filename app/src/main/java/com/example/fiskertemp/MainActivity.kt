@@ -6218,12 +6218,12 @@ class MainActivity : Activity() {
     private var lastSrcMode = -1
     private var btReceiver: android.content.BroadcastReceiver? = null
 
-    /** Checks (in the background) that the Bluetooth link to FiskerOcean is connected, then has the media card look at the sessions again. */
+    /** Reads (cheaply, at most once a minute) whether the Bluetooth audio link to FiskerOcean is up, then has the media card look at the sessions again. Never called when music starts. */
     private fun btCheckAndSync(reason: String) {
         val w = mediaWatcher ?: return
-        if (w.carLinkActive) { EventLog.add("bluetooth: a CarLink session is active, so the FiskerOcean check is skipped ($reason)"); w.resync(); return }
+        if (w.carLinkActive) { w.resync(); return }
         val b = btLink ?: BtLink(this, ui) { m -> EventLog.add(m) }.also { btLink = it }
-        b.check(reason, true) { _ -> mediaWatcher?.resync(); refreshMediaCards() }
+        b.check(reason) { _ -> mediaWatcher?.resync(); refreshMediaCards() }
     }
 
     /** Is this notification listener already allowed? (a plain read: no root shell needed when it is) */
@@ -6238,7 +6238,7 @@ class MainActivity : Activity() {
             w.onExternalPlay = {
                 // another app (Spotify, say) started playing while the card was on the radio or a local file: the card follows it again, and our own player is stopped
                 if (InApp.mode != InApp.EXTERNAL) { EventLog.add("media: another app started playing, so the card is back on the external player"); InApp.useExternal(); refreshMediaCards() }
-                btCheckAndSync("another app started playing")
+                mediaWatcher?.resync()
             }
         }
         if (btReceiver == null) {
@@ -6252,13 +6252,13 @@ class MainActivity : Activity() {
             } catch (e: Exception) { }
         }
     }
-    private val btResync = Runnable { mediaWatcher?.resync() }
+    private val btResync = Runnable { btCheckAndSync("a Bluetooth device connected or disconnected") }
 
     /** Shows what the card's source is playing: the external player / Bluetooth session, or our own player. */
     private fun refreshMediaCards() {
         if (!::mediaCard.isInitialized || !::mediaPopup.isInitialized) return
         val m = InApp.mode
-        if (m != lastSrcMode) { val first = lastSrcMode < 0; lastSrcMode = m; if (!first && mediaWatcher != null) ui.post { btCheckAndSync("source changed") } }
+        if (m != lastSrcMode) lastSrcMode = m
         mediaCard.srcMode = m; mediaPopup.srcMode = m
         if (::pageSets.isInitialized) for (ps in pageSets) {
             val lm = ps.media
