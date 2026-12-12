@@ -1165,7 +1165,16 @@ object EventLog {
     }
 
     // writes go through one background thread, so logging never waits on storage (and no forced disk sync per line)
-    private val io = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "eventlog").apply { isDaemon = true } }
+    private val io = java.util.concurrent.Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "eventlog").apply { isDaemon = true } }
+    @Volatile private var dirty = false
+    init {
+        // the lines go to the file at once, but the system keeps them in memory for up to 30 s, so a restart of the Pulse lost the last seconds of the log.
+        // Once a second (and only when something new was written) the file is flushed to the disk, so the log now reaches to within a second of a restart.
+        io.scheduleWithFixedDelay({
+            val f = file
+            if (dirty && f != null) { dirty = false; try { java.io.FileOutputStream(f, true).use { it.fd.sync() } } catch (e: Exception) { /* ignore */ } }
+        }, 1, 1, java.util.concurrent.TimeUnit.SECONDS)
+    }
 
     fun add(msg: String) {
         val f = file ?: return
@@ -1176,7 +1185,7 @@ object EventLog {
     @Synchronized private fun stamp(): String = fmt.format(java.util.Date())
 
     @Synchronized private fun write(f: java.io.File, line: String) {
-        try { java.io.FileOutputStream(f, true).use { o -> o.write(line.toByteArray()) } } catch (e: Exception) { /* ignore */ }
+        try { java.io.FileOutputStream(f, true).use { o -> o.write(line.toByteArray()) }; dirty = true } catch (e: Exception) { /* ignore */ }
     }
 
     /** Deletes the saved log for good; lines logged afterwards start a fresh file. */
