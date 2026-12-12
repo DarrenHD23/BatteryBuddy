@@ -6072,22 +6072,31 @@ class MainActivity : Activity() {
 
     /** Hides the dashboard parts whose test switch is off. Runs on every dashboard refresh and whenever a switch changes. */
     private fun applyDashParts() {
-        if (!partsTest()) return
-        fun hide(name: String, vararg views: View?) { if (!partOn(name)) for (v in views) if (v != null && v.visibility != View.GONE) v.visibility = View.GONE }
+        // STAGED START: the first time the dashboard is shown after the app starts, its parts appear one group at a time (1.5 s apart) instead of all in the same moment, so the Pulse sees a gentler load
+        val now = android.os.SystemClock.uptimeMillis()
+        if (StartStage.t0 == 0L) StartStage.t0 = now
+        val level = ((now - StartStage.t0) / 1500L).toInt()
+        val staging = level < 8
+        if (level != StartStage.seen && level <= 8) {      // a new group is due: let the layout code show it again before the hiding below
+            StartStage.seen = level
+            try { renderDash(); l5Arrange(true); relayoutDash() } catch (e: Throwable) { }
+        }
+        if (!partsTest() && !staging) return
+        fun hide(name: String, idx: Int, vararg views: View?) { if (!partOn(name) || level <= idx) for (v in views) if (v != null && v.visibility != View.GONE) v.visibility = View.GONE }
         fun <T> ini(isInit: Boolean, get: () -> T): T? = if (isInit) get() else null
-        hide("gauges", ini(::dashSpeedGauge.isInitialized) { dashSpeedGauge }, ini(::dashPowerGauge.isInitialized) { dashPowerGauge },
+        hide("gauges", 0, ini(::dashSpeedGauge.isInitialized) { dashSpeedGauge }, ini(::dashPowerGauge.isInitialized) { dashPowerGauge },
             ini(::dashBatPct.isInitialized) { dashBatPct }, ini(::dashRange.isInitialized) { dashRange })
-        hide("road", ini(::roadView.isInitialized) { roadView }, ini(::objView.isInitialized) { objView })
-        hide("car", ini(::carView.isInitialized) { carView }, car3d)
-        hide("media", ini(::mediaCard.isInitialized) { mediaCard }, ini(::mediaPopup.isInitialized) { mediaPopup }, ini(::mediaBtn.isInitialized) { mediaBtn })
-        hide("climate", ini(::climateView.isInitialized) { climateView }, ini(::climateBtn.isInitialized) { climateBtn }, ini(::l5Climate.isInitialized) { l5Climate })
-        hide("stats", ini(::dashStrip.isInitialized) { dashStrip }, ini(::dashRow.isInitialized) { dashRow }, ini(::tripPanel.isInitialized) { tripPanel },
+        hide("stats", 1, ini(::dashStrip.isInitialized) { dashStrip }, ini(::dashRow.isInitialized) { dashRow }, ini(::tripPanel.isInitialized) { tripPanel },
             ini(::tripBtn.isInitialized) { tripBtn }, ini(::dashClock.isInitialized) { dashClock }, ini(::chargeBar.isInitialized) { chargeBar },
             ini(::dashSign.isInitialized) { dashSign }, ini(::dashSignSrc.isInitialized) { dashSignSrc })
-        hide("symbols", ini(::dashLight.isInitialized) { dashLight }, ini(::dashLightDist.isInitialized) { dashLightDist }, ini(::dashSlot.isInitialized) { dashSlot },
+        hide("symbols", 2, ini(::dashLight.isInitialized) { dashLight }, ini(::dashLightDist.isInitialized) { dashLightDist }, ini(::dashSlot.isInitialized) { dashSlot },
             ini(::dashHold.isInitialized) { dashHold }, ini(::dashCruise.isInitialized) { dashCruise }, ini(::dashTurnL.isInitialized) { dashTurnL },
             ini(::dashTurnR.isInitialized) { dashTurnR }, ini(::dashBrake.isInitialized) { dashBrake }, ini(::dashReady.isInitialized) { dashReady })
-        hide("l5", ini(::l5Chrome.isInitialized) { l5Chrome }, ini(::l5Extras.isInitialized) { l5Extras })
+        hide("road", 3, ini(::roadView.isInitialized) { roadView }, ini(::objView.isInitialized) { objView })
+        hide("car", 4, ini(::carView.isInitialized) { carView }, car3d)
+        hide("media", 5, ini(::mediaCard.isInitialized) { mediaCard }, ini(::mediaPopup.isInitialized) { mediaPopup }, ini(::mediaBtn.isInitialized) { mediaBtn })
+        hide("climate", 6, ini(::climateView.isInitialized) { climateView }, ini(::climateBtn.isInitialized) { climateBtn }, ini(::l5Climate.isInitialized) { l5Climate })
+        hide("l5", 7, ini(::l5Chrome.isInitialized) { l5Chrome }, ini(::l5Extras.isInitialized) { l5Extras })
     }
 
     private val dashTick = object : Runnable {

@@ -277,3 +277,6 @@ open class DragView(ctx: Context) : View(ctx) {
         return true
     }
 }
+
+/** When the dashboard first appeared after the app started (for the staged start). */
+object StartStage { @JvmField var t0 = 0L; @JvmField var seen = -1 }
