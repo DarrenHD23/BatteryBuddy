@@ -6074,18 +6074,23 @@ class MainActivity : Activity() {
     )
 
     /** Hides the dashboard parts whose test switch is off. Runs on every dashboard refresh and whenever a switch changes. */
+    private val stageHidden = HashSet<View>()
     private fun applyDashParts() {
         // STAGED START: the first time the dashboard is shown after the app starts, its parts appear one group at a time (1.5 s apart) instead of all in the same moment, so the Pulse sees a gentler load
         val now = android.os.SystemClock.uptimeMillis()
         if (StartStage.t0 == 0L) StartStage.t0 = now
         val level = ((now - StartStage.t0) / 1500L).toInt()
         val staging = level < 8
-        if (level != StartStage.seen && level <= 8) {      // a new group is due: let the layout code show it again before the hiding below
-            StartStage.seen = level
-            try { renderDash(); l5Arrange(true); relayoutDash() } catch (e: Throwable) { }
+        if (!partsTest() && !staging && stageHidden.isEmpty()) return
+        // a group that is waiting for its turn is made invisible, not gone: the layout stays exactly as it will be, so nothing is measured or resized again when the group appears
+        fun hide(name: String, idx: Int, vararg views: View?) {
+            for (v in views) {
+                if (v == null) continue
+                if (!partOn(name)) { if (v.visibility != View.GONE) v.visibility = View.GONE; stageHidden.remove(v) }
+                else if (level <= idx) { if (v.visibility == View.VISIBLE) { v.visibility = View.INVISIBLE; stageHidden.add(v) } }
+                else if (stageHidden.remove(v)) { if (v.visibility == View.INVISIBLE) v.visibility = View.VISIBLE }
+            }
         }
-        if (!partsTest() && !staging) return
-        fun hide(name: String, idx: Int, vararg views: View?) { if (!partOn(name) || level <= idx) for (v in views) if (v != null && v.visibility != View.GONE) v.visibility = View.GONE }
         fun <T> ini(isInit: Boolean, get: () -> T): T? = if (isInit) get() else null
         hide("gauges", 0, ini(::dashSpeedGauge.isInitialized) { dashSpeedGauge }, ini(::dashPowerGauge.isInitialized) { dashPowerGauge },
             ini(::dashBatPct.isInitialized) { dashBatPct }, ini(::dashRange.isInitialized) { dashRange })
