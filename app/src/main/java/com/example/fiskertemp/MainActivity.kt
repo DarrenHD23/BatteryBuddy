@@ -393,6 +393,7 @@ class MainActivity : Activity() {
         Root.blocked = getSharedPreferences("prefs", MODE_PRIVATE).getBoolean("testNoCan", true)      // TEST BUILD: no root commands unless TEST 1 is switched off
         // TEST BUILD launch guard: if the last two starts both ended without a clean stop inside five minutes (the Pulse restarted on its own), the dashboard test parts go back to the setting that held for 12 minutes, so the app can be opened again
         if (savedInstanceState == null) {
+            StartStage.t0 = 0L; StartStage.seen = -1      // a new start of the app (the process can outlive the screen): the staged dashboard start runs again
             val gsp = prefs(); val gnow = System.currentTimeMillis()
             var tries = gsp.getInt("quickFails", 0)
             tries = if (!gsp.getBoolean("startOk", true) && gnow - gsp.getLong("startAt", 0L) < 300000L) tries + 1 else 0
