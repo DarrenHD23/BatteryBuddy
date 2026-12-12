@@ -5037,7 +5037,7 @@ class MainActivity : Activity() {
         if (::climateView.isInitialized && climateView.visibility == View.VISIBLE && !climateView.maximized && !climateView.seatOnly) { climateView.allowHide = true; climateView.visibility = View.GONE; climateView.allowHide = false }
         val W = dashRoot.width; val H = dashRoot.height
         val side = dp(14); val rowW = W - 2 * side
-        val rowTop = dp(78); val sg = dp(16); val sgc = dp(22); val sgm = dp(24)      // sgc: gap media card to climate plate; sgm: gap trip row to media card
+        val rowTop = dp(66); val sg = dp(16); val sgc = dp(22); val sgm = dp(24)      // sgc: gap media card to climate plate; sgm: gap trip row to media card
         val tripH = dp(72); val mediaH = dp(124); val climMin = dp(230); val climMax = dp(340)
         val bottomLimit = H - dp(80)      // the recessed strip with the buttons starts 66 dp from the bottom
         val avail = bottomLimit - rowTop
@@ -5052,7 +5052,7 @@ class MainActivity : Activity() {
         val climTop = bottomLimit - climH
         val mediaTop = (if (showClim) climTop - sgc else bottomLimit) - mediaH
         val tripTop = (if (showMedia) mediaTop - sgm else if (showClim) climTop - sg else bottomLimit) - tripH
-        val topH = (tripTop - sg - dp(10) - rowTop).coerceAtLeast(dp(160))      // (the plates reach a little past their boxes)
+        val topH = (tripTop - sg - dp(7) - rowTop).coerceAtLeast(dp(160))      // (the plates reach a little past their boxes)
         val wc = rowW - 2 * s      // the middle column
         if (::roadView.isInitialized) {      // the road lines stop inside the road view's plate
             val rhdC = prefs().getBoolean("rhd", false); val rx = if (rhdC) side else W - side - s
