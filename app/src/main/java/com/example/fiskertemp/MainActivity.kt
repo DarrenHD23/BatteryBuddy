@@ -2876,6 +2876,7 @@ class MainActivity : Activity() {
     private fun applyPreset(name: String, data: org.json.JSONObject) {
         writePresetToPrefs(data)
         prefs().edit().putString("currentPreset", name).apply()
+        StartStage.t0 = 0L; StartStage.seen = -1      // the dashboard comes back in stages again
         layoutRecreating = true
         recreate()
     }
@@ -2889,6 +2890,7 @@ class MainActivity : Activity() {
         if (prefs().getInt("layout", 1) == id) return
         EventLog.add("layout: switching from ${prefs().getInt("layout", 1)} to $id")
         prefs().edit().putInt("layout", id).putBoolean("reopenSettings", backToSettings).apply()
+        StartStage.t0 = 0L; StartStage.seen = -1      // the dashboard comes back in stages again
         layoutRecreating = true
         recreate()
     }
