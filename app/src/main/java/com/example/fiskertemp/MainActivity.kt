@@ -8866,9 +8866,16 @@ class MainActivity : Activity() {
                 else EventLog.add("boot info:\n" + r.out.trim().take(3000))
                 // what the system itself wrote about the last restart: the kernel's last lines and the saved logs
                 val r2 = Root.exec("getprop persist.sys.boot.reason; getprop sys.boot.reason.last; " +
-                    "echo '--pstore text'; for f in /sys/fs/pstore/console-ramoops* /sys/fs/pstore/dmesg-ramoops*; do [ -f \"${'$'}f\" ] && { echo \"== ${'$'}f\"; tail -n 25 \"${'$'}f\" | cut -c1-200; }; done; " +
+                    "echo '--boot reason from bootloader'; tr ' ' '\\n' < /proc/cmdline | grep -i -E 'reason|reboot|reset' | cut -c1-200; " +
+                    // every file the kernel or bootloader kept in pstore (this Pulse writes boot-log-ramoops-0, not console-ramoops):
+                    // the lines that name a reset, panic or watchdog, then the start and end of the file
+                    "echo '--pstore text'; for f in /sys/fs/pstore/* /proc/last_kmsg; do [ -f \"${'$'}f\" ] || continue; " +
+                    "echo \"== ${'$'}f (${'$'}(wc -c < \"${'$'}f\") bytes)\"; " +
+                    "echo '- key lines:'; grep -a -i -E 'reset|reboot|reason|panic|oops|watchdog|wdt|brown|undervolt|pmic|power.?on|power.?off|thermal|fault|bug:|kernel bug' \"${'$'}f\" | tail -n 40 | cut -c1-200; " +
+                    "echo '- start:'; head -n 15 \"${'$'}f\" | cut -c1-200; " +
+                    "echo '- end:'; tail -n 30 \"${'$'}f\" | cut -c1-200; done; " +
                                         "echo '--saved logs'; ls -l /data/misc/logd 2>&1 | head -n 6; ls -l /data/misc/bootstat 2>&1 | head -n 6")
-                if (!r2.timedOut) EventLog.add("restart evidence:\n" + r2.out.trim().take(4500))
+                if (!r2.timedOut) EventLog.add("restart evidence:\n" + r2.out.trim().take(12000))
             } catch (e: Throwable) { EventLog.add("boot info failed: ${e.message}") }
         }.also { it.isDaemon = true }.start()
     }
