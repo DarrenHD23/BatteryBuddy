@@ -326,7 +326,7 @@ class PulseCan(
     @Synchronized
     fun start() {
         if (running) return
-        if (!context.getSharedPreferences("prefs", Context.MODE_PRIVATE).getBoolean("canReaderOn", false)) { onStatus("CAN reader is off (turn it on in Tools and tests)"); return }
+        if (!context.getSharedPreferences("prefs", Context.MODE_PRIVATE).getBoolean("canReaderOn", true)) { onStatus("CAN reader is off (turn it on in Tools and tests)"); return }
         if (Root.blocked) { onStatus("Root commands are off (TEST 1), so the CAN reader is not started"); return }
         val bin = File(context.applicationInfo.nativeLibraryDir, "libcanbridge.so")
         if (!bin.canExecute()) {

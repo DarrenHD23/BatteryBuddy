@@ -719,8 +719,14 @@ class TripPanelView(ctx: Context) : View(ctx) {
     private var l5Page = 0
     private var l5Prev = -1
     private var l5Start = 0L
+    /** Layout 5: the sliding stops while this is on (the pause key at the left of the row); the cells can still be tapped to go to the next set. */
+    var l5Paused = false
+        set(v) { if (field != v) { field = v; invalidate() } }
+    var onL5Pause: ((Boolean) -> Unit)? = null
+    var onL5Edit: (() -> Unit)? = null
+    private fun l5CtlW() = 30f * resources.displayMetrics.density
     private val l5Flip: Runnable = object : Runnable {
-        override fun run() { if (l5 && isShown && l5Pages.size > 1) l5Advance(); postDelayed(this, 5000L) }
+        override fun run() { if (l5 && !l5Paused && isShown && l5Pages.size > 1) l5Advance(); postDelayed(this, 5000L) }
     }
     private fun l5Advance() {
         l5Prev = l5Page; l5Page = (l5Page + 1) % l5Pages.size; l5Start = android.os.SystemClock.uptimeMillis(); postInvalidateOnAnimation()
@@ -729,8 +735,8 @@ class TripPanelView(ctx: Context) : View(ctx) {
     override fun onDetachedFromWindow() { removeCallbacks(l5Flip); super.onDetachedFromWindow() }
     private fun l5DrawPage(c: Canvas, page: List<TripCell>) {
         if (page.isEmpty() || width <= 0) return
-        val d = resources.displayMetrics.density; val gap = 6f * d; val n = page.size; val cw = (width - gap * (n - 1)) / n
-        for ((i, cl) in page.withIndex()) L5Draw.cell(c, RectF(i * (cw + gap), 0f, i * (cw + gap) + cw, height - 2f * d), cl.label, cl.value, cl.unit, d, if (cl.label.lowercase().startsWith("regen")) Color.parseColor("#3FD29A") else Color.parseColor("#F1F4F7"))
+        val d = resources.displayMetrics.density; val gap = 6f * d; val n = page.size; val x0 = l5CtlW() + gap; val cw = (width - x0 - gap * (n - 1)) / n
+        for ((i, cl) in page.withIndex()) L5Draw.cell(c, RectF(x0 + i * (cw + gap), 0f, x0 + i * (cw + gap) + cw, height - 2f * d), cl.label, cl.value, cl.unit, d, if (cl.label.lowercase().startsWith("regen")) Color.parseColor("#3FD29A") else Color.parseColor("#F1F4F7"))
     }
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
@@ -742,8 +748,16 @@ class TripPanelView(ctx: Context) : View(ctx) {
     private val medium = Typeface.create("sans-serif-medium", Typeface.NORMAL)
     private val taps = android.view.GestureDetector(ctx, object : android.view.GestureDetector.SimpleOnGestureListener() {
         override fun onDown(e: android.view.MotionEvent) = true
-        override fun onDoubleTap(e: android.view.MotionEvent): Boolean { onReset?.invoke(); return true }
+        override fun onDoubleTap(e: android.view.MotionEvent): Boolean { if (l5 && l5Pages.isNotEmpty() && e.x < l5CtlW()) return true; onReset?.invoke(); return true }
+        override fun onSingleTapUp(e: android.view.MotionEvent): Boolean {
+            if (l5 && l5Pages.isNotEmpty() && e.x < l5CtlW()) {
+                if (e.y < height / 2f) { l5Paused = !l5Paused; onL5Pause?.invoke(l5Paused) } else onL5Edit?.invoke()
+                return true
+            }
+            return false
+        }
         override fun onSingleTapConfirmed(e: android.view.MotionEvent): Boolean {
+            if (l5 && l5Pages.isNotEmpty() && e.x < l5CtlW()) return true
             if (l5 && l5Pages.size > 1) { l5Advance(); removeCallbacks(l5Flip); postDelayed(l5Flip, 5000L) }
             return true
         }
@@ -845,6 +859,33 @@ class TripPanelView(ctx: Context) : View(ctx) {
         return all.take(4) to (if (w / 4 >= 80f * d) 4 else 2)
     }
 
+    private fun l5KeyRect(top: Boolean): RectF {
+        val d = resources.displayMetrics.density; val h = height.toFloat(); val w = l5CtlW()
+        return if (top) RectF(0f, 0f, w, h / 2f - 2f * d) else RectF(0f, h / 2f + 1f * d, w, h - 2f * d)
+    }
+    /** The two small keys at the left of Layout 5's row: pause / play the sliding, and choose the statistics. */
+    private fun l5DrawKeys(c: Canvas) {
+        val d = resources.displayMetrics.density
+        for (top in listOf(true, false)) {
+            val r = l5KeyRect(top)
+            fill.shader = null; fill.color = Color.parseColor("#2C333B"); c.drawRoundRect(r, 8f * d, 8f * d, fill)
+            line.color = Color.parseColor("#4B5560"); line.strokeWidth = 1f * d; c.drawRoundRect(r, 8f * d, 8f * d, line)
+            val cx = r.centerX(); val cy = r.centerY(); val u = minOf(r.width(), r.height()) * 0.26f
+            val on = Color.parseColor("#F1F4F7"); val amber = Color.parseColor("#FFB020")
+            if (top) {
+                if (l5Paused) {      // stopped: a play triangle in amber
+                    fill.color = amber; path.reset(); path.moveTo(cx - u * 0.7f, cy - u); path.lineTo(cx + u * 1.0f, cy); path.lineTo(cx - u * 0.7f, cy + u); path.close(); c.drawPath(path, fill)
+                } else {             // sliding: two bars
+                    fill.color = on; c.drawRoundRect(RectF(cx - u * 0.9f, cy - u, cx - u * 0.25f, cy + u), 1.5f * d, 1.5f * d, fill); c.drawRoundRect(RectF(cx + u * 0.25f, cy - u, cx + u * 0.9f, cy + u), 1.5f * d, 1.5f * d, fill)
+                }
+            } else {                 // choose the statistics: three lines
+                line.color = on; line.strokeWidth = 2f * d
+                for (k in -1..1) c.drawLine(cx - u, cy + k * u * 0.8f, cx + u, cy + k * u * 0.8f, line)
+                line.strokeWidth = 1f * d
+            }
+        }
+    }
+
     override fun onDraw(c: Canvas) {
         if (l5 && l5Pages.isNotEmpty()) {
             val h = height.toFloat()
@@ -857,6 +898,7 @@ class TripPanelView(ctx: Context) : View(ctx) {
                 postInvalidateOnAnimation()
             } else l5DrawPage(c, l5Pages[l5Page.coerceIn(0, l5Pages.size - 1)])
             c.restore()
+            l5DrawKeys(c)
             return
         }
         if (l5) {

@@ -390,24 +390,17 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         EventLog.init(this)
         closeExtraTasks()
-        Root.blocked = getSharedPreferences("prefs", MODE_PRIVATE).getBoolean("testNoCan", true)      // TEST BUILD: no root commands unless TEST 1 is switched off
-        // TEST BUILD launch guard: if the last two starts both ended without a clean stop inside five minutes (the Pulse restarted on its own), the dashboard test parts go back to the setting that held for 12 minutes, so the app can be opened again
-        if (savedInstanceState == null) {
-            StartStage.t0 = 0L; StartStage.seen = -1      // a new start of the app (the process can outlive the screen): the staged dashboard start runs again
-            val gsp = prefs(); val gnow = System.currentTimeMillis()
-            var tries = gsp.getInt("quickFails", 0)
-            tries = if (!gsp.getBoolean("startOk", true) && gnow - gsp.getLong("startAt", 0L) < 300000L) tries + 1 else 0
-            val gE = gsp.edit()
-            if (tries >= 2) {
-                tries = 0
-                for (k in listOf("render", "arrange", "viz", "gauges", "road", "media")) gE.putBoolean("part_$k", true)
-                for (k in listOf("car", "climate", "stats", "symbols", "l5")) gE.putBoolean("part_$k", false)
-                gE.putBoolean("partsTest", true)
-                ui.postDelayed({ toast("The Pulse restarted twice in a row, so the test parts were set back to the settings that held") }, 3000L)
+        // one-time: the settings of the test builds go back to normal (parts test off, root commands on, CAN reader on, safe graphics off)
+        getSharedPreferences("prefs", MODE_PRIVATE).let { np ->
+            if (!np.getBoolean("normalBuild1", false)) {
+                val ne = np.edit()
+                for (k in np.all.keys) if (k.startsWith("part_")) ne.remove(k)
+                for (k in listOf("partsTest", "testNoCan", "safeGfx", "canReaderOn", "quickFails", "startOk", "startAt")) ne.remove(k)
+                ne.putBoolean("normalBuild1", true).apply()
             }
-            gE.putInt("quickFails", tries).putLong("startAt", gnow).putBoolean("startOk", false).apply()
-            ui.postDelayed({ prefs().edit().putBoolean("startOk", true).apply() }, 90000L)
         }
+        Root.blocked = getSharedPreferences("prefs", MODE_PRIVATE).getBoolean("testNoCan", false)      // test switch in Developer options; off normally
+        if (savedInstanceState == null) { StartStage.t0 = 0L; StartStage.seen = -1 }      // a new start of the app (the process can outlive the screen): the staged dashboard start runs again
         val tStart = android.os.SystemClock.uptimeMillis()
         EventLog.add("app start (" + (try { packageManager.getPackageInfo(packageName, 0).versionName } catch (e: Exception) { "?" }) + ")")
         // a preset ticked "Load on startup" is put in place before the screen is built, once per start of the app (not again when the screen is only rebuilt)
@@ -1930,7 +1923,7 @@ class MainActivity : Activity() {
         }, 4)
         box.add(TextView(this).apply { text = "DASHBOARD PARTS TEST: with the first switch ticked, every part of the dashboard below is switched off until you tick it. Tick them one at a time, while the app runs, to find which one makes the Pulse restart."; textSize = 12f; setTextColor(Color.parseColor("#B8C2D0")); setPadding(0, dp(10), 0, dp(4)) }, 4)
         box.add(CheckBox(this).apply {
-            text = "Dashboard parts test (untick this to get the whole dashboard back)"; isChecked = prefs().getBoolean("partsTest", true)
+            text = "Dashboard parts test (a test; leave it unticked for the whole dashboard)"; isChecked = prefs().getBoolean("partsTest", false)
             setOnCheckedChangeListener { _, on ->
                 prefs().edit().putBoolean("partsTest", on).apply()
                 if (!on) { try { renderDash(); l5Arrange(true) } catch (e: Throwable) { } } else applyDashParts()
@@ -1952,7 +1945,7 @@ class MainActivity : Activity() {
             }
         }, 4)
         box.add(CheckBox(this).apply {
-            text = "Safe graphics (on by default for now): no live 3D car (the still-image car is used) and no seasonal extras. A test for the Pulse restarts; takes effect now"; isChecked = prefs().getBoolean("safeGfx", true)
+            text = "Safe graphics: no live 3D car (the still-image car is used) and no seasonal extras. Takes effect now"; isChecked = prefs().getBoolean("safeGfx", false)
             setOnCheckedChangeListener { _, on ->
                 prefs().edit().putBoolean("safeGfx", on).apply()
                 failed3d = false
@@ -1960,7 +1953,7 @@ class MainActivity : Activity() {
             }
         }, 4)
         box.add(CheckBox(this).apply {
-            text = "Enable the CAN reader (off by default; most readings show -- while it is off). Takes effect the next time the app starts"; isChecked = prefs().getBoolean("canReaderOn", false)
+            text = "Enable the CAN reader (most readings show -- while it is off). Takes effect the next time the app starts"; isChecked = prefs().getBoolean("canReaderOn", true)
             setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("canReaderOn", on).apply(); toast("Takes effect the next time the app starts") }
         }, 8)
         box.add(Button(this).apply {
@@ -2259,7 +2252,7 @@ class MainActivity : Activity() {
 
     // ------------------------------------------------------- Layout 2 presets (up to 6)
     /** Settings that belong to the car, the install or the user's data rather than to how the screen looks: a preset leaves them alone. */
-    private val presetSkip = setOf("firstRunDone", "quickFails", "startOk", "startAt", "vizOn", "vizStyle", "vizPal", "currentPreset", "startupPreset", "presets", "presetsL2", "presetsL1", "devToken", "betaOn", "betaUnlocked", "extUpdate", "updDeferred", "source", "legacyCan", "canSafe", "testNoCan", "testNoReader", "canReaderOn", "safeGfx", "powerSaver", "partsTest", "part_render", "part_arrange", "part_viz", "part_gauges", "part_road", "part_car", "part_media", "part_climate", "part_stats", "part_symbols", "part_l5", "updateNoRoot", "testOldIds", "testCruise", "testChgB1", "testChgB2", "testTx610", "climateTx", "radioFavs", "reopenSettings", "reopenDash", "adasRestore", "adasOn", "spdAdjMph", "spdAdjKmh", "packKwh", "disclaimerOk", "disclaimerAt", "disclaimerVer", "carName", "carPaint", "carWheel", "solarDay", "solarDayMin", "solarDayMax", "lastDriveMode", "simSlider", "simSolarSlider", "presetAutoSave", "climLast", "lastElapsed", "lastElapsedWall", "lastV12", "lastV12At", "minV12", "supplyScanVer", "panicLoggedBoot", "exitLogged", "guardianVer", "logSendOk", "installId")
+    private val presetSkip = setOf("firstRunDone", "normalBuild1", "quickFails", "startOk", "startAt", "vizOn", "vizStyle", "vizPal", "currentPreset", "startupPreset", "presets", "presetsL2", "presetsL1", "devToken", "betaOn", "betaUnlocked", "extUpdate", "updDeferred", "source", "legacyCan", "canSafe", "testNoCan", "testNoReader", "canReaderOn", "safeGfx", "powerSaver", "partsTest", "part_render", "part_arrange", "part_viz", "part_gauges", "part_road", "part_car", "part_media", "part_climate", "part_stats", "part_symbols", "part_l5", "updateNoRoot", "testOldIds", "testCruise", "testChgB1", "testChgB2", "testTx610", "climateTx", "radioFavs", "reopenSettings", "reopenDash", "adasRestore", "adasOn", "spdAdjMph", "spdAdjKmh", "packKwh", "disclaimerOk", "disclaimerAt", "disclaimerVer", "carName", "carPaint", "carWheel", "solarDay", "solarDayMin", "solarDayMax", "lastDriveMode", "simSlider", "simSolarSlider", "presetAutoSave", "climLast", "lastElapsed", "lastElapsedWall", "lastV12", "lastV12At", "minV12", "supplyScanVer", "panicLoggedBoot", "exitLogged", "guardianVer", "logSendOk", "installId")
 
     private fun curLayout() = prefs().getInt("layout", 1).let { if (it == 2) 2 else if (it == 3 || it == 5) 3 else 1 }
     /** Layout 5 (the gunmetal plates) is Layout 3 underneath, with its own saved card positions and the chrome view behind the cards. */
@@ -4562,7 +4555,7 @@ class MainActivity : Activity() {
         val devBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(8), dp(4), dp(8), dp(4)) }
         devBox.add(TextView(this).apply { text = "Test switches for finding problems. Most take effect the next time the app starts."; textSize = 12f; setTextColor(Color.parseColor("#B8C2D0")) }, 0)
         devBox.add(CheckBox(this).apply {
-            text = "TEST 1: run no root commands at all (no filter reading or writing, no restart evidence). Takes effect the next time the app starts"; isChecked = prefs().getBoolean("testNoCan", true)
+            text = "TEST 1: run no root commands at all (no filter reading or writing, no restart evidence). Takes effect the next time the app starts"; isChecked = prefs().getBoolean("testNoCan", false)
             setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("testNoCan", on).apply(); toast("Takes effect the next time the app starts") }
         }, 0)
         devBox.add(CheckBox(this).apply {
@@ -4704,7 +4697,7 @@ class MainActivity : Activity() {
         bReset.setOnClickListener { adjDefaults(mph).forEachIndexed { i, v -> fields[i].setText(v.toString()) } }
     }
 
-    private fun wantLive3d(): Boolean = !prefs().getBoolean("safeGfx", true) && !prefs().getBoolean("powerSaver", false) && prefs().getBoolean("l2Live3d", true)
+    private fun wantLive3d(): Boolean = !prefs().getBoolean("safeGfx", false) && !prefs().getBoolean("powerSaver", false) && prefs().getBoolean("l2Live3d", true)
 
     /** The transparent ADAS View On/Off button at the very top, just left of the road (right of it in right-hand drive); full screen, Layouts 1 and 2. */
     private fun placeAdasBar(root: FrameLayout) {
@@ -6056,7 +6049,7 @@ class MainActivity : Activity() {
     }
 
     // ---- TEST BUILD: dashboard parts. With the master switch on (Tools and tests), each part of the dashboard is hidden until its own switch is ticked, so the part that makes the Pulse restart can be found.
-    private fun partsTest(): Boolean = prefs().getBoolean("partsTest", true)
+    private fun partsTest(): Boolean = prefs().getBoolean("partsTest", false)
     private fun partOn(name: String): Boolean = !partsTest() || prefs().getBoolean("part_$name", false)
 
     private val partNames = listOf(
@@ -6079,7 +6072,7 @@ class MainActivity : Activity() {
         // STAGED START: the first time the dashboard is shown after the app starts, its parts appear one group at a time (1.5 s apart) instead of all in the same moment, so the Pulse sees a gentler load
         val now = android.os.SystemClock.uptimeMillis()
         if (StartStage.t0 == 0L) StartStage.t0 = now
-        val level = ((now - StartStage.t0) / 1500L).toInt()
+        val level = ((now - StartStage.t0) / 500L).toInt()
         val staging = level < 8
         if (!partsTest() && !staging && stageHidden.isEmpty()) return
         // a group that is waiting for its turn is made invisible, not gone: the layout stays exactly as it will be, so nothing is measured or resized again when the group appears
@@ -8290,10 +8283,19 @@ class MainActivity : Activity() {
             val by = everything.associate { it.first to it.second }
             val names = listOf("Efficiency", "Distance", "Avg speed", "Energy", "Time", "Regen")
             val trip = tripCells(s, true).take(6).mapIndexed { i, c -> c.copy(label = names.getOrElse(i) { c.label }) }
-            val more = (dashRow.shownTitles() + dashStrip.shownTitles()).distinct().filter { it != "Regen" }.mapNotNull { t ->
-                by[t]?.let { v -> val sp = v.indexOf(' '); TripCell(0, if (t == "HV Cap") "HV Cap Rem" else t, if (sp > 0) v.substring(0, sp) else v, if (sp > 0) v.substring(sp + 1) else "") }
-            }
-            tripPanel.l5Pages = listOf(trip) + more.chunked(5)
+            fun statCell(t: String): TripCell? = by[t]?.let { v -> val sp = v.indexOf(' '); TripCell(0, if (t == "HV Cap") "HV Cap Rem" else t, if (sp > 0) v.substring(0, sp) else v, if (sp > 0) v.substring(sp + 1) else "") }
+            // everything that can be shown: the trip cells first, then the other statistics
+            val avail = LinkedHashMap<String, TripCell>()
+            for (c in trip) avail[c.label] = c
+            for (t in everything.map { it.first }) if (t != "Regen" && avail.keys.none { it.equals(t, true) }) statCell(t)?.let { avail[it.label] = it }
+            l5Avail = avail.keys.toList()
+            val chosen = l5SavedStats()
+            tripPanel.l5Pages = if (chosen == null) {
+                val more = (dashRow.shownTitles() + dashStrip.shownTitles()).distinct().filter { it != "Regen" }.mapNotNull { statCell(it) }
+                listOf(trip) + more.chunked(5)
+            } else chosen.mapNotNull { avail[it] }.chunked(5).ifEmpty { listOf(trip) }
+            tripPanel.l5Paused = prefs().getBoolean("l5Pause", false)
+            if (tripPanel.onL5Pause == null) { tripPanel.onL5Pause = { on -> prefs().edit().putBoolean("l5Pause", on).apply() }; tripPanel.onL5Edit = { showL5StatsDialog() } }
         }
         tripPanel.bevel = curLayout() == 3
         if (::mediaCard.isInitialized) { mediaCard.l3 = curLayout() == 3; mediaCard.xSel = true; mediaCard.cardSelected = (cardSel === mediaCard) }
@@ -8321,6 +8323,31 @@ class MainActivity : Activity() {
     }
 
     /** The trip readouts: counted by this app (distance, time, energy) and the car's own figures. */
+    private var l5Avail: List<String> = emptyList()
+    /** Layout 5's own choice of statistics (null: the default, the trip and then the statistics of the other layouts' lines). */
+    private fun l5SavedStats(): List<String>? = if (prefs().contains("l5Stats")) prefs().getString("l5Stats", "")!!.split("|").filter { it.isNotEmpty() } else null
+
+    /** The small list key at the left of Layout 5's row: tick the statistics that should slide through it. */
+    private fun showL5StatsDialog() {
+        val all = l5Avail
+        if (all.isEmpty()) { toast("Nothing to choose from yet"); return }
+        val cur = (l5SavedStats() ?: tripPanel.l5Pages.flatten().map { it.label }).toMutableSet()
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(8), dp(18), dp(8)) }
+        col.addView(TextView(this).apply { text = "Tick the statistics that should show in the row. They slide through five at a time; use the pause key to stop the sliding."; textSize = 13f; setTextColor(Color.parseColor("#C8CED6")); setPadding(0, 0, 0, dp(8)) })
+        for (t in all) col.addView(CheckBox(this).apply {
+            text = t; isChecked = t in cur; setTextColor(Color.parseColor("#F0F3F8")); textSize = 15f
+            setOnCheckedChangeListener { _, on -> if (on) cur.add(t) else cur.remove(t) }
+        })
+        darkDialog().setTitle("Statistics in the row").setView(ScrollView(this).apply { addView(col) })
+            .setPositiveButton("Done") { _, _ ->
+                val keep = all.filter { it in cur }
+                prefs().edit().putString("l5Stats", keep.joinToString("|")).apply()
+                try { tripPanel.l5Pages = emptyList() } catch (e: Throwable) { }
+            }
+            .setNeutralButton("Back to default") { _, _ -> prefs().edit().remove("l5Stats").apply(); try { tripPanel.l5Pages = emptyList() } catch (e: Throwable) { } }
+            .setNegativeButton("Cancel", null).showDark()
+    }
+
     private fun tripCells(s: CanSnapshot, compact: Boolean = false): List<TripCell> {
         val mph = speedMph()
         val dU = if (mph) "mi" else "km"
@@ -8400,7 +8427,7 @@ class MainActivity : Activity() {
     }
 
     private var firstCanStart = true
-    private val canStartDelayMs = 9000L      // after the 3D car has loaded (it starts at about 4.5 s)
+    private val canStartDelayMs = 5000L      // CAN reading starts 5 s after the dashboard
 
     private fun applySource(pulseMode: Boolean) {
         useCan = pulseMode
@@ -8890,7 +8917,7 @@ class MainActivity : Activity() {
     }
     private fun extraSchedule(firstMs: Long) {
         ui.removeCallbacks(extraShow)
-        if (prefs().getBoolean("safeGfx", true) || !Seasonal.season() || Seasonal.active) return
+        if (prefs().getBoolean("safeGfx", false) || !Seasonal.season() || Seasonal.active) return
         ui.postDelayed(extraShow, firstMs)
     }
     private var clockTaps = 0; private var clockTapAt = 0L
