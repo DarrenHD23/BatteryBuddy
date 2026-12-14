@@ -512,6 +512,15 @@ class MainActivity : Activity() {
     private lateinit var rootScroll: ScrollView
     private lateinit var advancedBox: LinearLayout
 
+    /** Test look "Galaxy S26" (Tools and tests): this screen is drawn with that phone's density, 441 ppi, and the normal font size, whatever the system's display-size and font settings are. */
+    override fun attachBaseContext(base: android.content.Context) {
+        val s26 = try { base.getSharedPreferences("prefs", MODE_PRIVATE).getBoolean("s26Test", false) } catch (e: Throwable) { false }
+        if (!s26) { super.attachBaseContext(base); return }
+        val cfg = android.content.res.Configuration(base.resources.configuration)
+        cfg.densityDpi = 441; cfg.fontScale = 1f
+        super.attachBaseContext(base.createConfigurationContext(cfg))
+    }
+
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
     // ------------------------------------------------------------ caution notice
@@ -1941,6 +1950,14 @@ class MainActivity : Activity() {
                 }.start()
             }
         }, 4)
+        box.add(CheckBox(this).apply {
+            text = "Galaxy S26 test look: 1080 x 2340 at 441 ppi (the app is scaled as on that phone; for testing on a phone, and it does not change the pixel size of other screens)"; isChecked = prefs().getBoolean("s26Test", false)
+            setOnCheckedChangeListener { _, on ->
+                prefs().edit().putBoolean("s26Test", on).apply()
+                toast(if (on) "S26 test look on" else "S26 test look off")
+                ui.postDelayed({ recreate() }, 300)
+            }
+        }, 4)
         box.add(TextView(this).apply { text = "DASHBOARD PARTS TEST: with the first switch ticked, every part of the dashboard below is switched off until you tick it. Tick them one at a time, while the app runs, to find which one makes the Pulse restart."; textSize = 12f; setTextColor(Color.parseColor("#B8C2D0")); setPadding(0, dp(10), 0, dp(4)) }, 4)
         box.add(CheckBox(this).apply {
             text = "Dashboard parts test (a test; leave it unticked for the whole dashboard)"; isChecked = prefs().getBoolean("partsTest", false)
@@ -2272,7 +2289,7 @@ class MainActivity : Activity() {
 
     // ------------------------------------------------------- Layout 2 presets (up to 6)
     /** Settings that belong to the car, the install or the user's data rather than to how the screen looks: a preset leaves them alone. */
-    private val presetSkip = setOf("firstRunDone", "lowRes", "normalBuild1", "quickFails", "startOk", "startAt", "vizOn", "vizStyle", "vizPal", "currentPreset", "startupPreset", "presets", "presetsL2", "presetsL1", "devToken", "betaOn", "betaUnlocked", "extUpdate", "updDeferred", "source", "legacyCan", "canSafe", "testNoCan", "testNoReader", "canReaderOn", "safeGfx", "powerSaver", "partsTest", "part_render", "part_arrange", "part_viz", "part_gauges", "part_road", "part_car", "part_media", "part_climate", "part_stats", "part_symbols", "part_l5", "updateNoRoot", "testOldIds", "testCruise", "testChgB1", "testChgB2", "testTx610", "climateTx", "radioFavs", "reopenSettings", "reopenDash", "adasRestore", "adasOn", "spdAdjMph", "spdAdjKmh", "packKwh", "disclaimerOk", "disclaimerAt", "disclaimerVer", "carName", "carPaint", "carWheel", "solarDay", "solarDayMin", "solarDayMax", "lastDriveMode", "simSlider", "simSolarSlider", "presetAutoSave", "climLast", "lastElapsed", "lastElapsedWall", "lastV12", "lastV12At", "minV12", "supplyScanVer", "panicLoggedBoot", "exitLogged", "guardianVer", "logSendOk", "installId")
+    private val presetSkip = setOf("firstRunDone", "lowRes", "s26Test", "normalBuild1", "quickFails", "startOk", "startAt", "vizOn", "vizStyle", "vizPal", "currentPreset", "startupPreset", "presets", "presetsL2", "presetsL1", "devToken", "betaOn", "betaUnlocked", "extUpdate", "updDeferred", "source", "legacyCan", "canSafe", "testNoCan", "testNoReader", "canReaderOn", "safeGfx", "powerSaver", "partsTest", "part_render", "part_arrange", "part_viz", "part_gauges", "part_road", "part_car", "part_media", "part_climate", "part_stats", "part_symbols", "part_l5", "updateNoRoot", "testOldIds", "testCruise", "testChgB1", "testChgB2", "testTx610", "climateTx", "radioFavs", "reopenSettings", "reopenDash", "adasRestore", "adasOn", "spdAdjMph", "spdAdjKmh", "packKwh", "disclaimerOk", "disclaimerAt", "disclaimerVer", "carName", "carPaint", "carWheel", "solarDay", "solarDayMin", "solarDayMax", "lastDriveMode", "simSlider", "simSolarSlider", "presetAutoSave", "climLast", "lastElapsed", "lastElapsedWall", "lastV12", "lastV12At", "minV12", "supplyScanVer", "panicLoggedBoot", "exitLogged", "guardianVer", "logSendOk", "installId")
 
     private fun curLayout() = prefs().getInt("layout", 1).let { if (it == 2) 2 else if (it == 3 || it == 5) 3 else 1 }
     /** Layout 5 (the gunmetal plates) is Layout 3 underneath, with its own saved card positions and the chrome view behind the cards. */
