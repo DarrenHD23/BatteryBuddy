@@ -24,6 +24,8 @@ class Layout5Chrome(ctx: Context) : View(ctx) {
     var barH = 46          // dp, the status bar along the top
     var stripH = 66        // dp, the recessed strip along the bottom
     var showBar = true
+    /** S26 test look: on a screen narrower than the 540 dp the bar is designed for, the whole bar is drawn smaller so its parts do not overlap. */
+    var narrowFit = false
     var showStrip = true
     var showLabels = false      // the raised striped label strips over the windows (off: the windows sit directly in the metal)
     /** Extra windows that are not a view (boxes in window pixels), e.g. the one between the gauge and the road. */
@@ -185,6 +187,9 @@ class Layout5Chrome(ctx: Context) : View(ctx) {
     private fun drawStatus(c: Canvas, w: Float, st: Status) {
         val t = dp(8f); val b = dp(3f + barH - 5f); val mid = (t + b) / 2f
         val dim = Color.parseColor("#8A95A1"); val ink = Color.parseColor("#F1F4F7"); val green = Color.parseColor("#3FD29A")
+        val k = if (narrowFit && w < dp(540f)) w / dp(540f) else 1f
+        val w2 = w / k
+        if (k < 1f) { c.save(); c.translate(0f, mid * (1f - k)); c.scale(k, k) }
         var x = dp(12f)
         // drive mode
         box(c, x, t, x + dp(104f), b)
@@ -206,14 +211,15 @@ class Layout5Chrome(ctx: Context) : View(ctx) {
             } else txt(c, ch.toString(), cx, mid + dp(7f), 21f, dim, true, false, Paint.Align.CENTER)
         }
         x += dp(138f)
-        // the box behind the real ADAS button
-        adasBox()?.let { r -> box(c, r.left, r.top, r.right, r.bottom) }
         // the clock, right
-        val cx = w - dp(14f)
+        val cx = w2 - dp(14f)
         txt(c, st.ampm, cx, b - dp(5f), 12f, dim, true, false, Paint.Align.RIGHT, 0.06f)
         val aw = if (st.ampm.isEmpty()) 0f else { tp.textSize = dp(12f); tp.measureText(st.ampm) + dp(6f) }
         txt(c, st.clock, cx - aw, b - dp(3f), 30f, ink, true, false, Paint.Align.RIGHT, 0.02f)
         st.heading?.let { txt(c, it, cx - aw - dp(100f), b - dp(7f), 15f, dim, false, false, Paint.Align.RIGHT) }
+        if (k < 1f) c.restore()
+        // the box behind the real ADAS button (the button itself is not scaled)
+        adasBox()?.let { r -> box(c, r.left, r.top, r.right, r.bottom) }
     }
 
     private fun barVisibleOverlap(y: Float) = showBar && y < dp(3f + barH + 2f)

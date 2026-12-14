@@ -3416,6 +3416,19 @@ class MainActivity : Activity() {
     private var resCompact = true
 
     /** Which of the app buttons / flyout button show: never while the stat editor is open, so they do not cover it. */
+    /** S26 test look: on a screen narrower than 540 dp the two bottom groups (Screen size and the app buttons at the left, Presets / Settings / Hide / Exit at the right) are drawn smaller so they do not overlap. */
+    private fun s26FitBottom() {
+        if (!::lowerBox.isInitialized || !::btnBar.isInitialized || !::dashRoot.isInitialized || dashRoot.width <= 0) return
+        val on = prefs().getBoolean("s26Test", false) && !l2Applied
+        val k = if (on) (dashRoot.width / resources.displayMetrics.density / 540f).coerceIn(0.5f, 1f) else 1f
+        val rhd = prefs().getBoolean("rhd", false)
+        for ((v, atEnd) in listOf(lowerBox to rhd, btnBar to !rhd)) {
+            v.pivotX = if (atEnd) v.width.toFloat() else 0f; v.pivotY = v.height.toFloat()
+            if (v.scaleX != k) v.scaleX = k
+            if (v.scaleY != k) v.scaleY = k
+        }
+    }
+
     private fun applyLowerVisibility() {
         if (!::lowerBox.isInitialized || !::flyBtn.isInitialized) return
         flyBtn.visibility = View.GONE
@@ -5058,6 +5071,8 @@ class MainActivity : Activity() {
         val nowMs = android.os.SystemClock.uptimeMillis()
         if (!force && key == l5ArrangeKey && nowMs - l5ArrangeAt < 1000L) return
         l5ArrangeKey = key; l5ArrangeAt = nowMs
+        val s26 = prefs().getBoolean("s26Test", false)
+        if (l5Chrome.narrowFit != s26) { l5Chrome.narrowFit = s26; l5Chrome.invalidate() }
         dashTop.visibility = View.GONE; dashClock.visibility = View.GONE; dashReady.visibility = View.INVISIBLE      // the status bar draws these itself
         dashStrip.l5 = true; dashRow.l5 = true; tripPanel.l5 = true
         if (dashRow.visibility != View.GONE) dashRow.visibility = View.GONE      // its readouts are in the one scrolling row
@@ -6140,6 +6155,7 @@ class MainActivity : Activity() {
     private val dashTick = object : Runnable {
         override fun run() {
             if (partOn("render")) renderDash()
+            s26FitBottom()
             if (partOn("arrange")) {
             // a preset saved with the ADAS view on: switch it on as soon as the screen is ready for it, trying again every tick for ten seconds
             if (prefs().getBoolean("adasRestore", false)) {
