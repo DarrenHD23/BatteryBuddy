@@ -1921,6 +1921,26 @@ class MainActivity : Activity() {
             text = "Update with Android's own installer (no root; it asks you to confirm). If that fails, the root install is tried"; isChecked = prefs().getBoolean("updateNoRoot", true)
             setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("updateNoRoot", on).apply() }
         }, 4)
+        box.add(TextView(this).apply { text = "LOW RESOLUTION TEST: the app is drawn at half the width and height (a quarter of the pixels, 540x960 on a 1080x1920 screen) and scaled up by the display hardware, so it looks softer but fills the screen. Only this app is changed, nothing else on the Pulse. Needs root (TEST 1 unticked). The app closes when you change it; open it again. Untick it to go back."; textSize = 12f; setTextColor(Color.parseColor("#9AA3AD")) }, 8)
+        box.add(CheckBox(this).apply {
+            text = "Low resolution test (half size, scaled up)"; isChecked = prefs().getBoolean("lowRes", false)
+            var undoing = false
+            setOnCheckedChangeListener { btn, on ->
+                if (undoing) return@setOnCheckedChangeListener
+                if (Root.blocked) { toast("Root commands are off (TEST 1). Untick it and restart the app first."); undoing = true; (btn as CheckBox).isChecked = !on; undoing = false; return@setOnCheckedChangeListener }
+                prefs().edit().putBoolean("lowRes", on).apply()
+                toast(if (on) "Switching to half resolution. If the app does not close by itself, close it and open it again." else "Going back to full resolution. If the app does not close by itself, close it and open it again.")
+                val pkg = packageName
+                Thread {
+                    val r = Root.exec("am compat ${if (on) "enable" else "reset"} DOWNSCALE_50 $pkg", 15)
+                    // when this works the system usually closes the app; if it stays open the command still succeeded
+                    if (!(r.ok && r.code == 0 && (r.out.contains("nabled") || r.out.contains("eset")))) ui.post {
+                        prefs().edit().putBoolean("lowRes", !on).apply(); undoing = true; (btn as CheckBox).isChecked = !on; undoing = false
+                        toast("Not changed: " + r.out.trim().take(160).ifEmpty { "the command did not run" } + ". This needs a userdebug or debuggable build.")
+                    }
+                }.start()
+            }
+        }, 4)
         box.add(TextView(this).apply { text = "DASHBOARD PARTS TEST: with the first switch ticked, every part of the dashboard below is switched off until you tick it. Tick them one at a time, while the app runs, to find which one makes the Pulse restart."; textSize = 12f; setTextColor(Color.parseColor("#B8C2D0")); setPadding(0, dp(10), 0, dp(4)) }, 4)
         box.add(CheckBox(this).apply {
             text = "Dashboard parts test (a test; leave it unticked for the whole dashboard)"; isChecked = prefs().getBoolean("partsTest", false)
@@ -2252,7 +2272,7 @@ class MainActivity : Activity() {
 
     // ------------------------------------------------------- Layout 2 presets (up to 6)
     /** Settings that belong to the car, the install or the user's data rather than to how the screen looks: a preset leaves them alone. */
-    private val presetSkip = setOf("firstRunDone", "normalBuild1", "quickFails", "startOk", "startAt", "vizOn", "vizStyle", "vizPal", "currentPreset", "startupPreset", "presets", "presetsL2", "presetsL1", "devToken", "betaOn", "betaUnlocked", "extUpdate", "updDeferred", "source", "legacyCan", "canSafe", "testNoCan", "testNoReader", "canReaderOn", "safeGfx", "powerSaver", "partsTest", "part_render", "part_arrange", "part_viz", "part_gauges", "part_road", "part_car", "part_media", "part_climate", "part_stats", "part_symbols", "part_l5", "updateNoRoot", "testOldIds", "testCruise", "testChgB1", "testChgB2", "testTx610", "climateTx", "radioFavs", "reopenSettings", "reopenDash", "adasRestore", "adasOn", "spdAdjMph", "spdAdjKmh", "packKwh", "disclaimerOk", "disclaimerAt", "disclaimerVer", "carName", "carPaint", "carWheel", "solarDay", "solarDayMin", "solarDayMax", "lastDriveMode", "simSlider", "simSolarSlider", "presetAutoSave", "climLast", "lastElapsed", "lastElapsedWall", "lastV12", "lastV12At", "minV12", "supplyScanVer", "panicLoggedBoot", "exitLogged", "guardianVer", "logSendOk", "installId")
+    private val presetSkip = setOf("firstRunDone", "lowRes", "normalBuild1", "quickFails", "startOk", "startAt", "vizOn", "vizStyle", "vizPal", "currentPreset", "startupPreset", "presets", "presetsL2", "presetsL1", "devToken", "betaOn", "betaUnlocked", "extUpdate", "updDeferred", "source", "legacyCan", "canSafe", "testNoCan", "testNoReader", "canReaderOn", "safeGfx", "powerSaver", "partsTest", "part_render", "part_arrange", "part_viz", "part_gauges", "part_road", "part_car", "part_media", "part_climate", "part_stats", "part_symbols", "part_l5", "updateNoRoot", "testOldIds", "testCruise", "testChgB1", "testChgB2", "testTx610", "climateTx", "radioFavs", "reopenSettings", "reopenDash", "adasRestore", "adasOn", "spdAdjMph", "spdAdjKmh", "packKwh", "disclaimerOk", "disclaimerAt", "disclaimerVer", "carName", "carPaint", "carWheel", "solarDay", "solarDayMin", "solarDayMax", "lastDriveMode", "simSlider", "simSolarSlider", "presetAutoSave", "climLast", "lastElapsed", "lastElapsedWall", "lastV12", "lastV12At", "minV12", "supplyScanVer", "panicLoggedBoot", "exitLogged", "guardianVer", "logSendOk", "installId")
 
     private fun curLayout() = prefs().getInt("layout", 1).let { if (it == 2) 2 else if (it == 3 || it == 5) 3 else 1 }
     /** Layout 5 (the gunmetal plates) is Layout 3 underneath, with its own saved card positions and the chrome view behind the cards. */
