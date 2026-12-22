@@ -29,23 +29,6 @@ data class LeadCar(
 
 /** Latest decoded values. null = not received yet, or the car marks it invalid. */
 /** What the car says about charging. null = not received. All from the Oceanfront view's DBC, not yet checked on the car. */
-data class ChgInfo(
-    val gunAc: Int? = null,        // 0x236 VCU_ACChrgDchaGunCnctnSts (byte 2 bits 4-2): 1 not connected, 2 connected, 3 V2V adapter, 4 V2L adapter
-    val gunDc: Int? = null,        // 0x236 VCU_DCChrgDchaGunCnctnSts (byte 1 bits 5-4): 1 not connected, 2 connected
-    val sts: Int? = null,          // 0x269 VCU_ChrgSts (byte 7 bits 7-5): 1 connected not charging, 2 AC charging, 3 DC charging, 4 complete, 5 fault
-    val mode: Int? = null,         // 0x269 VCU_VehChrgDchgMod (byte 6 bits 2-0): 1 DC charging, 4 AC charging, 5 V2L trunk
-    val obcV: Double? = null,      // 0x269 VCU_DCVoltCmd_OBC (bytes 2-3, 0.02 V)
-    val obcA: Double? = null,      // 0x269 VCU_DCCrtCmd_OBC (bytes 4-5, 0.02 A)
-    val lamp: Int? = null,         // 0x554 VCU_ACChrgDchaIndcrLampSts (byte 1 bits 7-5): port light colour
-    val setLvl: Int? = null,       // 0x610 ICC_SetACChrgLmtCrt (byte 6 bits 1-0): 1 = 25 %, 2 = 50 %, 3 = 100 % of the maximum allowed
-    val setSoc: Int? = null,       // 0x610 ICC_SetChrgEndSOC (byte 7 bits 6-0): the target level the screen set, %
-    val upper: Int? = null,        // 0x634 VCU_ACChrgCrtUpprLmt (byte 3 bits 6-0): AC charging current upper limit (unit not given)
-    val nowSoc: Int? = null,       // 0x511 VCU_VehCrtChrgEndSOC (byte 5 bits 6-0): cut-off level in force now, %
-    val tboxSoc: Int? = null,      // 0x4F8 TBOX_SetChrgEndSOC (byte 4 bits 6-0): the target level the app/TBOX set, %
-    val acMin: Int? = null,        // 0x630 VCU_ACRmngChrgTi (bytes 6-7): AC charging time left, minutes
-    val dcMin: Int? = null,        // 0x580 VCU_DCChrgRmngTi (bytes 4-5): DC charging time left, minutes
-    val at: Long = 0L,
-)
 
 data class CanSnapshot(
     val avgTempC: Double? = null,      // pack average temperature (frame 0x382, byte 5)
@@ -61,7 +44,6 @@ data class CanSnapshot(
     val packVolts: Double? = null,     // V (0xE9 on IBUS2, bytes 6-7)  needs the chip filters opened
     val packAmps: Double? = null,      // A (0xE9 on IBUS2, bytes 4-5, signed)
     val limit: Int? = null,            // road speed limit the car knows, in limitMph units (0x311 on IBUS2, byte 6); null = none
-    val chg: ChgInfo = ChgInfo(),      // charging, read-only test (0x236, 0x269, 0x511, 0x580, 0x630 on IBUS2; 0x554, 0x610, 0x4F8 on IBUS1)
     val ccSts: Int? = null,            // regular cruise control status (0x358 VCU_Sts_CC_ICC on IBUS1, byte 4 low nibble): 0 off, 2 standby, 3 active, 4 override, 7 off by brake, 8 off other, 9/10 fault
     val ccAt: Long = 0L,
     val ccSet: Int? = null,            // cruise set speed (0x358 VCU_CcTrgSpdDisp, byte 3); null when 0 or 255
@@ -235,16 +217,10 @@ class PulseCan(
     )
 
     /** The IDs this app reads, per chip (0 = IBUS1, 1 = IBUS2). Must match the helper's ID lists in loop(). */
-    private val wantedAll = mapOf(
-        0 to listOf(0x382, 0x2F5, 0x318, 0x179, 0x234, 0x335, 0x343, 0x471, 0x2AC, 0x373, 0x507, 0x6DD, 0x358, 0x4F8, 0x610, 0x554),
-        1 to listOf(0x0E9, 0x1A9, 0x210, 0x351, 0x504, 0x580, 0x582, 0x332, 0x311, 0x491, 0x5EA, 0x505, 0x33B, 0x34B, 0x32D, 0x33D, 0x34D, 0x32F, 0x33F, 0x34F, 0x353, 0x31C, 0x340, 0x339, 0x236, 0x269, 0x511, 0x630),
+    private val wanted = mapOf(
+        0 to listOf(0x382, 0x2F5, 0x318, 0x179, 0x234, 0x335, 0x343, 0x471, 0x2AC, 0x373, 0x507, 0x6DD, 0x358, 0x554),
+        1 to listOf(0x0E9, 0x1A9, 0x210, 0x351, 0x504, 0x580, 0x582, 0x332, 0x311, 0x491, 0x5EA, 0x505, 0x33B, 0x34B, 0x32D, 0x33D, 0x34D, 0x32F, 0x33F, 0x34F, 0x353, 0x31C, 0x340, 0x339),
     )
-
-    /** The 0x4F8 and 0x610 charging frames on IBUS1 are not read unless asked for (Settings, test 3b): to rule them out as the cause of the Pulse restarts. */
-    private val wanted: Map<Int, List<Int>> get() {
-        val chg = context.getSharedPreferences("prefs", Context.MODE_PRIVATE).getBoolean("testChgB1", false)
-        return if (chg) wantedAll else wantedAll.mapValues { (k, v) -> if (k == 0) v.filter { it != 0x4F8 && it != 0x610 } else v }
-    }
 
     private fun hex(l: List<Int>) = l.joinToString(",") { "0x" + Integer.toHexString(it).uppercase() }
 
@@ -377,12 +353,6 @@ class PulseCan(
     private val lkT = LongArray(40); private val lkV = FloatArray(40); private val lkTmp = FloatArray(40); private var lkI = 0
     private var adasLeadId = 0; private var adasLeadAt = 0L      // 0x353 ADAS_LdngVhclID
     private var lastCcLog = ""
-    @Volatile private var lampNow: Int? = null
-    private var last610: IntArray? = null          // newest 0x610 seen from the car's own screen (IBUS1)
-    private var last610At = 0L
-    @Volatile private var lastTx610At = 0L
-    private val lastChg = HashMap<Int, String>()
-    private val lastChgAt = HashMap<Int, Long>()
     private var adasAccId = 0; private var adasAccAt = 0L        // 0x31C ADAS_ACCPrimTgtID
     private var adasPubAt = 0L
 
@@ -403,37 +373,6 @@ class PulseCan(
      * set to 1 (on) or 2 (off), sent three times 20 ms apart; then the idle frame again after 200 ms, as the car screen does. From the
      * Oceanfront view's DBC and its sender. The state comes back in 0x335 (rearDefrost).
      */
-    /**
-     * Test: set the charging cut-off level (50-100 %, steps of 5). ICC_0x610 holds many of the car screen's settings, so the frame is the
-     * screen's own newest 0x610 with every momentary request cleared (start/stop charging, charge insulation, energy counters zeroed) and only
-     * ICC_SetChrgEndSOC (byte 7, bits 6-0) changed; sent 3 times on IBUS1. The car's own value (0x511) shows whether it was taken.
-     * Refused while the car is moving or when the screen's 0x610 has not been seen in the last 5 s.
-     */
-    fun sendChargeTarget(soc: Int, kmh: Double?): String {
-        if (!txActive) return "Control is off: tick it in Settings and restart the app"
-        if (soc !in 50..100 || soc % 5 != 0) return "Level must be 50 to 100 in steps of 5"
-        if ((kmh ?: 0.0) > 1.0) return "Not while the car is moving"
-        val ifs = txIfaces ?: return "CAN reader not running"
-        val out = txOut ?: return "CAN reader not running"
-        val base = last610 ?: return "The car screen's 0x610 has not been seen yet"
-        if (System.currentTimeMillis() - last610At > 5000L) return "The car screen's 0x610 has not been seen in the last 5 s"
-        val d = base.copyOf()
-        d[1] = d[1] and 0x3F          // ICC_EgyCnseClrFlg off
-        d[2] = d[2] and 0x3F          // ICC_EgyCnseStcClrFlg off
-        d[4] = d[4] and 0x1F          // stop charging button, charge insulation request off
-        d[7] = soc                    // start charging button off (bit 7), cut-off level in bits 6-0
-        val line = "tx ${ifs.first} 610 " + d.joinToString("") { String.format("%02X", it and 0xFF) } + "\n"
-        lastTx610At = System.currentTimeMillis()
-        onStatus("charge target: sending $soc % (0x610 " + d.joinToString(" ") { String.format("%02X", it and 0xFF) } + ", was " + base.joinToString(" ") { String.format("%02X", it and 0xFF) } + ")")
-        Thread {
-            synchronized(txLock) {
-                try {
-                    for (i in 0 until 3) { lastTx610At = System.currentTimeMillis(); out.write(line.toByteArray()); out.flush(); if (i < 2) Thread.sleep(100) }
-                } catch (e: Exception) { onStatus("Charge target TX failed: ${e.message}") }
-            }
-        }.start()
-        return "Sent $soc % on IBUS1; the car's own value should follow"
-    }
 
     fun sendRearDefrost(on: Boolean): String {
         if (!txActive) return "Control is off: tick it in Settings and restart the app"
@@ -722,23 +661,20 @@ class PulseCan(
                     onStatus(if (why == null) "CAN filters: $filterReadback" else "CAN filters not changed: $why")
                 }
                 txActive = context.getSharedPreferences("prefs", Context.MODE_PRIVATE).getBoolean("climateTx", true)
-                val base = listOf(bin, "$b1=382,2F5,2F4,554,318,179,234,335,343,471,2AC,373,507,6DD,1A9,5EA,505,530,534,386,528,512,518,358,4F8,610", "$b2=0E9,1A9,210,351,504,580,582,332,311,491,5EA,505,373,530,534,528,313,315,352,33B,34B,32D,33D,34D,32F,33F,34F,353,31C,340,339,236,269,511,630")
+                val base = listOf(bin, "$b1=382,2F5,2F4,554,318,179,234,335,343,471,2AC,373,507,6DD,1A9,5EA,505,530,534,386,528,512,518,358", "$b2=0E9,1A9,210,351,504,580,582,332,311,491,5EA,505,373,530,534,528,313,315,352,33B,34B,32D,33D,34D,32F,33F,34F,353,31C,340,339")
                 // transmit is allowed only for 0x530, 0x528 and 0x534 and only when the test is ticked in Settings; otherwise the helper is receive-only
                 // test option 3: the short ID lists of build 676, with the newer groups switched back on one by one (Settings)
                 val tp = context.getSharedPreferences("prefs", Context.MODE_PRIVATE)
                 val oldIds = tp.getBoolean("testOldIds", false)
                 val drop1 = HashSet<String>(); val drop2 = HashSet<String>()
-                if (!tp.getBoolean("testChgB1", false)) { drop1.add("4F8"); drop1.add("610") }      // not read by default (see wanted)
                 if (oldIds) {
                     if (!tp.getBoolean("testCruise", false)) drop1.add("358")
-                    if (!tp.getBoolean("testChgB2", false)) { drop2.add("236"); drop2.add("269"); drop2.add("511"); drop2.add("630") }
                 }
                 val base2 = base.map { arg ->
                     val d = if (arg.startsWith("$b1=")) drop1 else if (arg.startsWith("$b2=")) drop2 else null
                     if (d == null || d.isEmpty()) arg else arg.substringBefore('=') + "=" + arg.substringAfter('=').split(',').filter { it !in d }.joinToString(",")
                 }
-                val tx610 = tp.getBoolean("testTx610", false) && tp.getBoolean("testChgB1", false)
-                val args = if (txActive) base2 + listOf(if (tx610) "tx:$b1=530,528,534,4E,610" else "tx:$b1=530,528,534,4E", "tx:$b2=530,528,534") else base2
+                val args = if (txActive) base2 + listOf("tx:$b1=530,528,534,4E", "tx:$b2=530,528,534") else base2
                 onStatus("Starting CAN reader: IBUS1 = $b1, IBUS2 = $b2")
                 val p = ProcessBuilder(args).redirectErrorStream(false).start()
                 proc = p
@@ -825,7 +761,7 @@ class PulseCan(
         if (id == 0x528 && bytes.size == 8) { last528[bus] = bytes; last528At[bus] = tnow }
         if (limited) return
         // note once where the less common IDs turn up (they may be on either bus)
-        if ((id == 0x1A9 || id == 0x5EA || id == 0x505 || id == 0x491 || id == 0x373 || id == 0x471 || id == 0x386 || id == 0x313 || id == 0x358 || id == 0x236 || id == 0x269 || id == 0x511 || id == 0x630 || id == 0x610 || id == 0x4F8 || id == 0x554 || id == 0x530 || id == 0x534) && !seenFirst[slot]) {
+        if ((id == 0x1A9 || id == 0x5EA || id == 0x505 || id == 0x491 || id == 0x373 || id == 0x471 || id == 0x386 || id == 0x313 || id == 0x358 || id == 0x554 || id == 0x530 || id == 0x534) && !seenFirst[slot]) {
             seenFirst[slot] = true
             onStatus("First frame of 0x" + Integer.toHexString(id).uppercase() + " seen on IBUS$bus")
         }
@@ -875,25 +811,6 @@ class PulseCan(
             val bits = ((b[2] shr 5) and 1) or (((b[2] shr 6) and 1) shl 1) or (((b[3] shr 6) and 1) shl 2) or (((b[3] shr 5) and 1) shl 3)
             return s.copy(doorBits = bits, doorAt = System.currentTimeMillis())
         }
-        // charging, read-only test: every field is logged when it changes (the currents at most every 10 s)
-        if ((bus == 2 && (id == 0x236 || id == 0x269 || id == 0x511 || id == 0x630)) || (bus == 1 && (id == 0x610 || id == 0x4F8))) {
-            val c = s.chg; val now = System.currentTimeMillis()
-            val n: ChgInfo; val key: String
-            when (id) {
-                0x236 -> { n = c.copy(gunAc = (b[2] shr 2) and 7, gunDc = (b[1] shr 4) and 3); key = "ac=${n.gunAc} dc=${n.gunDc}" }
-                0x269 -> { n = c.copy(sts = (b[7] shr 5) and 7, mode = b[6] and 7, obcV = ((b[2] shl 8) or b[3]) * 0.02, obcA = ((b[4] shl 8) or b[5]) * 0.02); key = "sts=${n.sts} mode=${n.mode}" }
-                0x511 -> { n = c.copy(nowSoc = b[5] and 127); key = "nowSoc=${n.nowSoc}" }
-                0x630 -> { n = c.copy(acMin = ((b[6] shl 8) or b[7]).takeIf { it != 0xFFFF }); key = "acMin=${n.acMin}" }
-                0x610 -> {
-                    n = c.copy(setLvl = b[6] and 3, setSoc = b[7] and 127); key = "level=${n.setLvl} soc=${n.setSoc}"
-                    if (now - lastTx610At > 700L && b.size == 8) { last610 = b.copyOf(); last610At = now }    // not our own frame coming back
-                }
-                else -> { n = c.copy(tboxSoc = b[4] and 127); key = "tboxSoc=${n.tboxSoc}" }   // 0x4F8
-            }
-            if (lastChg[id] != key) { lastChg[id] = key; lastChgAt[id] = now; onStatus("charge 0x" + Integer.toHexString(id).uppercase() + ": $key (" + b.joinToString(" ") { String.format("%02X", it and 0xFF) } + ")") }
-            else if (id == 0x269 && now - (lastChgAt[id] ?: 0L) > 10000L) { lastChgAt[id] = now; onStatus("charge 0x269: $key obc=${"%.1f".format(n.obcV)}V ${"%.1f".format(n.obcA)}A") }
-            return s.copy(chg = n.copy(at = now, lamp = lampNow))
-        }
         // 0x358 VCU_0x358 (IBUS1, 100 ms): the regular cruise control (the car has no adaptive one): VCU_CcTrgSpdDisp byte 3, VCU_Sts_CC_ICC byte 4 bits 3-0,
         // VCU_CCIconDisp byte 4 bits 6-4, VCU_DispSpdUnit_CC byte 4 bit 7
         if (bus == 1 && id == 0x358) {
@@ -938,9 +855,6 @@ class PulseCan(
         // 0x554 VCU_0x554 (IBUS1, every 100 ms): VCU_HVBattActPwr, actual HV battery power, 14 bits (byte 4 low 6 bits, byte 5) x 0.1 kW - 600.
         // The Pulse's newer CAN filters no longer let 0xE9 through, so this is the power source when 0xE9 is silent.
         if (bus == 1 && id == 0x554) {
-            // the same message also carries the charge port lamp colour (byte 1 bits 7-5); it is only noted here (it must not stop the power reading below)
-            val lamp = (b[1] shr 5) and 7
-            if (lamp != lampNow) { lampNow = lamp; onStatus("charge 0x554: lamp=$lamp (" + b.joinToString(" ") { String.format("%02X", it and 0xFF) } + ")") }
             val raw = ((b[4] and 0x3F) shl 8) or b[5]
             // older Pulse builds (2821 and earlier) pass 0xE9, so the option keeps the original source
             if (context.getSharedPreferences("prefs", Context.MODE_PRIVATE).getBoolean("legacyCan", false)) return null
@@ -1063,8 +977,7 @@ class PulseCan(
         // 0x580 VCU_0x580 (IBUS2, 250 ms): VCU_PwrBattAvlEgy, energy available in the HV battery, 0.01 kWh (65535 = invalid)
         if (bus == 2 && id == 0x580) {
             val raw = (b[6] shl 8) or b[7]
-            val dc = (b[4] shl 8) or b[5]
-            return s.copy(capKwh = if (raw == 0xFFFF) null else raw * 0.01, chg = s.chg.copy(dcMin = dc.takeIf { it != 0xFFFF }, at = System.currentTimeMillis()))
+            return s.copy(capKwh = if (raw == 0xFFFF) null else raw * 0.01)
         }
         // 0x582 ECC_0x582 (IBUS2, 100 ms): ECC_InsdT, cabin temperature (255 = invalid)
         if (bus == 2 && id == 0x582) {

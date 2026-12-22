@@ -3105,7 +3105,6 @@ class MainActivity : Activity() {
             headlights = true, beamsOn = true, highBeamOn = true,
             hold = true, holdEsp = true, driveMode = ((now / 3000L) % 3L).toInt(),
             solarW = 300, solarAt = now,
-            chg = ChgInfo(gunAc = 2, sts = 2, mode = 4, obcV = 240.0, obcA = 32.0, lamp = 2, setSoc = 80, nowSoc = 80, acMin = 95, at = now),
         )
     }
     // Lower the music while any door is open (Settings): the volume goes down to a quarter of what it was, and comes back 2 s after the last door closes, unless it was changed by hand meanwhile
@@ -4625,26 +4624,6 @@ class MainActivity : Activity() {
         devBox.add(CheckBox(this).apply {
             text = "3a: with TEST 3 on, also read the cruise message (0x358). Takes effect the next time the app starts"; isChecked = prefs().getBoolean("testCruise", false)
             setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("testCruise", on).apply(); toast("Takes effect the next time the app starts") }
-        }, 0)
-        devBox.add(CheckBox(this).apply {
-            text = "3b: also read the first bus charging messages (0x4F8, 0x610); off by default. Takes effect the next time the app starts"; isChecked = prefs().getBoolean("testChgB1", false)
-            setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("testChgB1", on).apply(); toast("Takes effect the next time the app starts") }
-        }, 0)
-        devBox.add(CheckBox(this).apply {
-            text = "3c: with TEST 3 on, also read the second bus charging messages (0x236, 0x269, 0x511, 0x630). Takes effect the next time the app starts"; isChecked = prefs().getBoolean("testChgB2", false)
-            setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("testChgB2", on).apply(); toast("Takes effect the next time the app starts") }
-        }, 0)
-        devBox.add(CheckBox(this).apply {
-            text = "3d: also allow sending 0x610 (charge target; needs 3b). Takes effect the next time the app starts"; isChecked = prefs().getBoolean("testTx610", false)
-            setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("testTx610", on).apply(); toast("Takes effect the next time the app starts") }
-        }, 0)
-        devBox.add(CheckBox(this).apply {
-            text = "Charging test window: show it when the car is plugged in or charging (and for 15 s after the app starts)"; isChecked = prefs().getBoolean("chgWin", false)
-            setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("chgWin", on).apply(); chgClosed = false }
-        }, 8)
-        devBox.add(CheckBox(this).apply {
-            text = "Charging test window: always show it"; isChecked = prefs().getBoolean("chgAlways", false)
-            setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("chgAlways", on).apply(); chgClosed = false }
         }, 0)
         devBox.add(CheckBox(this).apply {
             text = "Test climate functions: the Climate screen uses a made-up climate system, so every button (power, temperatures, fan, air direction, A/C, defrost, seats, wheel...) can be tried on an emulator. NOT for the car"; isChecked = prefs().getBoolean("simClimate", false)
@@ -8186,7 +8165,6 @@ class MainActivity : Activity() {
         }
         cruiseSymbolUpdate(s, nowMs)
         turnArrowsUpdate(s)
-        chargeTestUpdate(s, nowMs)
         if (readyBeside && !l2Applied) {
             val rlp = dashReady.layoutParams as? FrameLayout.LayoutParams
             val g = if (!wantSign && !seen) Gravity.CENTER else (Gravity.CENTER_VERTICAL or Gravity.START)
@@ -8761,60 +8739,6 @@ class MainActivity : Activity() {
         }
     }
     private lateinit var dashRange: GaugeStatView
-    private var chgWin: ChargeTestView? = null
-    private var chgClosed = false          // closed with the cross: stays away until the plug state changes (plugged in again) or it is switched on in Settings
-    private var chgPrevPlugged = false
-    private var chgWinAt = 0L
-    private val chgWinStart = android.os.SystemClock.uptimeMillis()
-    private fun chargeTestUpdate(s: CanSnapshot, nowMs: Long) {
-        if (nowMs - chgWinAt < 500L) return
-        chgWinAt = nowMs
-        if (isFinishing || isDestroyed || !::edgeBox.isInitialized) return
-        chgSnap = s
-        val c = s.chg
-        val fresh = c.at > 0L && nowMs - c.at < 5000L
-        val plugged = fresh && ((c.gunAc ?: 1) in 2..4 || (c.gunDc ?: 1) == 2 || (c.sts ?: 0) in 1..5 || (c.mode ?: 0) in intArrayOf(1, 4, 5))
-        if (plugged && !chgPrevPlugged) chgClosed = false
-        chgPrevPlugged = plugged
-        val always = prefs().getBoolean("chgAlways", false)
-        val intro = android.os.SystemClock.uptimeMillis() - chgWinStart < 15000L
-        val want = prefs().getBoolean("chgWin", false) && !chgClosed && (plugged || always || intro)
-        var v = chgWin
-        if (!want) { if (v != null && v.visibility == View.VISIBLE) v.visibility = View.INVISIBLE; return }
-        if (v == null || v.parent !== edgeBox) {
-            v = ChargeTestView(this@MainActivity)
-            v.elevation = dp(39).toFloat()
-            edgeBox.addView(v, FrameLayout.LayoutParams(dp(520), dp(330), Gravity.CENTER))
-            v.translationX = prefs().getFloat("chgTx", 0f); v.translationY = prefs().getFloat("chgTy", dp(-60).toFloat())
-            val sc = prefs().getFloat("chgScale", 0.8f).coerceIn(0.4f, 3f); v.scaleX = sc; v.scaleY = sc
-            v.onClose = { chgClosed = true; v.visibility = View.INVISIBLE }
-            v.onSend = { soc -> val r = pulse?.sendChargeTarget(soc, chgSnap?.speedKmh) ?: "CAN reader not running"; EventLog.add("charge target $soc %: $r"); r }
-            v.onMoved = { prefs().edit().putFloat("chgTx", v.translationX).putFloat("chgTy", v.translationY).putFloat("chgScale", v.scaleX).apply() }
-            chgWin = v
-        }
-        fun n(x: Int?, f: (Int) -> String = { it.toString() }) = if (x == null) "-" else f(x)
-        val gun = mapOf(0 to "initial", 1 to "not connected", 2 to "connected", 3 to "V2V adapter", 4 to "V2L adapter", 7 to "invalid")
-        val st = mapOf(0 to "initial", 1 to "connected, not charging", 2 to "AC charging", 3 to "DC charging", 4 to "complete", 5 to "FAULT", 7 to "invalid")
-        val md = mapOf(0 to "initial", 1 to "DC charging", 2 to "V2L out", 3 to "V2V out", 4 to "AC charging", 5 to "V2L trunk", 7 to "invalid")
-        val lp = mapOf(0 to "off", 1 to "white", 2 to "green (connected)", 3 to "green breathing (charging)", 4 to "blue (complete)", 5 to "orange (fault)", 6 to "purple", 7 to "aqua")
-        val lvl = mapOf(0 to "invalid", 1 to "1 = 25 % (8 A of 32)", 2 to "2 = 50 % (16 A of 32)", 3 to "3 = 100 % (32 A)")
-        v.lines = listOf(
-            "CHARGING TEST (unverified)",
-            "plug AC  : ${n(c.gunAc) { "$it ${gun[it] ?: ""}" }}",
-            "plug DC  : ${n(c.gunDc) { "$it ${gun[it] ?: ""}" }}",
-            "state    : ${n(c.sts) { "$it ${st[it] ?: ""}" }}",
-            "mode     : ${n(c.mode) { "$it ${md[it] ?: ""}" }}",
-            "port lamp: ${n(c.lamp) { "$it ${lp[it] ?: ""}" }}",
-            "amp level: ${n(c.setLvl) { lvl[it] ?: "$it" }}",
-            "target   : screen ${n(c.setSoc) { "$it %" }}  car ${n(c.nowSoc) { "$it %" }}  app ${n(c.tboxSoc) { "$it %" }}",
-            "time left: AC ${n(c.acMin) { "$it min" }}   DC ${n(c.dcMin) { "$it min" }}",
-            "OBC cmd  : ${c.obcV?.let { "%.1f V".format(it) } ?: "-"}  ${c.obcA?.let { "%.1f A".format(it) } ?: "-"}"
-        )
-        if (v.pick == 0) { val cur = c.nowSoc ?: c.setSoc; if (cur != null && cur in 1..100) v.pick = (Math.round(cur / 5f) * 5).coerceIn(50, 100) }
-        v.visibility = View.VISIBLE
-        v.invalidate()
-    }
-    private var chgSnap: CanSnapshot? = null
 
     private var stallWatch: Thread? = null
     @Volatile private var stallPong = 0L
