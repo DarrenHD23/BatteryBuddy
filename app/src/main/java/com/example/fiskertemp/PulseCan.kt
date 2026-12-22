@@ -235,10 +235,16 @@ class PulseCan(
     )
 
     /** The IDs this app reads, per chip (0 = IBUS1, 1 = IBUS2). Must match the helper's ID lists in loop(). */
-    private val wanted = mapOf(
+    private val wantedAll = mapOf(
         0 to listOf(0x382, 0x2F5, 0x318, 0x179, 0x234, 0x335, 0x343, 0x471, 0x2AC, 0x373, 0x507, 0x6DD, 0x358, 0x4F8, 0x610, 0x554),
         1 to listOf(0x0E9, 0x1A9, 0x210, 0x351, 0x504, 0x580, 0x582, 0x332, 0x311, 0x491, 0x5EA, 0x505, 0x33B, 0x34B, 0x32D, 0x33D, 0x34D, 0x32F, 0x33F, 0x34F, 0x353, 0x31C, 0x340, 0x339, 0x236, 0x269, 0x511, 0x630),
     )
+
+    /** The 0x4F8 and 0x610 charging frames on IBUS1 are not read unless asked for (Settings, test 3b): to rule them out as the cause of the Pulse restarts. */
+    private val wanted: Map<Int, List<Int>> get() {
+        val chg = context.getSharedPreferences("prefs", Context.MODE_PRIVATE).getBoolean("testChgB1", false)
+        return if (chg) wantedAll else wantedAll.mapValues { (k, v) -> if (k == 0) v.filter { it != 0x4F8 && it != 0x610 } else v }
+    }
 
     private fun hex(l: List<Int>) = l.joinToString(",") { "0x" + Integer.toHexString(it).uppercase() }
 
@@ -722,16 +728,16 @@ class PulseCan(
                 val tp = context.getSharedPreferences("prefs", Context.MODE_PRIVATE)
                 val oldIds = tp.getBoolean("testOldIds", false)
                 val drop1 = HashSet<String>(); val drop2 = HashSet<String>()
+                if (!tp.getBoolean("testChgB1", false)) { drop1.add("4F8"); drop1.add("610") }      // not read by default (see wanted)
                 if (oldIds) {
                     if (!tp.getBoolean("testCruise", false)) drop1.add("358")
-                    if (!tp.getBoolean("testChgB1", false)) { drop1.add("4F8"); drop1.add("610") }
                     if (!tp.getBoolean("testChgB2", false)) { drop2.add("236"); drop2.add("269"); drop2.add("511"); drop2.add("630") }
                 }
                 val base2 = base.map { arg ->
                     val d = if (arg.startsWith("$b1=")) drop1 else if (arg.startsWith("$b2=")) drop2 else null
                     if (d == null || d.isEmpty()) arg else arg.substringBefore('=') + "=" + arg.substringAfter('=').split(',').filter { it !in d }.joinToString(",")
                 }
-                val tx610 = !oldIds || tp.getBoolean("testTx610", false)
+                val tx610 = tp.getBoolean("testTx610", false) && tp.getBoolean("testChgB1", false)
                 val args = if (txActive) base2 + listOf(if (tx610) "tx:$b1=530,528,534,4E,610" else "tx:$b1=530,528,534,4E", "tx:$b2=530,528,534") else base2
                 onStatus("Starting CAN reader: IBUS1 = $b1, IBUS2 = $b2")
                 val p = ProcessBuilder(args).redirectErrorStream(false).start()

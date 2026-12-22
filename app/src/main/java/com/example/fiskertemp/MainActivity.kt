@@ -4627,7 +4627,7 @@ class MainActivity : Activity() {
             setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("testCruise", on).apply(); toast("Takes effect the next time the app starts") }
         }, 0)
         devBox.add(CheckBox(this).apply {
-            text = "3b: with TEST 3 on, also read the first bus charging messages (0x4F8, 0x610). Takes effect the next time the app starts"; isChecked = prefs().getBoolean("testChgB1", false)
+            text = "3b: also read the first bus charging messages (0x4F8, 0x610); off by default. Takes effect the next time the app starts"; isChecked = prefs().getBoolean("testChgB1", false)
             setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("testChgB1", on).apply(); toast("Takes effect the next time the app starts") }
         }, 0)
         devBox.add(CheckBox(this).apply {
@@ -4635,7 +4635,7 @@ class MainActivity : Activity() {
             setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("testChgB2", on).apply(); toast("Takes effect the next time the app starts") }
         }, 0)
         devBox.add(CheckBox(this).apply {
-            text = "3d: with TEST 3 on, also allow sending 0x610 (charge target). Takes effect the next time the app starts"; isChecked = prefs().getBoolean("testTx610", false)
+            text = "3d: also allow sending 0x610 (charge target; needs 3b). Takes effect the next time the app starts"; isChecked = prefs().getBoolean("testTx610", false)
             setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("testTx610", on).apply(); toast("Takes effect the next time the app starts") }
         }, 0)
         devBox.add(CheckBox(this).apply {
