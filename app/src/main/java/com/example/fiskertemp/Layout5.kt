@@ -361,7 +361,7 @@ class L5Climate(ctx: Context) : View(ctx) {
             val fr = RectF(track.left + 6f * d, track.top + 6f * d, track.left + 6f * d + (track.width() - 12f * d) * f, track.bottom - 6f * d)
             if (fr.width() > 4f * d) {
                 val inL = track.left + 6f * d; val inR = track.right - 6f * d
-                p.style = Paint.Style.FILL; p.shader = LinearGradient(inL, 0f, inR, 0f, intArrayOf(Color.parseColor("#E5484D"), Color.parseColor("#F5A623"), Color.parseColor("#3FD29A")), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
+                p.color = Color.WHITE; p.style = Paint.Style.FILL; p.shader = LinearGradient(inL, 0f, inR, 0f, intArrayOf(Color.parseColor("#E5484D"), Color.parseColor("#F5A623"), Color.parseColor("#3FD29A")), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
                 val gl = RectF(fr.left - 2f * d, fr.top - 2f * d, fr.right + 2f * d, fr.bottom + 2f * d)
                 p.alpha = 70; c.save(); c.clipRect(track.left + 6f * d, track.top + 6f * d, track.right - 6f * d, track.bottom - 6f * d); c.drawRoundRect(gl, 9f * d, 9f * d, p); c.restore(); p.alpha = 255      // a soft glow round the fill
                 c.drawRoundRect(fr, 6f * d, 6f * d, p); p.shader = null
@@ -391,7 +391,7 @@ class L5Climate(ctx: Context) : View(ctx) {
             val yy = ir.bottom - (v.coerceIn(kMin, kMax) - kMin) / (kMax - kMin) * ir.height()
             if (!started) { path.moveTo(ir.left + i * dx, yy); started = true } else path.lineTo(ir.left + i * dx, yy)
         }
-        p.shader = powerShader(rr); p.style = Paint.Style.STROKE; p.strokeWidth = 2.6f * d; p.strokeCap = Paint.Cap.ROUND; p.strokeJoin = Paint.Join.ROUND
+        p.color = Color.WHITE; p.shader = powerShader(rr); p.style = Paint.Style.STROKE; p.strokeWidth = 2.6f * d; p.strokeCap = Paint.Cap.ROUND; p.strokeJoin = Paint.Join.ROUND
         c.drawPath(path, p); p.shader = null
     }
 
@@ -402,7 +402,7 @@ class L5Climate(ctx: Context) : View(ctx) {
         val v = kw
         if (v != null) {
             val yy = ir.bottom - (v.coerceIn(kMin, kMax) - kMin) / (kMax - kMin) * ir.height()
-            p.style = Paint.Style.FILL; p.shader = powerShader(Rect2(ir.top, ir.bottom))
+            p.color = Color.WHITE; p.style = Paint.Style.FILL; p.shader = powerShader(Rect2(ir.top, ir.bottom))
             c.save(); c.clipRect(ir.left, minOf(yy, zeroY), ir.right, maxOf(yy, zeroY)); c.drawRoundRect(ir, 5f * d, 5f * d, p); c.restore(); p.shader = null
         }
         gloss(c, b, 10f * d)

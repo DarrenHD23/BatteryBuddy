@@ -5148,7 +5148,7 @@ class MainActivity : Activity() {
                 val cruiseAvail = (box.bottom - dp(6) - (slotBottom + g4)).coerceAtLeast(dp(30).toFloat())
                 val cz = minOf(cruiseAvail / 1.55f, iw * 0.7f).coerceAtLeast(dp(18).toFloat()).toInt()
                 val cruiseTop = slotBottom + g4 + (cruiseAvail - cz * 1.55f).coerceAtLeast(0f)      // at the bottom of the column
-                val barTop = slotBottom + g4 + dp(26); val barBot = cruiseTop - dp(34)
+                val barTop = slotBottom + g4 + dp(26); val barBot = (if (dashCruise.visibility == View.VISIBLE) cruiseTop else box.bottom - dp(6)) - dp(34)      // no cruise symbol: the bar goes on to the bottom of the column
                 if (::l5Extras.isInitialized) { val nb = if (barBot - barTop > dp(70)) RectF(cx - dp(17), barTop, cx + dp(17), barBot) else null; if (l5Extras.bar != nb && (nb == null || l5Extras.bar == null || nb != l5Extras.bar)) { l5Extras.bar = nb; l5Extras.invalidate() } }
                 (dashLight.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
                     if (lp.width != lightW || lp.height != lightH || lp.gravity != (Gravity.TOP or Gravity.START) || lp.leftMargin != 0 || lp.topMargin != 0) { lp.width = lightW; lp.height = lightH; lp.gravity = Gravity.TOP or Gravity.START; lp.setMargins(0, 0, 0, 0); dashLight.layoutParams = lp }
