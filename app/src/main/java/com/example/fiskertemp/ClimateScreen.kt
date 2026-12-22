@@ -1682,9 +1682,11 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
 
     /** The Minimal seats window: the cabin from above (as on the big screen); tap a seat or the wheel. It closes by itself 4 seconds after the last touch. */
     private fun drawSeatPopup(w: Float, h: Float, s: CanSnapshot) {
-        p.shader = null; p.style = Paint.Style.FILL; p.color = seatSolidBg(); canvas.drawRect(0f, 0f, w, h, p)
-        val m = dp(8f); val ph = h - 2 * m; val pw = minOf(ph * 0.86f, w - 2 * m)
-        val pr = RectF(w / 2f - pw / 2f, m, w / 2f + pw / 2f, m + ph)
+        // opened from Layout 5's Seats key (seatOnly): a smaller panel in the middle of the screen (about 30% of it) over a dimmed dashboard; otherwise it fills the screen as before
+        p.shader = null; p.style = Paint.Style.FILL; p.color = if (seatOnly) Color.argb(150, 0, 0, 0) else seatSolidBg(); canvas.drawRect(0f, 0f, w, h, p)
+        val m = dp(8f); val ph = if (seatOnly) minOf(h * 0.44f, h - 2 * m) else h - 2 * m; val pw = minOf(ph * 0.86f, w - 2 * m)
+        val top0 = if (seatOnly) (h - ph) / 2f else m
+        val pr = RectF(w / 2f - pw / 2f, top0, w / 2f + pw / 2f, top0 + ph)
         seatPanel.set(pr)
         p.color = seatSolidPanel(); canvas.drawRoundRect(pr, dp(16f), dp(16f), p)
         drawLiquidGlass(canvas, p, pr, dp(16f), dp(1f), null, glassBase)
