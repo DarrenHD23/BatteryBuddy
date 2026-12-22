@@ -1931,25 +1931,34 @@ class MainActivity : Activity() {
             setOnCheckedChangeListener { _, on -> prefs().edit().putBoolean("updateNoRoot", on).apply() }
         }, 4)
         box.add(TextView(this).apply { text = "LOW RESOLUTION TEST: the app is drawn at half the width and height (a quarter of the pixels, 540x960 on a 1080x1920 screen) and scaled up by the display hardware, so it looks softer but fills the screen. Only this app is changed, nothing else on the Pulse. Needs root (TEST 1 unticked). The app closes when you change it; open it again. Untick it to go back."; textSize = 12f; setTextColor(Color.parseColor("#9AA3AD")) }, 8)
+        val lowResInfo = TextView(this).apply { textSize = 12f; setTextColor(Color.parseColor("#9AA3AD")); text = "Drawing size: ${resources.displayMetrics.widthPixels} x ${resources.displayMetrics.heightPixels} px (reading the screen size ...)" }
+        if (!Root.blocked) Thread {
+            val r = Root.exec("wm size", 8)
+            val phys = Regex("Physical size: *(\\d+x\\d+)").find(r.out)?.groupValues?.get(1)
+            ui.post { lowResInfo.text = "Drawing size now: ${resources.displayMetrics.widthPixels} x ${resources.displayMetrics.heightPixels} px" + (if (phys != null) " on a screen of $phys" else "") }
+        }.start()
         box.add(CheckBox(this).apply {
             text = "Low resolution test (half size, scaled up)"; isChecked = prefs().getBoolean("lowRes", false)
             var undoing = false
             setOnCheckedChangeListener { btn, on ->
                 if (undoing) return@setOnCheckedChangeListener
-                if (Root.blocked) { toast("Root commands are off (TEST 1). Untick it and restart the app first."); undoing = true; (btn as CheckBox).isChecked = !on; undoing = false; return@setOnCheckedChangeListener }
-                prefs().edit().putBoolean("lowRes", on).apply()
-                toast(if (on) "Switching to half resolution. If the app does not close by itself, close it and open it again." else "Going back to full resolution. If the app does not close by itself, close it and open it again.")
+                fun undo(msg: String) { ui.post { undoing = true; (btn as CheckBox).isChecked = !on; undoing = false; toast(msg) } }
+                if (Root.blocked) { undo("Root commands are off (TEST 1). Untick it and restart the app first."); return@setOnCheckedChangeListener }
+                toast(if (on) "Switching to half resolution; the app restarts by itself" else "Going back to full resolution; the app restarts by itself")
                 val pkg = packageName
                 Thread {
-                    val r = Root.exec("am compat ${if (on) "enable" else "reset"} DOWNSCALE_50 $pkg", 15)
-                    // when this works the system usually closes the app; if it stays open the command still succeeded
-                    if (!(r.ok && r.code == 0 && (r.out.contains("nabled") || r.out.contains("eset")))) ui.post {
-                        prefs().edit().putBoolean("lowRes", !on).apply(); undoing = true; (btn as CheckBox).isChecked = !on; undoing = false
-                        toast("Not changed: " + r.out.trim().take(160).ifEmpty { "the command did not run" } + ". This needs a userdebug or debuggable build.")
-                    }
+                    // both changes without closing the app first, then check what the system said, then close and reopen the app (a separate root process does the reopening)
+                    val verb = if (on) "enable" else "reset"
+                    val r1 = Root.exec("am compat --no-kill $verb DOWNSCALED $pkg; am compat --no-kill $verb DOWNSCALE_50 $pkg", 15)
+                    val said = r1.out.trim()
+                    if (!(r1.ok && (said.contains("nabled change") || said.contains("eset change") || said.contains("eset ")))) { undo("Not changed: " + said.take(200).ifEmpty { "the command did not run" } + " (this needs a userdebug or debuggable build)"); return@Thread }
+                    prefs().edit().putBoolean("lowRes", on).commit()
+                    val launch = packageManager.getLaunchIntentForPackage(pkg)?.component?.flattenToShortString() ?: "$pkg/.MainActivity"
+                    Root.exec("setsid sh -c 'am force-stop $pkg; sleep 1; am start -n $launch' >/dev/null 2>&1 &", 8)
                 }.start()
             }
         }, 4)
+        box.add(lowResInfo, 4)
         box.add(CheckBox(this).apply {
             text = "Galaxy S26 test look: 1080 x 2340 at 441 ppi (the app is scaled as on that phone; for testing on a phone, and it does not change the pixel size of other screens)"; isChecked = prefs().getBoolean("s26Test", false)
             setOnCheckedChangeListener { _, on ->
