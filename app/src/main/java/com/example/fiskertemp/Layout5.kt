@@ -215,10 +215,10 @@ class Layout5Chrome(ctx: Context) : View(ctx) {
         val cx = w2 - dp(14f)
         txt(c, st.ampm, cx, b - dp(5f), 12f, dim, true, false, Paint.Align.RIGHT, 0.06f)
         val aw = if (st.ampm.isEmpty()) 0f else { tp.textSize = dp(12f); tp.measureText(st.ampm) + dp(6f) }
-        txt(c, st.clock, cx - aw, b - dp(3f), 30f, ink, true, false, Paint.Align.RIGHT, 0.02f)
-        tp.textSize = dp(30f); tp.typeface = condTf[1]; val cw = tp.measureText(st.clock) + dp(18f)
+        txt(c, st.clock, cx - aw, b - dp(4f), 25f, ink, true, false, Paint.Align.RIGHT, 0.02f)
+        tp.textSize = dp(25f); tp.typeface = condTf[1]; val cw = tp.measureText(st.clock) + dp(18f)
         var lx = cx - aw - cw
-        st.outside?.let { txt(c, it, lx, b - dp(5f), 19f, ink, true, false, Paint.Align.RIGHT); tp.textSize = dp(19f); lx -= tp.measureText(it) + dp(18f) }
+        st.outside?.let { txt(c, it, lx, b - dp(4f), 25f, ink, true, false, Paint.Align.RIGHT); tp.textSize = dp(25f); lx -= tp.measureText(it) + dp(6f); txt(c, "OUTSIDE", lx, b - dp(4f), 12f, dim, true, false, Paint.Align.RIGHT, 0.06f); tp.textSize = dp(12f); lx -= tp.measureText("OUTSIDE") + dp(20f) }
         st.heading?.let { txt(c, it, lx, b - dp(7f), 15f, dim, false, false, Paint.Align.RIGHT) }
         postInvalidateDelayed(1000L)      // the clock shows seconds
         if (k < 1f) c.restore()

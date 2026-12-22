@@ -1950,7 +1950,7 @@ class MainActivity : Activity() {
                 Thread {
                     // both changes without closing the app first, then check what the system said, then close and reopen the app (a separate root process does the reopening)
                     val verb = if (on) "enable" else "reset"
-                    val r1 = Root.exec("am compat --no-kill $verb DOWNSCALED $pkg; am compat --no-kill $verb DOWNSCALE_50 $pkg", 15)
+                    val r1 = Root.exec("am compat $verb --no-kill DOWNSCALED $pkg; am compat $verb --no-kill DOWNSCALE_50 $pkg", 15)
                     val said = r1.out.trim()
                     if (!(r1.ok && (said.contains("nabled change") || said.contains("eset change") || said.contains("eset ")))) { undo("Not changed: " + said.take(200).ifEmpty { "the command did not run" } + " (this needs a userdebug or debuggable build)"); return@Thread }
                     prefs().edit().putBoolean("lowRes", on).commit()
