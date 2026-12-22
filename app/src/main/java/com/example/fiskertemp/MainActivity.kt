@@ -5149,7 +5149,7 @@ class MainActivity : Activity() {
                 val cz = minOf(cruiseAvail / 1.55f, iw * 0.7f).coerceAtLeast(dp(18).toFloat()).toInt()
                 val cruiseTop = slotBottom + g4 + (cruiseAvail - cz * 1.55f).coerceAtLeast(0f)      // at the bottom of the column
                 val barTop = slotBottom + g4 + dp(26); val barBot = cruiseTop - dp(34)
-                if (::l5Extras.isInitialized) { val nb = if (barBot - barTop > dp(70)) RectF(cx - dp(13), barTop, cx + dp(13), barBot) else null; if (l5Extras.bar != nb && (nb == null || l5Extras.bar == null || nb != l5Extras.bar)) { l5Extras.bar = nb; l5Extras.invalidate() } }
+                if (::l5Extras.isInitialized) { val nb = if (barBot - barTop > dp(70)) RectF(cx - dp(17), barTop, cx + dp(17), barBot) else null; if (l5Extras.bar != nb && (nb == null || l5Extras.bar == null || nb != l5Extras.bar)) { l5Extras.bar = nb; l5Extras.invalidate() } }
                 (dashLight.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
                     if (lp.width != lightW || lp.height != lightH || lp.gravity != (Gravity.TOP or Gravity.START) || lp.leftMargin != 0 || lp.topMargin != 0) { lp.width = lightW; lp.height = lightH; lp.gravity = Gravity.TOP or Gravity.START; lp.setMargins(0, 0, 0, 0); dashLight.layoutParams = lp }
                     dashLight.scaleX = 1f; dashLight.scaleY = 1f
