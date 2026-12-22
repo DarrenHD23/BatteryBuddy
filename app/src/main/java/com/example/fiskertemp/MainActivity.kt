@@ -5490,7 +5490,6 @@ class MainActivity : Activity() {
         val v = Car3dView(this, true) { ok -> runOnUiThread { if (!ok) closeCarViewer() else viewer3d?.visibility = View.VISIBLE } }
         v.visibility = View.INVISIBLE
         viewer3d = v
-        if (Seasonal.active) layer.addView(SeasonalSceneView(this), FrameLayout.LayoutParams(-1, -1))
         layer.addView(v, FrameLayout.LayoutParams(-1, -1))
         fun circle(glyph: String, label: String, top: Int, onTap: (TextView) -> Unit) {
             val col = LinearLayout(this); col.orientation = LinearLayout.HORIZONTAL; col.gravity = Gravity.CENTER_VERTICAL
@@ -6035,7 +6034,7 @@ class MainActivity : Activity() {
             addView(dashMode, LinearLayout.LayoutParams(-2, -2))
         }
         f.addView(dashTop, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { setMargins(0, dp(6), dp(8), 0) })
-        dashClock = DashClockView(this).apply { visibility = View.GONE; setOnClickListener { clockTapped() } }
+        dashClock = DashClockView(this).apply { visibility = View.GONE }
         f.addView(dashClock, FrameLayout.LayoutParams(dp(150), dp(80), Gravity.TOP or Gravity.START).apply { setMargins(dp(14), dp(8), 0, 0) })
         // compact Speed and Power readouts for the top corners (shown instead of the gauges when the ADAS-view option hides them)
         fun readout(numSp: Float = 60f, ttlSp: Float = 14f): Triple<LinearLayout, TextView, TextView> {
@@ -8185,11 +8184,6 @@ class MainActivity : Activity() {
                 .setStartDelay(if (wantSign && lightEnded && !separateSpots) 700L else 0L)
                 .setDuration(if (wantSign) 300L else 250L).start()
         }
-        if (Seasonal.active) {
-            // on for one drive: once the car has moved and is back in Park, it is off again until the picture is found and tapped again
-            if ((s.speedKmh ?: 0.0) > 8.0) extraDriven = true
-            else if (extraDriven && s.gear == 1) { Seasonal.active = false; extraDriven = false; extraSchedule(60000L); if (::roadView.isInitialized) roadView.invalidate() }
-        } else extraDriven = false
         cruiseSymbolUpdate(s, nowMs)
         turnArrowsUpdate(s)
         chargeTestUpdate(s, nowMs)
@@ -8978,57 +8972,8 @@ class MainActivity : Activity() {
     private var splitWhenLeft = false
 
 
-    // ---- seasonal extra: a small tappable picture shows now and then (December to 6 January)
-    private var extraView: SeasonalTreeView? = null
-    private var extraDriven = false
-    private val extraShow = Runnable { extraShowNow() }
-    private val extraHide = Runnable {
-        extraView?.let { t -> t.animate().cancel(); t.animate().alpha(0f).setDuration(300).withEndAction { t.visibility = View.GONE }.start() }
-    }
-    private fun extraSchedule(firstMs: Long) {
-        ui.removeCallbacks(extraShow)
-        if (prefs().getBoolean("safeGfx", false) || !Seasonal.season() || Seasonal.active) return
-        ui.postDelayed(extraShow, firstMs)
-    }
-    private var clockTaps = 0; private var clockTapAt = 0L
-    private fun clockTapped() {
-        val now = android.os.SystemClock.uptimeMillis()
-        clockTaps = if (now - clockTapAt > 1500L) 1 else clockTaps + 1
-        clockTapAt = now
-        if (clockTaps >= 5) { clockTaps = 0; extraShowNow(true) }
-    }
-    private fun extraShowNow(force: Boolean = false) {
-        if (force) { Seasonal.active = false; extraDriven = false; if (::roadView.isInitialized) roadView.invalidate() }
-        if ((!force && !Seasonal.season()) || Seasonal.active || !::dashRoot.isInitialized) return
-        ui.removeCallbacks(extraShow)
-        ui.postDelayed(extraShow, 180000L)
-        if (!dashRoot.isShown || dashRoot.width <= 0 || dashRoot.height <= 0) return
-        var t = extraView
-        if (t == null) {
-            t = SeasonalTreeView(this).apply { alpha = 0f; visibility = View.GONE; setOnClickListener { extraTapped() } }
-            extraView = t
-            dashRoot.addView(t, FrameLayout.LayoutParams(dp(44), dp(44), Gravity.TOP or Gravity.START))
-        }
-        val mx = dp(12)
-        t.translationX = mx + Math.random().toFloat() * maxOf(1, dashRoot.width - dp(44) - 2 * mx)
-        t.translationY = dp(60) + Math.random().toFloat() * maxOf(1, dashRoot.height - dp(44) - dp(120))
-        Seasonal.pending = if (Math.random() < 0.5) 0 else 1
-        t.bringToFront(); t.visibility = View.VISIBLE
-        t.animate().cancel(); t.animate().alpha(1f).setDuration(300).start()
-        ui.removeCallbacks(extraHide); ui.postDelayed(extraHide, 5000L)
-    }
-    private fun extraTapped() {
-        Seasonal.mode = Seasonal.pending
-        Seasonal.active = true
-        ui.removeCallbacks(extraShow); ui.removeCallbacks(extraHide)
-        extraView?.let { it.animate().cancel(); it.visibility = View.GONE }
-        if (::roadView.isInitialized) roadView.invalidate()
-        toast("Merry Christmas! Look ahead on the road, and open the 3D car view")
-    }
-
     override fun onPause() {
         super.onPause()
-        ui.removeCallbacks(extraShow); ui.removeCallbacks(extraHide)
         splitWhenLeft = isInMultiWindowMode
         EventLog.add("paused" + if (splitWhenLeft) " (in split screen)" else "")
     }
@@ -9038,7 +8983,6 @@ class MainActivity : Activity() {
         super.onResume()
         ensureAudioPermission()
         EventLog.add("resumed")
-        extraSchedule(45000L)
         // another app took over the screen in full screen and the user came back: put the split screen and the lower app back as they were
         if (splitWhenLeft && !isInMultiWindowMode) {
             splitWhenLeft = false
@@ -9288,11 +9232,6 @@ class MainActivity : Activity() {
     override fun onStop() {
         super.onStop()
         EventLog.add("stopped")
-        // leaving the app ends the seasonal extra; the small picture has to be found and tapped again
-        ui.removeCallbacks(extraShow); ui.removeCallbacks(extraHide)
-        extraView?.let { it.animate().cancel(); it.visibility = View.GONE; it.alpha = 0f }
-        if (Seasonal.active) { Seasonal.active = false; if (::roadView.isInitialized) roadView.invalidate() }
-        extraDriven = false
         inBackground = true
         if (duckFrom >= 0 || duckFading) {
             // the music is lowered for an open door: keep reading the doors until the volume is back

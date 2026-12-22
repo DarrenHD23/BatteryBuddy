@@ -473,10 +473,7 @@ class RoadView(ctx: Context) : View(ctx) {
     private var lineA = 1f
     var hideRoad = false        // Settings, ADAS options: the shaded road surface is not drawn (lines, cars and the bend stay)
     private var roadA = 1f
-    private val flakes = Snow(70)
-    private var extraA = 0f
     private var yTopNow = 0f
-    private var elfGap = 35f; private var elfPhase = 0; private var elfRun = 0f; private var elfSide = 1f; private var elfWait = 0f
     var cruiseOn = false        // cruise control engaged: a transparent blue strip lies on the road ahead of the car and bends with it
     private var cruiseA = 0f
     var curveOn = true          // Settings, ADAS options: off keeps the road straight whatever the GPS / compass or the camera say
@@ -626,48 +623,6 @@ class RoadView(ctx: Context) : View(ctx) {
     }
     private var bendFn: (Float) -> Float = { 0f }
 
-    /** The extra on the road ahead: fades away while a real car is ahead, and while parked. */
-    private fun drawExtra(c: Canvas, tilt: Float, par: Float, dt: Float, bend: (Float) -> Float) {
-        val want = if (lAlpha > 0.02f || objs.isNotEmpty() || par > 0.05f) 0f else 1f
-        extraA += (want - extraA) * min(1f, dt * 2.5f)
-        if (Math.abs(extraA - want) < 0.01f) extraA = want
-        val a = extraA * tilt.coerceIn(0f, 1f)
-        if (a <= 0.02f) return
-        if (Seasonal.mode == 1) {
-            // the elf stands in the road ahead, hopping from side to side and waving its sign; as the car gets close it runs off the road,
-            // and after a while another one is back ahead. (It stands still while the car is stopped.)
-            val v = speedKmh / 3.6f
-            if (elfPhase == 0) { elfGap -= v * dt; if (elfGap < 9f && v > 1f) { elfPhase = 1; elfSide = if (Math.random() < 0.5) -1f else 1f; elfRun = 0f } }
-            else if (elfPhase == 1) { elfRun += 170f * dt; elfGap = Math.max(elfGap - v * dt, 4f); if (elfRun > 240f) { elfPhase = 2; elfWait = 6f } }
-            else { elfWait -= dt; if (elfWait <= 0f) { elfPhase = 0; elfGap = 35f; elfRun = 0f } }
-            if (elfPhase == 2) return
-            val g = elfGap.coerceIn(4f, 60f)
-            val se = 1f / (1.86f + g / 7.7f)
-            val ye = 162f * (se - 0.45f) / 0.55f
-            val sAe = adasSize(se, ye, g)
-            val fe = 172f * sAe * 0.5f / 150f
-            val tt = SystemClock.uptimeMillis() / 1000f
-            val lane = 172f * sAe
-            val dx = if (elfPhase == 0) Math.sin(tt * 2.2).toFloat() * lane * 0.12f else elfSide * (elfRun / 240f) * lane * 1.1f
-            val hopY = Math.abs(Math.sin(tt * (if (elfPhase == 1) 9.0 else 4.4))).toFloat() * 7f * fe
-            if (ye - 160f * fe < yTopNow + 4f) return
-            c.saveLayerAlpha(-500f, -500f, 1000f, 500f, (a * 255).toInt())
-            Seasonal.elf(c, 151f + bend(ye) + dx, ye - hopY, fe, tt, true)
-            c.restore()
-            return
-        }
-        val gap = 10f
-        val s = 1f / (1.86f + gap / 7.7f)
-        val yP = 162f * (s - 0.45f) / 0.55f
-        val sA = adasSize(s, yP, gap)
-        val f = 172f * sA * 0.5f / 68f
-        val hop = (Math.sin(SystemClock.uptimeMillis() / 140.0) * 1.2).toFloat() * f
-        c.saveLayerAlpha(-500f, -500f, 1000f, 500f, (a * 255).toInt())
-        Seasonal.sleigh(c, 151f + bend(yP), yP + hop, f)
-        c.restore()
-    }
-
-
     /** The other cars, bikes and people the car's object list shows (not the lead car), each with a stable id. */
     fun setObjects(list: List<LeadCar>) {
         for (o in objs.values) o.on = false
@@ -763,28 +718,6 @@ class RoadView(ctx: Context) : View(ctx) {
         drawObj(c, x, y, wU, lCls, lBrake, a0, tilt * (1f - par), Math.round(lGap).toString() + " m")      // stopped behind it (road lines parallel) it is seen from above, like our own car
     }
 
-    /** A little red hat with a white brim and pompom, sitting with its base at [by]; [a] is the same alpha as the object under it. */
-    private fun seasonHat(c: Canvas, cx: Float, by: Float, hw: Float, a: Int) {
-        val hh = hw * 1.6f
-        lp.shader = null; lp.style = Paint.Style.FILL
-        lPath.reset()
-        lPath.moveTo(cx - hw, by)
-        lPath.quadTo(cx - hw * 0.5f, by - hh * 1.0f, cx + hw * 0.7f, by - hh * 0.8f)
-        lPath.quadTo(cx + hw * 0.5f, by - hh * 0.35f, cx + hw, by)
-        lPath.close()
-        lp.color = Color.argb(a, 214, 40, 48); c.drawPath(lPath, lp)
-        lp.color = Color.argb(a, 245, 245, 245)
-        lr.set(cx - hw * 1.1f, by - hw * 0.3f, cx + hw * 1.1f, by + hw * 0.14f); c.drawRoundRect(lr, hw * 0.2f, hw * 0.2f, lp)
-        c.drawCircle(cx + hw * 0.72f, by - hh * 0.8f, hw * 0.26f, lp)
-    }
-    /** The same hat seen from above (a red disc with a white ring and pompom). */
-    private fun seasonHatTop(c: Canvas, cx: Float, cy: Float, r: Float, a: Int) {
-        lp.shader = null; lp.style = Paint.Style.FILL
-        lp.color = Color.argb(a, 245, 245, 245); c.drawCircle(cx, cy, r * 1.15f, lp)
-        lp.color = Color.argb(a, 214, 40, 48); c.drawCircle(cx, cy, r * 0.85f, lp)
-        lp.color = Color.argb(a, 245, 245, 245); c.drawCircle(cx + r * 0.2f, cy - r * 0.1f, r * 0.3f, lp)
-    }
-
     /** One vehicle (or bike, or person) from behind, standing with its rear edge on (x, y); fades from top-down to the rear view with [tilt]. */
     private fun drawObj(c: Canvas, x: Float, y: Float, wU: Float, cls: Int, brake: Boolean, a0: Int, tilt: Float, label: String?, oncoming: Boolean = false) {
         val truck = cls == 1 || cls == 8
@@ -856,25 +789,10 @@ class RoadView(ctx: Context) : View(ctx) {
                 lp.style = Paint.Style.FILL
             }
         }
-        if (Seasonal.active) {
-            val aTop = (a0 * (1f - tilt)).toInt()
-            if (vru) {
-                val k = wU / 48f
-                val g = when (cls) { 3 -> 57f; 5 -> 52f; else -> 56f }
-                val headTop = when (cls) { 3, 4 -> 64f; else -> 51f }
-                if (a > 2) seasonHat(c, x, y - (g + headTop - 3f) * k, 11f * k, a)
-            } else {
-                if (a > 2) seasonHat(c, x, y - hU * 0.96f, wU * (if (truck) 0.14f else if (small) 0.2f else 0.15f), a)
-                if (aTop > 2) {
-                    val len = wU * (if (truck) 2.8f else if (small) 2.2f else 2.4f)
-                    seasonHatTop(c, x, y - len * (if (truck) 0.42f else 0.5f), wU * 0.2f, aTop)
-                }
-            }
-        }
         if (oncoming) {
             // a small arrow above it pointing toward us: this one is coming at us
             val topY = if (tilt >= 0.5f || vru) y - hU else y - wU * (if (truck) 2.8f else if (small) 2.2f else 2.4f)
-            val gapA = wU * 0.14f + (if (Seasonal.active && !vru) wU * 0.30f else 0f)
+            val gapA = wU * 0.14f
             val aw = Math.max(wU * 0.22f, 5f); val ah = aw * 1.35f
             val ay = topY - gapA - ah
             lPath.reset()
@@ -915,7 +833,6 @@ class RoadView(ctx: Context) : View(ctx) {
         val now = SystemClock.uptimeMillis()
         val dt = if (lastMs == 0L) 0f else ((now - lastMs) / 1000f).coerceIn(0f, 0.1f)
         lastMs = now
-        if (Seasonal.active) { c.save(); if (clipTop > 0f) c.clipRect(0f, clipTop, width.toFloat(), height.toFloat()); flakes.draw(c, width.toFloat(), height.toFloat(), Math.max(clipTop, 0f), resources.displayMetrics.density); c.restore(); postInvalidateDelayed(40) }
         val target = if (speedKmh < 1f) 0f else speedKmh.coerceAtMost(220f)
         shown += (target - shown) * min(1f, dt * 4f)
         if (target == 0f && shown < 0.5f) shown = 0f
@@ -1031,7 +948,6 @@ class RoadView(ctx: Context) : View(ctx) {
         if (lay >= 0) c.restoreToCount(lay)
         bendFn = { yy -> sh(yy) }
         drawLead(c, tilt, par) { yy -> sh(yy) }
-        if (Seasonal.active) drawExtra(c, tilt, par, dt) { yy -> sh(yy) }
         c.restore()
         overlay?.postInvalidateOnAnimation()
         animating = shown > 0f || target > 0f || curveShown != curveTarget || (tilt > 0f && tilt < 1f) || leadAnim || parAnim || adasAnimNow || lineA != lineT || roadA != roadT || cruiseA != cruiseT
