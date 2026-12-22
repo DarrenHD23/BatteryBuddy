@@ -8543,6 +8543,12 @@ class MainActivity : Activity() {
     private fun turnArrowsPlace(l: Boolean, r: Boolean) {
         val ra = IntArray(2); dashRoot.getLocationInWindow(ra)
         val aw = dp(30).toFloat(); val ah = dp(24).toFloat()
+        if (curLayout5()) {
+            // Layout 5: in the top corners of the two plates, the left one inside the gauge plate's top left, the right one inside the road plate's top right
+            dashTurnL.translationX = dp(14 + 12).toFloat(); dashTurnL.translationY = dp(66 + 10).toFloat()
+            dashTurnR.translationX = dashRoot.width - dp(14 + 12) - aw; dashTurnR.translationY = dp(66 + 10).toFloat()
+            return
+        }
         if (l2Applied) {
             if (adasMode) {
                 // ADAS view: the left arrow just inside the screen's outer button on the left (the gear), the right arrow just before the one on the right (the drive-mode tag)
