@@ -13,7 +13,7 @@ import android.view.View
 class Layout5Chrome(ctx: Context) : View(ctx) {
     class Plate(val v: View, val title: String, val tag: String?)
     /** What the status bar along the top shows. */
-    class Status(val mode: String?, val ready: Boolean, val gear: Int, val adasOn: Boolean, val clock: String, val ampm: String, val heading: String?)
+    class Status(val mode: String?, val ready: Boolean, val gear: Int, val adasOn: Boolean, val clock: String, val ampm: String, val heading: String?, val outside: String? = null)
     var status: () -> Status? = { null }
     /** Where the real ADAS button sits (window pixels relative to this view), so the bar can put its recessed box behind it; null = none. */
     var adasBox: () -> RectF? = { null }
@@ -69,7 +69,7 @@ class Layout5Chrome(ctx: Context) : View(ctx) {
             h = h * 31 + (loc[0] - ox); h = h * 31 + (loc[1] - oy)
             h = h * 31 + (v.width * v.scaleX).toInt(); h = h * 31 + (v.height * v.scaleY).toInt()
         }
-        status()?.let { st -> h = h * 31 + (st.mode?.hashCode() ?: 0); h = h * 31 + (if (st.ready) 1 else 0); h = h * 31 + st.gear; h = h * 31 + (if (st.adasOn) 1 else 0); h = h * 31 + st.clock.hashCode(); h = h * 31 + st.ampm.hashCode(); h = h * 31 + (st.heading?.hashCode() ?: 0) }      // the bar's own readings: a gear change has to repaint it
+        status()?.let { st -> h = h * 31 + (st.mode?.hashCode() ?: 0); h = h * 31 + (if (st.ready) 1 else 0); h = h * 31 + st.gear; h = h * 31 + (if (st.adasOn) 1 else 0); h = h * 31 + st.clock.hashCode(); h = h * 31 + st.ampm.hashCode(); h = h * 31 + (st.heading?.hashCode() ?: 0); h = h * 31 + (st.outside?.hashCode() ?: 0) }      // the bar's own readings: a gear change has to repaint it
         for (r in extras()) { h = h * 31 + r.left.toInt(); h = h * 31 + r.top.toInt(); h = h * 31 + r.width().toInt(); h = h * 31 + r.height().toInt() }
         return h * 31 + width * 7 + height + (if (showBar) 1 else 0) + (if (showStrip) 2 else 0)
     }
@@ -194,7 +194,7 @@ class Layout5Chrome(ctx: Context) : View(ctx) {
         // drive mode
         box(c, x, t, x + dp(104f), b)
         txt(c, "DRIVE MODE", x + dp(10f), t + dp(11f), 8.5f, dim, false, false, spacing = 0.1f)
-        txt(c, (st.mode ?: "--").uppercase(), x + dp(10f), b - dp(5f), 17f, accent, true, true)
+        txt(c, (st.mode ?: "--").uppercase(), x + dp(10f), b - dp(5f), 17f, accent, true, false)
         x += dp(110f)
         // ready
         box(c, x, t, x + dp(98f), b)
@@ -216,7 +216,11 @@ class Layout5Chrome(ctx: Context) : View(ctx) {
         txt(c, st.ampm, cx, b - dp(5f), 12f, dim, true, false, Paint.Align.RIGHT, 0.06f)
         val aw = if (st.ampm.isEmpty()) 0f else { tp.textSize = dp(12f); tp.measureText(st.ampm) + dp(6f) }
         txt(c, st.clock, cx - aw, b - dp(3f), 30f, ink, true, false, Paint.Align.RIGHT, 0.02f)
-        st.heading?.let { txt(c, it, cx - aw - dp(100f), b - dp(7f), 15f, dim, false, false, Paint.Align.RIGHT) }
+        tp.textSize = dp(30f); tp.typeface = condTf[1]; val cw = tp.measureText(st.clock) + dp(18f)
+        var lx = cx - aw - cw
+        st.outside?.let { txt(c, it, lx, b - dp(5f), 19f, ink, true, false, Paint.Align.RIGHT); tp.textSize = dp(19f); lx -= tp.measureText(it) + dp(18f) }
+        st.heading?.let { txt(c, it, lx, b - dp(7f), 15f, dim, false, false, Paint.Align.RIGHT) }
+        postInvalidateDelayed(1000L)      // the clock shows seconds
         if (k < 1f) c.restore()
         // the box behind the real ADAS button (the button itself is not scaled)
         adasBox()?.let { r -> box(c, r.left, r.top, r.right, r.bottom) }
@@ -412,6 +416,7 @@ class L5Climate(ctx: Context) : View(ctx) {
         val r = key(c, r0, 12f * d, on)
         val col = if (on) tint else cOff
         val gs = if (name == "recirc") 1.28f else if (name == "sync") 1.15f else 1f
+        val label = if (name == "rear" && btnMode == 0) "Defrost" else label
         if (btnMode == 1) { drawGlyph(c, name, r, r.centerX(), r.centerY(), minOf(r.width() * 0.62f * gs, r.width() * 0.86f), r.height() * 0.58f, col, on, tag); hits.add(Hit(RectF(r0)) { if (enabled()) act() else blocked() }); return }
         if (btnMode == 2) { text(c, label.uppercase(), r.centerX(), r.centerY() + minOf(r.height() * 0.3f, 20f * d) * 0.35f, minOf(r.height() * 0.3f, 20f * d), if (on) tint else cOff, Paint.Align.CENTER, true, r.width() - 10f * d); hits.add(Hit(RectF(r0)) { if (enabled()) act() else blocked() }); return }
         val ls = minOf(r.height() * 0.22f, 17f * d)
@@ -582,7 +587,8 @@ class L5Extras(ctx: Context) : View(ctx) {
             val f = (s / 100f).coerceIn(0f, 1f)
             val fr = RectF(track.left + 3f * d, track.top + 3f * d, track.left + 3f * d + (track.width() - 6f * d) * f, track.bottom - 3f * d)
             if (fr.width() > 4f * d) {
-                p.style = Paint.Style.FILL; p.shader = LinearGradient(fr.left, 0f, fr.right, 0f, Skins.grad(0f), Skins.grad((100 - s) / 100f), Shader.TileMode.CLAMP)
+                val inL = track.left + 3f * d; val inR = track.right - 3f * d
+                p.style = Paint.Style.FILL; p.shader = LinearGradient(inL, 0f, inR, 0f, intArrayOf(Color.parseColor("#E5484D"), Color.parseColor("#F5A623"), Color.parseColor("#3FD29A")), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
                 c.drawRoundRect(fr, 8f * d, 8f * d, p); p.shader = null
             }
         }
@@ -623,6 +629,6 @@ class L5Extras(ctx: Context) : View(ctx) {
         }
         p.style = Paint.Style.STROKE; p.strokeWidth = d; p.color = Color.argb(110, 255, 255, 255); c.drawLine(b.left - 3f * d, zeroY, b.right + 3f * d, zeroY, p)
         text(c, "KW", b.centerX(), b.top - 8f * d, 13f * d, Color.parseColor("#9AA5B4"), Paint.Align.CENTER)
-        text(c, if (v != null) String.format("%.0f", v) else "--", b.centerX(), b.bottom + 24f * d, 22f * d, Color.WHITE, Paint.Align.CENTER)
+        text(c, if (v != null) String.format("%.1f", v) else "--", b.centerX(), b.bottom + 24f * d, 20f * d, Color.WHITE, Paint.Align.CENTER)
     }
 }

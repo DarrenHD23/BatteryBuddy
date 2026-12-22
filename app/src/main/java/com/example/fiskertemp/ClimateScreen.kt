@@ -1624,11 +1624,11 @@ class ClimateScreenView(ctx: Context) : View(ctx) {
             p.typeface = Typeface.DEFAULT
             return
         }
-        if (glyph != "defrost") return
+        if (glyph != "defrost" && glyph != "rear") return
         val b = mgBmp(glyph) ?: return
         val gh = b.height * minOf(bw / b.width, bh / b.height)
         val sz = (r.height() / d * 0.176f).coerceIn(10.4f, 17f)
-        fitText("MAX", r.centerX(), cy + gh / 2f + dp(sz * 0.55f), sz, fg, true, r.width() * 0.8f)
+        fitText(if (glyph == "rear") "REAR" else "MAX", r.centerX(), cy + gh / 2f + dp(sz * 0.55f), sz, fg, true, r.width() * 0.8f)
     }
 
     /** Defrost and Rear defrost are drawn at one shared height at every size, so their tops and bottoms line up (the windshield is the wider picture, so it sets the limit). */
