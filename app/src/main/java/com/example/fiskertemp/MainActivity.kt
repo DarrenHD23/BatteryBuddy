@@ -966,6 +966,7 @@ class MainActivity : Activity() {
     /** The chosen picture (1..bgCount) or 0 for none, as a drawable that fills any window size without stretching. */
     private fun bgDrawable(scrim: Int, owner: View? = null): android.graphics.drawable.Drawable? {
         val n = prefs().getInt("bgPic", 0)
+        if (curLayout5() && ::dashRoot.isInitialized && owner === dashRoot) return null      // Layout 5 is covered by its own metal plates: no picture is loaded behind it
         if (n != CUSTOM_BG && n !in 1..bgCount) return null
         if (bgBitmapIdx != n || bgBitmap == null) {
             if (n == CUSTOM_BG) {
