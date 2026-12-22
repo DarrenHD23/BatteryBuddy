@@ -193,8 +193,9 @@ class Layout5Chrome(ctx: Context) : View(ctx) {
         var x = dp(12f)
         // drive mode
         box(c, x, t, x + dp(104f), b)
-        txt(c, "DRIVE MODE", x + dp(10f), t + dp(11f), 8.5f, dim, false, false, spacing = 0.1f)
-        txt(c, (st.mode ?: "--").uppercase(), x + dp(10f), b - dp(5f), 17f, accent, true, false)
+        val mw = (st.mode ?: "--").uppercase()
+        val mcol = when (mw) { "FUN" -> Color.parseColor("#8B4DFF"); "EARTH" -> Color.parseColor("#7CCBFF"); "HYPER" -> Color.parseColor("#F5A623"); else -> dim }
+        txt(c, mw, x + dp(10f), mid + dp(6f), 17f, mcol, true, false)
         x += dp(110f)
         // ready
         box(c, x, t, x + dp(98f), b)
@@ -302,6 +303,251 @@ class L5Climate(ctx: Context) : View(ctx) {
         return (if (who == 0) snap.seatDrv else snap.seatPass) ?: 0
     }
     private fun tempText(t: Double?): String = if (t == null) "--" else if (fahrenheit) String.format("%.0f°", t * 9.0 / 5.0 + 32.0) else String.format("%.1f°", t)
+
+    private fun recess(c: Canvas, r: RectF, rad: Float) {
+        p.style = Paint.Style.FILL; p.shader = null; p.color = Color.parseColor("#2B3239"); c.drawRoundRect(r, rad, rad, p)
+        p.shader = LinearGradient(0f, r.top, 0f, r.top + 9f * d, Color.argb(190, 0, 0, 0), Color.TRANSPARENT, Shader.TileMode.CLAMP)
+        c.save(); c.clipRect(r.left, r.top, r.right, r.top + 9f * d); c.drawRoundRect(r, rad, rad, p); c.restore(); p.shader = null
+    }
+    private fun round(c: Canvas, cx: Float, cy: Float, rad: Float, glyph: Int) {
+        p.style = Paint.Style.FILL; p.color = Color.argb(110, 0, 0, 0); c.drawCircle(cx, cy + 3f * d, rad, p)
+        p.shader = RadialGradient(cx - rad * 0.3f, cy - rad * 0.4f, rad * 1.5f, Color.parseColor("#566069"), Color.parseColor("#2A3037"), Shader.TileMode.CLAMP)
+        c.drawCircle(cx, cy, rad, p); p.shader = null
+        p.style = Paint.Style.STROKE; p.strokeWidth = d; p.color = Color.argb(60, 255, 255, 255); c.drawCircle(cx, cy, rad - d, p)
+        p.strokeWidth = 3f * d; p.strokeCap = Paint.Cap.ROUND; p.color = Color.parseColor("#E3E8EE")
+        val g = rad * 0.38f
+        c.drawLine(cx - g, cy, cx + g, cy, p)
+        if (glyph > 0) c.drawLine(cx, cy - g, cx, cy + g, p)
+    }
+    private fun text(c: Canvas, s: String, x: Float, y: Float, size: Float, color: Int, align: Paint.Align, bold: Boolean = true, maxW: Float = 0f) {
+        p.style = Paint.Style.FILL; p.typeface = if (bold) L5Draw.condBold else L5Draw.condNormal
+        p.textAlign = align; p.color = color; p.letterSpacing = 0.04f; p.textSize = size
+        if (maxW > 0f) { val w = p.measureText(s); if (w > maxW) p.textSize = size * maxW / w }
+        c.drawText(s, x, y, p)
+    }
+
+    var rhd = false
+    var btnMode = 0      // the Minimal screen's Settings choice: 0 icon + text, 1 icon only (larger), 2 text only
+    var onMode: (Int) -> Unit = {}
+    var onSeats: () -> Unit = {}
+    private var downX = -1f; private var downY = -1f; private var isDown = false
+    private val ico = HashMap<String, Path>()
+    private val tmpP = Path(); private val mx = Matrix()
+
+    /** Icons drawn on a 24 x 24 grid: M L H V Z (absolute), q (relative), C cx cy r (circle), A cx cy r start sweep (arc). */
+    private fun iconPath(def: String): Path = ico.getOrPut(def) {
+        val path = Path()
+        val tok = Regex("[A-Za-z]|-?\\d*\\.?\\d+").findAll(def).map { it.value }.toList()
+        var i = 0; var cx = 0f; var cy = 0f
+        fun n() = tok[i++].toFloat()
+        while (i < tok.size) {
+            when (tok[i++]) {
+                "M" -> { cx = n(); cy = n(); path.moveTo(cx, cy) }
+                "L" -> { cx = n(); cy = n(); path.lineTo(cx, cy) }
+                "H" -> { cx = n(); path.lineTo(cx, cy) }
+                "V" -> { cy = n(); path.lineTo(cx, cy) }
+                "q" -> { val a = n(); val b = n(); val e = n(); val f = n(); path.rQuadTo(a, b, e, f); cx += e; cy += f }
+                "Z" -> path.close()
+                "C" -> { val x = n(); val y = n(); val r = n(); path.addCircle(x, y, r, Path.Direction.CW) }
+                "A" -> { val x = n(); val y = n(); val r = n(); val s = n(); val w = n(); path.addArc(RectF(x - r, y - r, x + r, y + r), s, w) }
+            }
+        }
+        path
+    }
+    private fun icon(c: Canvas, def: String, cx: Float, cy: Float, size: Float, color: Int, glow: Boolean) {
+        val k = size / 24f
+        mx.reset(); mx.postScale(k, k); mx.postTranslate(cx - size / 2f, cy - size / 2f)
+        iconPath(def).transform(mx, tmpP)
+        p.style = Paint.Style.STROKE; p.strokeCap = Paint.Cap.ROUND; p.strokeJoin = Paint.Join.ROUND; p.shader = null
+        if (glow) { p.strokeWidth = 4.6f * k; p.color = Color.argb(70, Color.red(color), Color.green(color), Color.blue(color)); c.drawPath(tmpP, p) }
+        p.strokeWidth = 1.8f * k; p.color = color; c.drawPath(tmpP, p)
+    }
+    private val I_WHEEL = "C 12 12 9 C 12 12 2.4 M 3.2 12 H 9.6 M 14.4 12 H 20.8 M 12 14.4 V 21"
+    private val I_FACE = "C 7 4.5 2 M 7 8 V 14 H 13 V 20 M 11 5 H 20 M 17.5 2.5 L 20 5 L 17.5 7.5"
+    private val I_FACEFEET = "C 7 4.5 2 M 7 8 V 14 H 13 V 17 M 11 5 H 20 M 17.5 2.5 L 20 5 L 17.5 7.5 M 16 14 V 21 M 13.8 18.8 L 16 21 L 18.2 18.8"
+    private val I_FEET = "C 7 4.5 2 M 7 8 V 14 H 13 V 17 M 16 11 V 21 M 13.8 18.8 L 16 21 L 18.2 18.8"
+    private val I_FEETSCREEN = "M 3 20 L 6 8 H 18 L 21 20 M 9 16 V 11 M 7 13 L 9 11 L 11 13 M 15 16 V 11 M 13 13 L 15 11 L 17 13"
+    private val I_SCREEN = "M 3 20 L 6 8 H 18 L 21 20 Z M 12 17 V 11 M 9.5 13.5 L 12 11 L 14.5 13.5"
+    private val I_SEAT = "M 8 3 L 10 13 H 17 M 10 13 L 9 20 M 17 13 V 20 M 14 2 q 1 1 0 2 q -1 1 0 2"
+    private val I_AC = "M 12 3 V 21 M 4.2 7.5 L 19.8 16.5 M 4.2 16.5 L 19.8 7.5 M 9.5 4.5 L 12 7 L 14.5 4.5 M 9.5 19.5 L 12 17 L 14.5 19.5"
+    private val I_DEFROST = "M 3 20 L 6 8 H 18 L 21 20 Z M 9 17 q 1.5 -1.5 0 -3 q -1.5 -1.5 0 -3 M 12 17 q 1.5 -1.5 0 -3 q -1.5 -1.5 0 -3 M 15 17 q 1.5 -1.5 0 -3 q -1.5 -1.5 0 -3"
+    private val I_REAR = "M 5 8 H 19 L 21 17 H 3 Z M 8 14 q 1 -1.5 0 -3 M 12 14 q 1 -1.5 0 -3 M 16 14 q 1 -1.5 0 -3"
+    private val I_RECIRC = "A 12 12 8 0 309 M 20 4 V 8 H 16 M 9 14 H 15 M 9.6 14 L 10.4 11.8 H 13.6 L 14.4 14"
+    private val I_SYNC = "M 4 8 H 18 M 15 5 L 18 8 L 15 11 M 20 16 H 6 M 9 13 L 6 16 L 9 19"
+    private val I_AUTO = "M 6 19 L 12 5 L 18 19 M 8.5 14 H 15.5"
+    private val I_MINUS = "M 6 12 H 18"
+    private val I_PLUS = "M 6 12 H 18 M 12 6 V 18"
+
+    private val cRed = Color.parseColor("#FF5A52"); private val cBlue = Color.parseColor("#2AA8FF")
+    private val cOff = Color.parseColor("#B7C0CD"); private val cOn = Color.parseColor("#F2F5F9")
+
+    /** A gunmetal key: raised when off; when it is on (or held) it sinks a little into the plate. Returns the rectangle its content sits in. */
+    private fun key(c: Canvas, r0: RectF, rad: Float, on: Boolean): RectF {
+        val held = isDown && r0.contains(downX, downY)
+        val pressed = on || held
+        val r = if (pressed) RectF(r0.left, r0.top + 3f * d, r0.right, r0.bottom + 3f * d) else RectF(r0)
+        p.style = Paint.Style.FILL; p.shader = null
+        if (!pressed) {
+            p.color = Color.parseColor("#0A0C10"); c.drawRoundRect(RectF(r.left, r.top + 3f * d, r.right, r.bottom + 3f * d), rad, rad, p)
+            p.color = Color.argb(90, 0, 0, 0); c.drawRoundRect(RectF(r.left - d, r.top + 5f * d, r.right + d, r.bottom + 7f * d), rad, rad, p)
+            p.color = Color.parseColor("#454D59"); c.drawRoundRect(r, rad, rad, p)      // solid gunmetal first, the gradient over it
+            p.shader = LinearGradient(0f, r.top, 0f, r.bottom, intArrayOf(Color.parseColor("#6B7482"), Color.parseColor("#47505C"), Color.parseColor("#363D47")), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
+            c.drawRoundRect(r, rad, rad, p); p.shader = null
+            p.style = Paint.Style.STROKE; p.strokeWidth = d; p.color = Color.argb(55, 255, 255, 255)
+            c.save(); c.clipRect(r.left, r.top, r.right, r.top + 3f * d); c.drawRoundRect(RectF(r.left + d / 2, r.top + d / 2, r.right - d / 2, r.bottom - d / 2), rad, rad, p); c.restore()
+        } else {
+            p.shader = LinearGradient(0f, r.top, 0f, r.bottom, Color.parseColor("#171B21"), Color.parseColor("#21262E"), Shader.TileMode.CLAMP)
+            c.drawRoundRect(r, rad, rad, p)
+            p.shader = LinearGradient(0f, r.top, 0f, r.top + 10f * d, Color.argb(200, 0, 0, 0), Color.TRANSPARENT, Shader.TileMode.CLAMP)
+            c.save(); c.clipRect(r.left, r.top, r.right, r.top + 10f * d); c.drawRoundRect(r, rad, rad, p); c.restore(); p.shader = null
+            p.style = Paint.Style.STROKE; p.strokeWidth = d; p.color = Color.argb(22, 255, 255, 255)
+            c.save(); c.clipRect(r.left, r.bottom - 3f * d, r.right, r.bottom); c.drawRoundRect(RectF(r.left + d / 2, r.top + d / 2, r.right - d / 2, r.bottom - d / 2), rad, rad, p); c.restore()
+        }
+        return r
+    }
+    /** The Minimal screen's own icons (the bitmaps it draws), set by the activity; the vector drawings above are only the fallback. */
+    var glyph: ((Canvas, String, RectF, Float, Float, Float, Int, Boolean) -> Unit)? = null
+    private val vec = mapOf("wheel" to I_WHEEL, "face" to I_FACE, "facefeet" to I_FACEFEET, "feet" to I_FEET, "feetscreen" to I_FEETSCREEN, "seats" to I_SEAT, "ac" to I_AC,
+        "defrost" to I_DEFROST, "rear" to I_REAR, "recirc" to I_RECIRC, "sync" to I_SYNC, "auto" to I_AUTO)
+    private fun drawGlyph(c: Canvas, name: String, r: RectF, cx: Float, cy: Float, bw: Float, bh: Float, color: Int, glow: Boolean, tag: Boolean) {
+        val g = glyph
+        if (g != null) g(c, name, r, cy, bw, bh, color, tag) else icon(c, vec[name] ?: I_AUTO, cx, cy, minOf(bw, bh), color, glow)
+    }
+    private fun labelled(c: Canvas, r0: RectF, name: String, label: String, on: Boolean, tint: Int, tag: Boolean = true, act: () -> Unit) {
+        val r = key(c, r0, 12f * d, on)
+        val col = if (on) tint else cOff
+        val gs = if (name == "recirc") 1.28f else if (name == "sync") 1.15f else 1f
+        val label = if (name == "rear" && btnMode == 0) "Defrost" else label
+        if (btnMode == 1) { drawGlyph(c, name, r, r.centerX(), r.centerY(), minOf(r.width() * 0.62f * gs, r.width() * 0.86f), r.height() * 0.58f, col, on, tag); hits.add(Hit(RectF(r0)) { if (enabled()) act() else blocked() }); return }
+        if (btnMode == 2) { text(c, label.uppercase(), r.centerX(), r.centerY() + minOf(r.height() * 0.3f, 20f * d) * 0.35f, minOf(r.height() * 0.3f, 20f * d), if (on) tint else cOff, Paint.Align.CENTER, true, r.width() - 10f * d); hits.add(Hit(RectF(r0)) { if (enabled()) act() else blocked() }); return }
+        val ls = minOf(r.height() * 0.22f, 17f * d)
+        val iconBox = r.height() - ls - 14f * d
+        val cyI = r.top + 5f * d + iconBox / 2f
+        drawGlyph(c, name, r, r.centerX(), cyI, minOf(r.width() * 0.56f * gs, r.width() * 0.84f), iconBox * 0.9f, col, on, tag)
+        text(c, label.uppercase(), r.centerX(), r.bottom - 8f * d, ls, if (on) cOn else cOff, Paint.Align.CENTER, true, r.width() - 10f * d)
+        hits.add(Hit(RectF(r0)) { if (enabled()) act() else blocked() })
+    }
+    private fun glyphKey(c: Canvas, r0: RectF, def: String, act: () -> Unit) {
+        val r = key(c, r0, 12f * d, false)
+        icon(c, def, r.centerX(), r.centerY(), minOf(r.height() * 0.5f, 28f * d), cOn, false)
+        hits.add(Hit(RectF(r0)) { if (enabled()) act() else blocked() })
+    }
+
+    private fun temps(c: Canvas, r: RectF, who: Int) {
+        val dim = Color.parseColor("#9AA5B4"); val ink = Color.parseColor("#E8EDF4")
+        val t = if (who == 0) snap.climDrvT else (snap.climPassT ?: snap.climDrvT)
+        val lh = minOf(r.height() * 0.2f, 16f * d)
+        text(c, if (who == 0) "DRIVER" else "PASSENGER", r.centerX(), r.top + lh, lh, dim, Paint.Align.CENTER, true)
+        val bs = minOf(r.height() - lh - 8f * d, 64f * d, r.width() * 0.24f); val top = r.top + lh + 6f * d + ((r.height() - lh - 6f * d) - bs) / 2f
+        val minus = RectF(r.left, top, r.left + bs, top + bs); val plus = RectF(r.right - bs, top, r.right, top + bs)
+        glyphKey(c, minus, I_MINUS) { onTemp(who == 0, -1) }
+        glyphKey(c, plus, I_PLUS) { onTemp(who == 0, 1) }
+        text(c, tempText(t), r.centerX(), top + bs * 0.5f + bs * 0.3f, bs * 1.02f, ink, Paint.Align.CENTER, true, r.width() - 2 * bs - 10f * d)
+    }
+
+    override fun onDraw(c: Canvas) {
+        hits.clear()
+        val w = width.toFloat(); val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
+        // the plate's own dark recess: the keys stand on it
+        p.style = Paint.Style.FILL; p.shader = null; p.color = Color.parseColor("#14171C"); c.drawRoundRect(RectF(0f, 0f, w, h), 14f * d, 14f * d, p)
+        p.shader = LinearGradient(0f, 0f, 0f, 12f * d, Color.argb(200, 0, 0, 0), Color.TRANSPARENT, Shader.TileMode.CLAMP)
+        c.save(); c.clipRect(0f, 0f, w, 12f * d); c.drawRoundRect(RectF(0f, 0f, w, h), 14f * d, 14f * d, p); c.restore(); p.shader = null
+        val pad = 10f * d; val g = 8f * d
+        val iw = w - 2 * pad; val ih = h - 2 * pad
+        val rowA = (ih - 2 * g) * 0.38f; val rowB = (ih - 2 * g) * 0.26f; val rowC = (ih - 2 * g) - rowA - rowB
+        val y1 = pad; val y2 = y1 + rowA + g; val y3 = y2 + rowB + g
+        // row 1: driver, fan, passenger
+        val gc = 14f * d; val unit = (iw - 2 * gc) / 3.3f
+        val drvLeft = !rhd
+        temps(c, RectF(pad, y1, pad + unit, y1 + rowA), if (drvLeft) 0 else 1)
+        temps(c, RectF(w - pad - unit, y1, w - pad, y1 + rowA), if (drvLeft) 1 else 0)
+        val fl = pad + unit + gc; val fr = w - pad - unit - gc
+        val dim = Color.parseColor("#9AA5B4")
+        val lh = minOf(rowA * 0.2f, 16f * d)
+        text(c, "FAN", (fl + fr) / 2f, y1 + lh, lh, dim, Paint.Align.CENTER, true)
+        val fan = if (fanOver >= 0 && System.currentTimeMillis() - fanAt < 2500) fanOver else snap.climFan
+        val bs = minOf(rowA - lh - 8f * d, 64f * d); val ft = y1 + lh + 6f * d + ((rowA - lh - 6f * d) - bs) / 2f
+        fun setFan(t: Int) { fanOver = t; fanAt = System.currentTimeMillis(); onFan(t); postInvalidateDelayed(2600); invalidate() }
+        glyphKey(c, RectF(fl, ft, fl + bs, ft + bs), I_MINUS) { if (fan > 1) setFan(fan - 1) }
+        glyphKey(c, RectF(fr - bs, ft, fr, ft + bs), I_PLUS) { if (fan < 7) setFan(fan + 1) }
+        val bl = fl + bs + 14f * d; val br = fr - bs - 14f * d; val bgap = 8f * d; val bw = ((br - bl) - 6 * bgap) / 7f
+        for (i in 0 until 7) {
+            val bh = bs * (0.28f + 0.72f * (i + 1) / 7f); val x = bl + i * (bw + bgap); val rr = RectF(x, ft + bs - bh, x + bw, ft + bs)
+            p.style = Paint.Style.FILL; p.shader = null
+            if (i < fan) { p.shader = LinearGradient(0f, rr.top, 0f, rr.bottom, Color.parseColor("#F5A623"), Color.parseColor("#D98A0C"), Shader.TileMode.CLAMP); c.drawRoundRect(rr, 3f * d, 3f * d, p); p.shader = null }
+            else { p.color = Color.parseColor("#12151A"); c.drawRoundRect(rr, 3f * d, 3f * d, p); p.style = Paint.Style.STROKE; p.strokeWidth = d; p.color = Color.argb(28, 255, 255, 255); c.drawRoundRect(rr, 3f * d, 3f * d, p) }
+        }
+        // row 2: heated wheel, the five air directions
+        val wf = (iw - 5 * g)
+        val sw = minOf(wf / 7f, 160f * d); val mw = (iw - 2 * sw - 5 * g) / 4f
+        val md = if (snap.climSeen) snap.climDrvMode else -1
+        labelled(c, RectF(pad, y2, pad + sw, y2 + rowB), "wheel", "Heated wheel", WheelPending.on(snap.wheelHeat), cRed) { onWheel() }
+        val modeDef = arrayOf("face", "facefeet", "feet", "feetscreen")
+        val modeName = arrayOf("Face", "Face + Feet", "Feet", "Feet + Screen")
+        for (i in 0 until 4) {
+            val x = pad + sw + g + i * (mw + g)
+            labelled(c, RectF(x, y2, x + mw, y2 + rowB), modeDef[i], modeName[i], md == i + 1, Color.parseColor("#F5A623"), false) { onMode(i + 1) }
+        }
+        labelled(c, RectF(w - pad - sw, y2, w - pad, y2 + rowB), "defrost", "Screen", md == 5, Color.parseColor("#F5A623"), false) { onMode(5) }
+        // row 3: seats, A/C, defrost, rear defrost, recirc, sync, auto
+        val cw = (iw - 6 * g) / 7f
+        val amber = Color.parseColor("#F5A623")
+        val seatsOn = lvl(0) > 0 || lvl(1) > 0 || (snap.seatRL ?: 0) > 0 || (snap.seatRR ?: 0) > 0
+        val defs = arrayOf("seats", "ac", "defrost", "rear", "recirc", "sync", "auto")
+        val names = arrayOf("Seats", "A/C", "Defrost", "Rear defrost", "Recirc", "Sync", "Auto")
+        val on = booleanArrayOf(seatsOn, snap.climAc, snap.climMaxDefrost, snap.rearDefrost == true, !snap.climOuterAir && snap.climSeen, snap.climSync, snap.climAuto)
+        val tint = intArrayOf(cRed, cBlue, amber, amber, amber, amber, amber)
+        val acts = arrayOf<() -> Unit>({ onSeats() }, { onButton(0) }, { onButton(1) }, { onRear(snap.rearDefrost != true) }, { onButton(2) }, { onButton(3) }, { onButton(4) })
+        for (i in 0 until 7) {
+            val x = pad + i * (cw + g)
+            labelled(c, RectF(x, y3, x + cw, y3 + rowC), defs[i], names[i], on[i], tint[i], true, acts[i])
+        }
+    }
+
+    override fun onTouchEvent(e: android.view.MotionEvent): Boolean {
+        when (e.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> { downX = e.x; downY = e.y; isDown = true; invalidate(); return true }
+            android.view.MotionEvent.ACTION_UP -> {
+                isDown = false
+                for (h in hits) if (h.r.contains(e.x, e.y)) { h.act(); break }
+                invalidate()
+            }
+            android.view.MotionEvent.ACTION_CANCEL -> { isDown = false; invalidate() }
+        }
+        return true
+    }
+}
+
+/**
+ * Layout 5: what fills the room under the gauge and in the middle column. Under the gauge: the battery as a bar (percentage, range) and the last minute of
+ * power as a line; in the middle column: a vertical power bar. All of it uses the gauge's own colour gradient. It only draws (it takes no touches).
+ */
+class L5Extras(ctx: Context) : View(ctx) {
+    var gauge: RectF? = null          // the gauge's box, in this view's coordinates
+    var ringBottom = 0f               // where the gauge's ring ends
+    var bar: RectF? = null            // the vertical power bar in the middle column
+    private var soc: Int? = null
+    private var rangeText = "--"
+    private var kw: Float? = null
+    private val hist = FloatArray(60) { Float.NaN }
+    private var lastPush = 0L
+    private val d = ctx.resources.displayMetrics.density
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val path = Path()
+    private val kMin = -60f; private val kMax = 160f
+    private val regen = Color.parseColor("#34D399")
+
+    fun feed(soc: Int?, range: String, kw: Float?) {
+        val now = android.os.SystemClock.uptimeMillis()
+        var ch = soc != this.soc || range != rangeText || kw != this.kw
+        this.soc = soc; rangeText = range; this.kw = kw
+        if (now - lastPush >= 1000L) {
+            lastPush = now
+            System.arraycopy(hist, 1, hist, 0, hist.size - 1); hist[hist.size - 1] = kw ?: Float.NaN; ch = true
+        }
+        if (ch) invalidate()
+    }
 
     /** The glass inset: a bevelled metal rim round a deep dark well, with a shadow at the top of the well (the gloss goes over the contents: see gloss). */
     private fun recess(c: Canvas, r: RectF, rad: Float) {
