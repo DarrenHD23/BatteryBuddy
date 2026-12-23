@@ -5702,8 +5702,11 @@ class MainActivity : Activity() {
         for (gv in listOf(dashPowerGauge, dashSpeedGauge)) {
             var downIn = false
             gv.setOnTouchListener { v, ev ->
-                val r = minOf(v.width, v.height) / 2f * 0.92f
-                val inside = Math.abs(ev.x - v.width / 2f) <= r * 0.5f && ev.y >= v.height / 2f - r * 0.18f && ev.y <= v.height / 2f + r * 0.42f
+                val m = minOf(v.width, v.height).toFloat()
+                val r = m / 2f * 0.92f
+                // where the gauge draws its middle: with a fill below 1 (Layout 5) it sits at the top of its box, not in the middle of it
+                val cy = if (gv.fill < 1f) m * 0.03f + m * gv.fill / 2f else v.height / 2f
+                val inside = Math.abs(ev.x - v.width / 2f) <= r * 0.5f && ev.y >= cy - r * 0.18f && ev.y <= cy + r * 0.42f
                 when (ev.actionMasked) {
                     android.view.MotionEvent.ACTION_DOWN -> { downIn = inside; downIn }
                     android.view.MotionEvent.ACTION_UP -> { val hit = downIn && inside; downIn = false; if (hit) showHealth(); hit }
