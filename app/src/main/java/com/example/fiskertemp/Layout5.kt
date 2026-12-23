@@ -497,7 +497,9 @@ class L5Climate(ctx: Context) : View(ctx) {
         val defs = arrayOf("seats", "ac", "defrost", "rear", "recirc", "sync", "auto")
         val names = arrayOf("Seats", "A/C", "Defrost", "Rear defrost", "Recirc", "Sync", "Auto")
         val on = booleanArrayOf(seatsOn, snap.climAc, snap.climMaxDefrost, snap.rearDefrost == true, !snap.climOuterAir && snap.climSeen, snap.climSync, snap.climAuto)
-        val tint = intArrayOf(cRed, cBlue, amber, amber, amber, amber, amber)
+        // the snowflake is red while the car asks for hot air (fan running, advice 3), otherwise blue, as on the Climate screen
+        val acTint = if (snap.climSeen && snap.climFan > 0 && snap.climAdvice == 3) Color.parseColor("#FF5A52") else cBlue
+        val tint = intArrayOf(cRed, acTint, amber, amber, amber, amber, amber)
         val acts = arrayOf<() -> Unit>({ onSeats() }, { onButton(0) }, { onButton(1) }, { onRear(snap.rearDefrost != true) }, { onButton(2) }, { onButton(3) }, { onButton(4) })
         for (i in 0 until 7) {
             val x = pad + i * (cw + g)
